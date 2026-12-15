@@ -12,8 +12,11 @@ Razorpay, priced by region so it stays affordable everywhere.
 - Four tones: standard, professional, casual and academic, plus Chaos Mode for a stronger rewrite.
 - Deep Rewrite (beta, optional): small models on the server reword whole sentences before the
   rule-based layers run, and again afterwards on any sentence that still keeps a long stretch of the
-  original wording. Up to 6,000 characters; in the editor, a text over 2,500 characters runs in the
-  background and shows its progress. Offered only when the models are installed.
+  original wording. Each sentence gets several kinds of rewrite, some rebuilt around another of its
+  phrases, and of those that pass every meaning check (where installed, an entailment model's too) the
+  one keeping the least of the original wording is used. Up to 6,000 characters; in the editor, a
+  text over 2,500 characters runs in the background and shows its progress. Offered only when the
+  models are installed.
 - A change map: new words in red, moved words (restructured sentences) underlined in yellow, and the
   longest unchanged run in blue (the most words of the input still in a row, ignoring case and
   punctuation), with counts of changed and moved words and restructured sentences.
@@ -53,8 +56,9 @@ Razorpay, priced by region so it stays affordable everywhere.
   Standard changes about 9% of the words (the previous version 6%) and Chaos Mode about 10% (7%).
   The longest unchanged run averages about 32 words (44 before), and about 3 sentences in 10 come
   back word for word (half before). With Deep Rewrite, on a held-out set of 60 paragraphs, Standard
-  changes about 18% (16%) and Chaos Mode about 23% (19%), with the longest run at about 21 and 18
-  words (27 and 25). In a blind review of the 24 paragraphs neither version changed a meaning, and
+  now changes about 24% and Chaos Mode about 26%, with the longest run at about 19 and 17 words
+  (before the Deep Rewrite changes described below: 19% and 24%, 21 and 18 words; one run each).
+  In a blind review of the 24 paragraphs (rules only) neither version changed a meaning, and
   the new one had more sentences with awkward or slightly shifted wording (about 13 in 100, against
   8); the cases found were fixed afterwards. Names, numbers, key terms and most common words stay,
   and a sentence with no safe edit is left as written, so the rules alone keep much of the wording.
@@ -79,11 +83,12 @@ Razorpay, priced by region so it stays affordable everywhere.
   would offer…" → "proposed a new scheme. The new scheme would offer…"). The sentence templates are
   also applied to sentences Deep Rewrite wrote. On its own the gain is modest: a rule only fires
   where it fits, and on most sentences only a few fit, in any mode. Most of Chaos Mode's extra
-  reach comes from Deep Rewrite. Combined with Deep Rewrite, it also asks the model for more
-  rewrites, prefers the one keeping the fewest of the sentence's words in a row even among short
-  stretches, and tries more model-checked synonym swaps, nouns included. In the editor, turning
-  Chaos Mode on also turns Deep Rewrite on when it is installed. The API keeps the two separate, so
-  `deep_mode` alone stays fast: it uses the rules that need no model.
+  reach comes from Deep Rewrite. Combined with Deep Rewrite, it also asks the models for more
+  rewrites, including fresh ones that may not reuse any three words in a row of the sentence (where
+  the meaning check is installed), prefers the one keeping the fewest of the sentence's words in a
+  row even among short stretches, and tries more model-checked synonym swaps, nouns included. In
+  the editor, turning Chaos Mode on also turns Deep Rewrite on when it is installed. The API keeps
+  the two separate, so `deep_mode` alone stays fast: it uses the rules that need no model.
 - Input is cleaned first: zero-width and other invisible characters, control characters, odd spaces
   and look-alike letters from other alphabets (often left by copy-pasting from chat tools) are removed,
   and old-style line breaks become ordinary ones, so none of them reach the output.
@@ -108,33 +113,65 @@ Razorpay, priced by region so it stays affordable everywhere.
   is left as written.
 - Deep Rewrite runs a T5 paraphraser in 8-bit with CTranslate2 (`paraphraser.py`) and, when
   installed, back-translation through French with OPUS-MT models trained on human translations,
-  whose wording is plainer than the T5's (which learned from ChatGPT paraphrases). Every candidate
-  must keep each name, number and date (and how many of each), the topic's nouns and the sentence's
-  subject (in each part, if it splits the sentence), the key describing words ("remote work", "on an empty stomach", "is efficient"), who does
-  what to whom (including who gives and who receives), the negations and what they apply to
-  ("prevents", "unable to" and "avoid" count too), what the sentence claims ("must" vs "should", "can"
-  vs "may", "studies suggest" vs "studies show", "some studies", "tended to", "often", who said it,
-  no new hedges such as "purportedly", the same quantities and bounds such as "most", "up to" or
-  "longer than", the same tense) and its point of view. It may add no new details or definitions, no
-  stronger claims ("completely", "renowned", "optimal", a superlative), no opposites ("began" →
-  "ended", "frequent" → "rare"), no new causes, links or connectives ("resulting in", "As part of a
-  deal", "However,"), and no correlation turned into a cause; it must not turn an expectation into an
-  outcome ("analysts expected higher earnings" → "expectations were met"), must be a whole,
-  grammatical sentence (a main verb, agreeing subject and verb, no dropped article), may not be a
-  near-copy that only swaps one word for another sense, may use no made-up words or punctuation, and
-  must pass three checks with the T5 (a round trip back to the original, the single least likely
-  word, and a forward plausibility check).
+  whose wording is plainer than the T5's (which learned from ChatGPT paraphrases), and a meaning
+  check with an entailment model (a small MiniLM cross-encoder trained to tell whether one sentence
+  implies another). For each sentence it gathers several kinds of rewrite: the T5's usual ones and
+  the back-translation, then bolder samples (without the meaning check, only for sentences with no
+  safe rewrite yet, so a bolder one never replaces a safe one), then, with the meaning check
+  installed, rewrites made to open with a phrase from elsewhere in the sentence so the sentence is
+  rebuilt around it ("Most adults need … to function at their best" → "To function at their best,
+  …"), and in Chaos Mode fresh rewrites that may not reuse any three words in a row of the sentence
+  (names and numbers apart).
+  Each further kind runs only while the time budget allows, and goes first to the sentences still
+  keeping the most of their wording, so a slow server does fewer of them rather than taking longer.
+  Every candidate must keep each name, number and date (and how many of each), the topic's nouns and
+  the sentence's subject (in each part, if it splits the sentence), the key describing words ("remote
+  work", "on an empty stomach", "is efficient"), who does what to whom (including who gives and who
+  receives), the negations and what they apply to ("prevents", "unable to" and "avoid" count too),
+  what the sentence claims ("must" vs "should", "can" vs "may", "studies suggest" vs "studies show",
+  "some studies", "tended to", "often", who said it, no new hedges such as "purportedly", the same
+  quantities and bounds such as "most", "up to" or "longer than", the same tense, done or still going
+  on: "we have applied a discount" doesn't become "we're offering a discount", the same ranking: "one
+  of the fastest-growing" doesn't become "a fast-growing") and its point of view. It may add no
+  new details or definitions, no stronger claims ("completely", "renowned", "optimal", a
+  superlative), no opposites ("began" → "ended", "frequent" → "rare"), no new causes, links or
+  connectives ("resulting in", "As part of a deal", "However,"), no correlation turned into a cause,
+  and no guess at who "they" or "it" is; it must not turn an expectation into an outcome ("analysts
+  expected higher earnings" → "expectations were met"), must be a whole, grammatical sentence (a main
+  verb, agreeing subject and verb, no dropped article), may not be a near-copy that only swaps one
+  word for another sense or half of a hyphenated word for another ("fastest-growing" →
+  "fastest-evolving"), may use no made-up words or punctuation, and must pass three checks with
+  the T5 (a round trip back to the original, the single least likely word, and a forward
+  plausibility check). With the meaning check installed, the rewrite used must also pass it both
+  ways: the sentence must imply the rewrite and the rewrite the sentence. In a blind review of 186
+  rewrites that had passed all the other checks, two reviewers (who agreed on 94% of them) found over
+  a third wrong in meaning; the meaning check refused half of those, and 2 of the 64 that both found
+  fine. Without it, the steered and fresh rewrites are not asked for: in that review, 6 in 10 of
+  them were wrong in meaning, more than any other kind.
   Of the rewrites that are about as faithful as the best one, the one keeping the fewest of the
   sentence's words in a row is used (under 7 words, the most changed), ranked well down if it adds
-  AI-style phrasing ("vital", "landscape"). Sentences it rewrites then get word-level edits and, in
-  Chaos Mode, the sentence templates; the others go through all the layers. After them, a second
-  pass sends the sentences still holding the longest stretches of the input back to the models (at
-  most 40% as many sentences as the first pass, with the same checks) and keeps a rewrite only if it
-  shortens the stretch: the layers have often split or reworded the sentence by then, and the models
-  take the new one more readily. A text
-  over 2,500 characters goes to the models 2,500 characters at a time. Together the models need
-  about 450 MB more memory and take roughly 12–24 ms per character on a server with 1.5 CPUs
-  (a 2,400-character Chaos + Deep Rewrite took 26–29 seconds on an 8-core PC).
+  AI-style phrasing ("vital", "landscape", "numerous"), and somewhat down if it turns the sentence
+  passive. A rewrite that changes under a quarter of the words counts as the writer's sentence and
+  goes through all the layers; the other sentences it rewrites get word-level edits and, in Chaos
+  Mode, the sentence templates. A word swapped in one sentence keeps its replacement when it comes
+  again ("employees … employees" → "workers … workers"). After the layers, a second pass sends the
+  sentences still holding the longest stretches of the input back to the models (at most 40% as many
+  sentences as the first pass, with the same checks) and keeps a rewrite only if it shortens the
+  stretch: the layers have often split or reworded the sentence by then, and the models take the new
+  one more readily. A text over 2,500 characters goes to the models 2,500 characters at a time.
+  Measured on 16 new AI-written paragraphs that played no part in development (3 runs each), it
+  now changes about 26% of the words in Standard (the previous version 22%) and 30% in Chaos Mode
+  (27%); the longest unchanged run averages about 15 and 14 words (17 and 15), and the share of the
+  text still in stretches of 8 or more words fell from 47% to 35% in Standard and from 36% to 34% in
+  Chaos Mode. In a blind review of one run of the same paragraphs, both reviewers found a change of
+  meaning in 14 of 98 sentences in Chaos Mode (the previous version 20) and 14 of 96 in Standard (15
+  of 97), and both found 22 and 16 sentences awkward (20 and 16): both versions still need a careful
+  read.
+  Together the models need about 530 MB more memory (the meaning check about 110 MB of it).
+  Deep Rewrite is slower than before: on an 8-core PC a 2,462-character text took about 55 seconds
+  in Chaos Mode and 40–43 in Standard (the previous version 26 and 20), and a 5,776-character one
+  111 seconds. The time budget (`DEEP_REWRITE_SECONDS`) keeps a slower server from taking much
+  longer; it fits in fewer of the extra kinds of rewrite instead.
 - Text is processed in memory and never stored or logged.
 
 **Developer API**
@@ -177,7 +214,7 @@ Razorpay, priced by region so it stays affordable everywhere.
 ```
 app.py               Routes, auth, API endpoints, security headers, database schema
 humanizer.py         Rewriting engine and diff metrics
-paraphraser.py       Deep Rewrite model runner: T5 paraphraser and back-translation (optional)
+paraphraser.py       Deep Rewrite model runner: T5 paraphraser, back-translation and the meaning check (optional)
 billing.py           Plans, prices, credits, coupons, referrals, Razorpay orders and subscriptions
 invoices.py          GST calculation, invoice numbering and PDF rendering
 admin.py             Admin panel (Flask blueprint)
@@ -252,11 +289,11 @@ production. Leaving an optional value empty turns that feature off.
 | `GEO_DEFAULT_COUNTRY` | Country used for pricing when the visitor's location is unknown. |
 | `SECURE_COOKIES` | `1` on any HTTPS site (automatic on Render) so login cookies are only sent over HTTPS. |
 | `TRUST_PROXY` | `1` when a proxy such as Cloudflare sits in front (automatic on Render), so the app sees the visitor's IP and HTTPS. |
-| `PARAPHRASER_URL`, `BACKTRANSLATE_URL` | Download links for `paraphraser.zip` and `backtranslate.zip`; `start.py` installs a missing model from them. |
+| `PARAPHRASER_URL`, `BACKTRANSLATE_URL`, `ENTAILMENT_URL` | Download links for `paraphraser.zip`, `backtranslate.zip` and `entailment.zip`; `start.py` installs a missing model from them. |
 | `HUMANIZER_CORE` | `planner` (default) or `legacy`: the previous rule engine, kept for one release as a fallback. |
-| `PARAPHRASER_DIR`, `BACKTRANSLATE_DIR` | Where the models live, if not in `data/` (the installer uses them too). |
-| `DEEP_REWRITE_MAX_CHARS` | Longest text Deep Rewrite accepts (default 6,000 characters). In the editor a text over 2,500 characters runs as a background job; the API waits for the result, so give API clients a timeout of about 3 minutes. |
-| `DEEP_REWRITE_SECONDS` | Time a Deep Rewrite aims to stay within for each 2,500 characters (default 45), and its second pass within half as much again. It is not a hard cap: back-translation is skipped once 40% of it has gone, and the second pass once all of it has; with two Deep Rewrites running at once, both skip back-translation. |
+| `PARAPHRASER_DIR`, `BACKTRANSLATE_DIR`, `ENTAILMENT_DIR` | Where the models live, if not in `data/` (the installer uses them too). |
+| `DEEP_REWRITE_MAX_CHARS` | Longest text Deep Rewrite accepts (default 6,000 characters). In the editor a text over 2,500 characters runs as a background job; the API waits for the result, so give API clients a timeout of about 4 minutes. |
+| `DEEP_REWRITE_SECONDS` | Time a Deep Rewrite aims to stay within for each 2,500 characters (default 45), and its second pass within half as much again. It is not a hard cap: back-translation is skipped once 40% of it has gone, the bolder, steered and fresh rewrites once they would take it past 80%, and the second pass once all of it has gone; with two Deep Rewrites running at once, both skip back-translation and those extra rewrites. Lower it (say to 30) if your host's proxy cuts off requests after 60 seconds. |
 | `DEEP_REWRITE_QUEUE` | Deep Rewrite requests allowed at once, running or waiting (default 2); more get a 503 at once. |
 | `PARAPHRASER_THREADS` | CPU threads for each model (default 2 on a server with at least 2 CPUs, otherwise 1). |
 | `GUNICORN_TIMEOUT` | Seconds a worker may go silent before gunicorn restarts it (default 120). It doesn't cut off a long request; the proxy's or client's timeout does, so give Deep Rewrite clients a long one. |
@@ -266,10 +303,11 @@ Empty or malformed numbers in these settings fall back to the default, with a wa
 ## Deploy on Botkeep
 
 One Botkeep server with 1.5–2 GB of RAM fits the app with Deep Rewrite (measured: about 650 MB in
-use with both models loaded, about 830 MB at the peak of a 6,000-character Chaos + Deep Rewrite).
+use with both models loaded, about 830 MB at the peak of a 6,000-character Chaos + Deep Rewrite; the
+meaning check adds about 110 MB to the first and about 130 MB to the peak).
 Keep one gunicorn worker (`WEB_CONCURRENCY`, default 1): the editor's background Deep Rewrites and the
 rate limits are kept in that worker's memory.
-The packages and models take about 0.9 GB of disk, and about 1.2 GB while an uploaded model zip is
+The packages and models take about 1.0 GB of disk, and about 1.2 GB while uploaded model zips are
 being unpacked.
 
 1. **Create the server** from GitHub (this repo, branch `main`) with Python 3.12, and give it most
@@ -286,7 +324,13 @@ being unpacked.
    restart: it's unpacked into `data/paraphraser/` and the zip is deleted. Alternatively, set
    `PARAPHRASER_URL` to a download link for the zip. The Console then shows `Deep Rewrite: available`.
    For the second, back-translation source, upload `backtranslate.zip` the same way (or set
-   `BACKTRANSLATE_URL`); the Console then also shows `Back-translation loaded: fr`.
+   `BACKTRANSLATE_URL`); the Console then also shows `Back-translation loaded: fr`. For the meaning
+   check, upload `entailment.zip` the same way (or set `ENTAILMENT_URL`); the Console then shows
+   `Deep Rewrite meaning check: available`. Without it Deep Rewrite still works, but without the
+   check, without the steered and fresh rewrites, which need it, and with bolder samples only for
+   sentences it found no safe rewrite for. Files over 4 MB go up by SFTP (the panel's
+   SFTP page has the address and temporary credentials): `sftp -P <port> <user>@<host>`, then
+   `cd data`, `put entailment.zip` and `bye`.
 6. **Point outside services at the new address:** Google and GitHub sign-in callback URLs
    (`/login/google/callback`, `/login/github/callback`), the Razorpay webhook, the Turnstile
    hostname and the `SITE_URL` secret in GitHub Actions. Then test sign-in, the editor and a payment
@@ -300,15 +344,20 @@ own computer (a few GB of free disk):
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install "transformers<5" ctranslate2 sentencepiece
-python scripts/build_paraphraser.py --backtranslate --zip
-# writes data/paraphraser/ (~225 MB) + paraphraser.zip and data/backtranslate/ (~160 MB) + backtranslate.zip
+python scripts/build_paraphraser.py --backtranslate --entailment --zip
+# writes data/paraphraser/ (~225 MB) + paraphraser.zip, data/backtranslate/ (~160 MB) + backtranslate.zip
+# and data/entailment/ (~88 MB) + entailment.zip (~78 MB)
+python scripts/build_paraphraser.py --skip-t5 --entailment --zip     # only the meaning check
 ```
 
 All are git-ignored. The T5 model is
 [humarin/chatgpt_paraphraser_on_T5_base](https://huggingface.co/humarin/chatgpt_paraphraser_on_T5_base),
 licensed under OpenRAIL: its use restrictions apply to anyone who runs or shares it. The
 back-translation models are OPUS-MT's `opus-mt-en-fr` and `opus-mt-fr-en`, licensed under CC BY 4.0,
-which requires crediting the authors (see Credits). `MODEL_LICENSE.txt` in each folder has the terms.
+which requires crediting the authors (see Credits). The meaning check is
+[cross-encoder/nli-MiniLM2-L6-H768](https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768), licensed
+under Apache 2.0; its tokenizer is reimplemented in `paraphraser.py`, so the server needs no extra package.
+`MODEL_LICENSE.txt` in each folder has the terms.
 
 ## Deploy on Render
 
@@ -362,5 +411,7 @@ with error codes and examples in several languages, is at `/docs` on the running
   `opus-mt-fr-en` by the Language Technology Research Group, University of Helsinki (Tiedemann &
   Thottingal, EAMT 2020), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
   converted to CTranslate2 8-bit, otherwise unchanged.
+- Meaning check model: [cross-encoder/nli-MiniLM2-L6-H768](https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768)
+  by the sentence-transformers project (Apache 2.0); converted to CTranslate2 8-bit, otherwise unchanged.
 
 Developed by Prithwiraj Das.

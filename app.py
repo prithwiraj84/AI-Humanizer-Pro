@@ -413,6 +413,9 @@ def init_db():
 init_db()
 logger.info('Humanizer engine: %s', 'spaCy' if humanizer.NLP is not None else 'basic fallback (spaCy not installed)')
 logger.info('Deep Rewrite: %s', 'available' if humanizer.deep_rewrite_available() else 'not installed (no model in data/paraphraser)')
+if humanizer.deep_rewrite_available():
+    logger.info('Deep Rewrite meaning check: %s', 'available' if paraphraser.entailment_available()
+                else 'not installed (no model in data/entailment; the steered and fresh rewrites stay off)')
 paraphraser.preload()
 
 # --- HELPER FUNCTIONS ---

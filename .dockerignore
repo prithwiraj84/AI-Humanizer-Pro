@@ -10,8 +10,11 @@ venv/
 .venv/
 .vscode/
 .idea/
-# The Deep Rewrite model needs more memory than the Render free tier has (mount it and set PARAPHRASER_DIR elsewhere)
+# The Deep Rewrite models need more memory than the Render free tier has (mount them elsewhere and set
+# PARAPHRASER_DIR, BACKTRANSLATE_DIR and ENTAILMENT_DIR)
 data/paraphraser/
 data/paraphraser.zip
 data/backtranslate/
 data/backtranslate.zip
+data/entailment/
+data/entailment.zip

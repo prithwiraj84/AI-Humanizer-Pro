@@ -9,6 +9,10 @@ scripts/build_paraphraser.py:
   human translations, that take each sentence into another language and back. They are a second
   source of rewrites whose wording comes from human-written text rather than from ChatGPT-style
   paraphrases (which the T5 was trained on). About 150 MB on disk and 200 MB of memory per language.
+- data/entailment/ (or ENTAILMENT_DIR), optional: a small entailment model (a cross-encoder trained on
+  natural language inference), which checks that a rewrite and its sentence each follow from the other.
+  It catches rewrites that add, drop or change a claim and still read as plausible paraphrases to the T5.
+  About 90 MB on disk and 110 MB of memory.
 Without the T5, Deep Rewrite isn't offered and everything else works as before.
 
 This module only generates and scores candidates; humanizer.deep_paraphrase() decides which ones are
@@ -17,6 +21,7 @@ safe to use.
 import json
 import logging
 import os
+import re
 import threading
 
 logger = logging.getLogger(__name__)
@@ -24,6 +29,7 @@ logger = logging.getLogger(__name__)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.environ.get('PARAPHRASER_DIR') or os.path.join(BASE_DIR, 'data', 'paraphraser')
 BACKTRANSLATE_DIR = os.environ.get('BACKTRANSLATE_DIR') or os.path.join(BASE_DIR, 'data', 'backtranslate')
+ENTAILMENT_DIR = os.environ.get('ENTAILMENT_DIR') or os.path.join(BASE_DIR, 'data', 'entailment')
 
 
 def env_number(name, default, cast=int, minimum=0):
@@ -74,14 +80,17 @@ def usable_cpus():
 # on a small server without holding up a web request
 MAX_CHARS = env_number('DEEP_REWRITE_MAX_CHARS', 6000, minimum=1)
 CANDIDATES = 3            # sampled T5 rewrites per sentence
+FRESH_CANDIDATES = 6      # ...of those that may not reuse the sentence's own three-word sequences (generate_fresh)
 MAX_TOKENS = 160          # longer sentences are left to the rule-based layers
 # A second thread only helps with two whole CPUs; on less it competes with the web server for the same CPU
 THREADS = env_number('PARAPHRASER_THREADS', 2 if usable_cpus() >= 2 else 1, minimum=1)
 
 _model = None
 _backtranslator = None
+_entailer = None
 _model_failed = False           # a load that failed once isn't retried on every request
 _backtranslate_failed = False
+_entailment_failed = False
 _load_lock = threading.Lock()
 _run_lock = threading.Lock()   # one job at a time: the CPU is the bottleneck
 # Deep Rewrite requests allowed in flight: by default one running and one waiting. Each holds one of
@@ -99,6 +108,11 @@ def available():
 
 def backtranslate_available():
     return not _backtranslate_failed and os.path.isfile(os.path.join(BACKTRANSLATE_DIR, 'humanizer.json'))
+
+
+def entailment_available():
+    return (not _entailment_failed and os.path.isfile(os.path.join(ENTAILMENT_DIR, 'model.bin'))
+            and os.path.isfile(os.path.join(ENTAILMENT_DIR, 'humanizer.json')))
 
 
 def plain_quotes(text):
@@ -124,18 +138,36 @@ class Model:
     def target(self, text):
         return self.sp.encode(text, out_type=str)
 
-    def generate(self, sentences, n=CANDIDATES, temperature=0.8, topk=40):
-        """n sampled rewrites for each sentence (an empty list for sentences that are too long)."""
+    def generate(self, sentences, n=CANDIDATES, temperature=0.8, topk=40, openings=None):
+        """n sampled rewrites for each sentence (an empty list for sentences that are too long). With `openings` (a
+        list of openings for each sentence), n rewrites for each opening instead, each made to start with it: the model
+        writes the rest of the sentence around a phrase it brought to the front ("To function at their best, ...")."""
         encoded = [self.source(s) for s in sentences]
-        usable = [k for k, tokens in enumerate(encoded) if len(tokens) <= MAX_TOKENS]
-        batch = [encoded[k] for k in usable for _ in range(n)]
+        jobs = [(k, opening) for k, tokens in enumerate(encoded) if len(tokens) <= MAX_TOKENS
+                for opening in (openings[k] if openings is not None else [None]) for _ in range(n)]
+        steer = {'target_prefix': [self.target(opening) for _, opening in jobs]} if openings is not None else {}
         results = self.translator.translate_batch(
-            batch, beam_size=1, sampling_topk=topk, sampling_temperature=temperature, repetition_penalty=1.2,
-            no_repeat_ngram_size=3, max_decoding_length=MAX_TOKENS, max_batch_size=24) if batch else []
-        outputs = [self.sp.decode(r.hypotheses[0]).strip() for r in results]
+            [encoded[k] for k, _ in jobs], beam_size=1, sampling_topk=topk, sampling_temperature=temperature,
+            repetition_penalty=1.2, no_repeat_ngram_size=3, max_decoding_length=MAX_TOKENS, max_batch_size=24,
+            **steer) if jobs else []
         candidates = [[] for _ in sentences]
-        for j, k in enumerate(usable):
-            candidates[k] = outputs[j * n:(j + 1) * n]
+        for (k, _), r in zip(jobs, results):
+            candidates[k].append(self.sp.decode(r.hypotheses[0]).strip())
+        return candidates
+
+    def generate_fresh(self, sentences, barred, n=FRESH_CANDIDATES, temperature=0.9, topk=50):
+        """n sampled rewrites of each sentence that never write any of its `barred` word sequences (a list of strings
+        for each sentence), so the model has to find wording of its own. The model bars sequences for a whole batch,
+        so each sentence is a batch of its own."""
+        candidates = [[] for _ in sentences]
+        for k, sentence in enumerate(sentences):
+            tokens = self.source(sentence)
+            if len(tokens) > MAX_TOKENS or not barred[k]:
+                continue
+            results = self.translator.translate_batch(
+                [tokens] * n, beam_size=1, sampling_topk=topk, sampling_temperature=temperature, repetition_penalty=1.2,
+                no_repeat_ngram_size=3, max_decoding_length=MAX_TOKENS, suppress_sequences=[self.target(b) for b in barred[k]])
+            candidates[k] = [self.sp.decode(r.hypotheses[0]).strip() for r in results]
         return candidates
 
     def score(self, pairs):
@@ -198,6 +230,100 @@ class BackTranslator:
         return [list(dict.fromkeys(c for c in options if c)) for options in candidates]
 
 
+def byte_alphabet():
+    """GPT-2's map from the 256 byte values to printable characters, which byte-level BPE vocabularies are written in."""
+    shown = list(range(ord('!'), ord('~') + 1)) + list(range(ord('¡'), ord('¬') + 1)) + list(range(ord('®'), ord('ÿ') + 1))
+    chars, extra = shown[:], 0
+    for b in range(256):
+        if b not in shown:
+            shown.append(b)
+            chars.append(256 + extra)
+            extra += 1
+    return dict(zip(shown, map(chr, chars)))
+
+
+# GPT-2's pre-tokenizer (RoBERTa's too), with Python's classes for its Unicode ones: letters, digits, anything else
+PRETOKENS = re.compile(r"""'s|'t|'re|'ve|'m|'ll|'d| ?[^\W\d_]+| ?\d+| ?(?:[^\s\w]|_)+|\s+(?!\S)|\s+""")
+
+
+class ByteBPE:
+    """RoBERTa's tokenizer (byte-level BPE), from its vocab.json and merges.txt, so the server needs no tokenizer package."""
+
+    def __init__(self, path):
+        with open(os.path.join(path, 'merges.txt'), encoding='utf-8') as f:
+            merges = [tuple(line.split()) for line in f.read().split('\n') if line and not line.startswith('#version')]
+        self.ranks = {pair: k for k, pair in enumerate(merges) if len(pair) == 2}
+        self.bytes = byte_alphabet()
+        self.seen = {}      # piece -> its tokens (used under the model lock)
+
+    def word(self, piece):
+        if piece not in self.seen:
+            if len(self.seen) >= 50000:
+                self.seen.clear()
+            self.seen[piece] = self.merge(piece)
+        return self.seen[piece]
+
+    def merge(self, piece):
+        parts = list(piece)
+        while len(parts) > 1:
+            pairs = {(a, b) for a, b in zip(parts, parts[1:])}
+            best = min(pairs, key=lambda p: self.ranks.get(p, float('inf')))
+            if best not in self.ranks:
+                break
+            merged, k = [], 0
+            while k < len(parts):
+                if k + 1 < len(parts) and (parts[k], parts[k + 1]) == best:
+                    merged.append(parts[k] + parts[k + 1])
+                    k += 2
+                else:
+                    merged.append(parts[k])
+                    k += 1
+            parts = merged
+        return tuple(parts)
+
+    def tokens(self, text):
+        out = []
+        for piece in PRETOKENS.findall(text):
+            out += self.word(''.join(self.bytes[b] for b in piece.encode('utf-8')))
+        return out
+
+
+class Entailer:
+    """The entailment model: how likely one text is to follow from another (premise, hypothesis)."""
+    MAX_TOKENS = 200        # per text; Deep Rewrite's sentences are far shorter
+
+    def __init__(self, path):
+        import ctranslate2
+        import numpy
+        with open(os.path.join(path, 'humanizer.json'), encoding='utf-8') as f:
+            self.info = json.load(f)
+        self.encoder = ctranslate2.Encoder(path, device='cpu', compute_type='int8', inter_threads=1,
+                                           intra_threads=THREADS)
+        self.bpe = ByteBPE(path)
+        with numpy.load(os.path.join(path, 'head.npz')) as head:      # the classification head, applied here
+            self.head = {name: head[name].astype(numpy.float32) for name in head.files}
+        self.entailment = int(self.info['entailment'])
+        self.numpy = numpy
+
+    def __call__(self, pairs, batch=16):
+        np = self.numpy
+        rows = [['<s>'] + self.bpe.tokens(a)[:self.MAX_TOKENS] + ['</s>', '</s>'] + self.bpe.tokens(b)[:self.MAX_TOKENS]
+                + ['</s>'] for a, b in pairs]
+        order = sorted(range(len(rows)), key=lambda k: len(rows[k]))       # similar lengths batched together
+        out = [0.0] * len(rows)
+        for start in range(0, len(order), batch):
+            chunk = [rows[k] for k in order[start:start + batch]]
+            states = self.encoder.forward_batch(chunk, token_type_ids=[[0] * len(r) for r in chunk])
+            first = np.array(states.last_hidden_state)[:, 0, :]
+            hidden = np.tanh(first @ self.head['dense_weight'].T + self.head['dense_bias'])
+            logits = hidden @ self.head['out_weight'].T + self.head['out_bias']
+            logits -= logits.max(axis=1, keepdims=True)
+            probs = np.exp(logits) / np.exp(logits).sum(axis=1, keepdims=True)
+            for k, p in zip(order[start:start + batch], probs[:, self.entailment]):
+                out[k] = float(p)
+        return out
+
+
 def get_model():
     """The T5, loaded on first use. A failed load is remembered, so available() turns Deep Rewrite off
     instead of every request failing the same way."""
@@ -233,6 +359,24 @@ def get_backtranslator():
     return _backtranslator
 
 
+def get_entailer():
+    """The entailment model, or None if it failed to load (Deep Rewrite then does without its check, and without the
+    bolder kinds of rewrite that need it)."""
+    global _entailer, _entailment_failed
+    if _entailer is None and not _entailment_failed:
+        with _load_lock:
+            if _entailer is None and not _entailment_failed:
+                try:
+                    _entailer = Entailer(ENTAILMENT_DIR)
+                except Exception as e:
+                    _entailment_failed = True
+                    logger.error('Meaning check failed to load from %s: %s; Deep Rewrite continues without it',
+                                 ENTAILMENT_DIR, type(e).__name__)
+                    return None
+                logger.info('Meaning check loaded: %s', _entailer.info.get('name'))
+    return _entailer
+
+
 def is_loaded():
     """True once the T5 is in memory (so scoring doesn't trigger a slow first load)."""
     return _model is not None
@@ -250,6 +394,8 @@ def preload():
             return      # logged by get_model
         if backtranslate_available():
             get_backtranslator()
+        if entailment_available():
+            get_entailer()
     threading.Thread(target=load, daemon=True).start()
 
 
@@ -293,9 +439,14 @@ def release_scoring():
     _scoring.release()
 
 
-def generate(sentences, n=CANDIDATES, temperature=0.8, topk=40):
+def generate(sentences, n=CANDIDATES, temperature=0.8, topk=40, openings=None):
     with _run_lock:
-        return get_model().generate(sentences, n, temperature, topk)
+        return get_model().generate(sentences, n, temperature, topk, openings)
+
+
+def generate_fresh(sentences, barred, n=FRESH_CANDIDATES, temperature=0.9, topk=50):
+    with _run_lock:
+        return get_model().generate_fresh(sentences, barred, n, temperature, topk)
 
 
 def score(pairs):
@@ -311,6 +462,22 @@ def try_score(pairs, wait=0.25):
         return get_model().score(pairs)
     finally:
         _run_lock.release()
+
+
+def entailment(pairs):
+    """How likely each hypothesis is to follow from its premise ([(premise, hypothesis)] -> [probability]), or None
+    without the entailment model."""
+    if not entailment_available():
+        return None
+    with _run_lock:
+        entailer = get_entailer()
+        if entailer is None:
+            return None
+        try:
+            return entailer(pairs)
+        except Exception as e:
+            logger.warning('Meaning check failed on this text: %s', type(e).__name__)
+            return None
 
 
 def backtranslate(sentences):

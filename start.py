@@ -3,8 +3,9 @@ Starts the app in production with gunicorn (settings in gunicorn.conf.py).
 
 For hosts whose panel runs a start command, such as Botkeep: use `python start.py`. Elsewhere
 `gunicorn app:app` does the same. On start it also downloads the country database used for
-regional pricing if it's missing, and installs the Deep Rewrite models if data/paraphraser.zip or
-data/backtranslate.zip has been uploaded (or PARAPHRASER_URL / BACKTRANSLATE_URL is set).
+regional pricing if it's missing, and installs the Deep Rewrite models if data/paraphraser.zip,
+data/backtranslate.zip or data/entailment.zip has been uploaded (or PARAPHRASER_URL / BACKTRANSLATE_URL /
+ENTAILMENT_URL is set).
 
 Settings come from the host's environment variables or a .env file next to this one (Botkeep
 writes its Environment tab to .env).

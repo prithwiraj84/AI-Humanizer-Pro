@@ -2,7 +2,8 @@
 Installs the Deep Rewrite models from the zips made by scripts/build_paraphraser.py --zip:
   data/paraphraser.zip   -> data/paraphraser/    (the T5 paraphraser; or downloaded from PARAPHRASER_URL)
   data/backtranslate.zip -> data/backtranslate/  (optional back-translation; or from BACKTRANSLATE_URL)
-PARAPHRASER_DIR and BACKTRANSLATE_DIR move the installed folders, as they do for paraphraser.py.
+  data/entailment.zip    -> data/entailment/     (optional meaning check; or from ENTAILMENT_URL)
+PARAPHRASER_DIR, BACKTRANSLATE_DIR and ENTAILMENT_DIR move the installed folders, as they do for paraphraser.py.
 An uploaded zip is unpacked, checked and swapped in (replacing a model already installed), then deleted to
 free the disk space. start.py runs this at every start; it can also be run by hand:
     python scripts/fetch_paraphraser.py
@@ -18,7 +19,8 @@ import zipfile
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
 # (folder, environment variable that moves it, environment variable with a download link)
-MODELS = [('paraphraser', 'PARAPHRASER_DIR', 'PARAPHRASER_URL'), ('backtranslate', 'BACKTRANSLATE_DIR', 'BACKTRANSLATE_URL')]
+MODELS = [('paraphraser', 'PARAPHRASER_DIR', 'PARAPHRASER_URL'), ('backtranslate', 'BACKTRANSLATE_DIR', 'BACKTRANSLATE_URL'),
+          ('entailment', 'ENTAILMENT_DIR', 'ENTAILMENT_URL')]
 
 
 def complete(name, path):
@@ -28,6 +30,9 @@ def complete(name, path):
             info = json.load(f)
         if name == 'paraphraser':
             return all(os.path.isfile(os.path.join(path, n)) for n in ('model.bin', info['tokenizer_file']))
+        if name == 'entailment':
+            return isinstance(info['entailment'], int) and all(
+                os.path.isfile(os.path.join(path, n)) for n in ('model.bin', 'head.npz', 'merges.txt', 'vocabulary.json'))
         return bool(info['pivots']) and all(
             os.path.isfile(os.path.join(path, pivot[direction], n))
             for pivot in info['pivots'] for direction in ('forward', 'back')

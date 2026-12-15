@@ -10105,19 +10105,25 @@ def word_changes(token, word):
     return changes
 
 
-def word_options(sent, tone, deep_mode, model_wrote=False, avoid=frozenset(), used=frozenset()):
+def word_options(sent, tone, deep_mode, model_wrote=False, avoid=frozenset(), used=frozenset(), same=None):
     """token index -> SlotEdit for each word of the sentence the curated tables may swap, without dice: the same
     tables and sense checks as plan_word_edits. `avoid`: words the swap may not bring in (the sentence's own, its
-    neighbours'); `used`: replacements already made elsewhere in the text, not repeated."""
+    neighbours'); `used`: replacements already made elsewhere in the text, not repeated, except for the word they
+    replaced (`same`: lemma -> the replacements it got), which keeps its replacement as the writer kept the word
+    ("employees ... employees" -> "workers ... workers", not "workers" then nothing)."""
     doc = sent.doc
     plain_words = ACADEMIC_PLAIN if tone == 'academic' else PLAIN_WORDS
     keeps = TONE_KEEPS.get(tone, ())
     curated_wording = phrase_tokens(doc) | planner_phrase_tokens(doc)
-    blocked = set(avoid) | set(used)
+    everywhere = set(avoid) | set(used)
+    blocked = set(everywhere)
     options = {}
     for token in sent:
         if token.i in curated_wording:
             continue
+        # (not a word the sentence or its neighbours have, nor one this sentence already brought in)
+        kept = (same or {}).get(token.lemma_.lower(), set()) - set(avoid) - (blocked - everywhere)
+        here = blocked - kept if kept else blocked
         if not (model_wrote and not deep_mode) and tone != 'academic':
             keeping = keep_doing_edit(token)
             if keeping:
@@ -10129,11 +10135,11 @@ def word_options(sent, tone, deep_mode, model_wrote=False, avoid=frozenset(), us
         if extra or can_rewrite(token):
             if key in AI_WORDS and curated_fits(token, key):
                 choices = curated_choices(AI_WORDS[key], tone, token)
-                replacement = fresh_choice(choices, blocked) or echo_fallback(key, token, avoid)
+                replacement = fresh_choice(choices, here) or echo_fallback(key, token, avoid)
                 if replacement is not None:
                     changes, family = word_changes(token, inflect(replacement, token.tag_)), 'ai'
             elif extra in AI_FAVOURITES or (extra in EVERYDAY_SWAPS and (deep_mode or not model_wrote)):
-                replacement = fresh_choice(swap_choices(token, extra, tone), blocked)
+                replacement = fresh_choice(swap_choices(token, extra, tone), here)
                 new = swap_edits(token, extra, replacement) if replacement is not None else None
                 if new and new.get(token.i, '').lower() != token.lower_:
                     changes = {i: match_case(doc[i].text, text) for i, text in new.items()}
@@ -10141,7 +10147,7 @@ def word_options(sent, tone, deep_mode, model_wrote=False, avoid=frozenset(), us
             elif model_wrote and not deep_mode:
                 continue
             elif key in plain_words and curated_fits(token, key) and key not in keeps:
-                replacement = fresh_choice(context_choices(plain_words[key], token), blocked)
+                replacement = fresh_choice(context_choices(plain_words[key], token), here)
                 if replacement is not None:
                     changes, family = word_changes(token, inflect(replacement, token.tag_)), 'plain'
         # the round-10 lexicon: its own gate (common short words such as "show" or "keep" are stop words to
@@ -10150,7 +10156,7 @@ def word_options(sent, tone, deep_mode, model_wrote=False, avoid=frozenset(), us
                 and f'{token.lemma_.lower()}|{token.pos_}' not in CURATED_KEYS):
             # a word a curated table owns is swapped by that table or not at all: its "no" (a sense check, a tone it
             # stays in) stands
-            found = lexicon_edit(token, tone, blocked)
+            found = lexicon_edit(token, tone, here)
             if found:
                 changes, replacement = found
                 family = 'lexicon'
@@ -10632,11 +10638,13 @@ def long_stretches(runs, before, text, after, k):
 
 
 class Plan:
-    __slots__ = ('pieces', 'families', 'reordered', 'risk', 'text', 'score', 'longest', 'changed', 'split', 'words')
+    __slots__ = ('pieces', 'families', 'reordered', 'risk', 'text', 'score', 'longest', 'changed', 'split', 'words',
+                 'swapped')
 
     def __init__(self, pieces, families, reordered, risk):
         self.pieces, self.families, self.reordered, self.risk = pieces, list(families), reordered, risk
         self.text, self.score, self.longest, self.changed, self.split, self.words = '', 0.0, 0, 0.0, None, []
+        self.swapped = []       # (lemma of the word swapped, its replacement) for each word swap
 
 
 def transform_family(transform):
@@ -10887,7 +10895,7 @@ def plan_sentences(doc, tone, deep_mode, model_starts, runs, stats=None, vet=Non
         k_limit, floor, budget = CHAOS_K.get(tone, CHAOS_K_DEFAULT), CHAOS_FLOOR, budget * CHAOS_BUDGET
     sents = list(doc.sents)
     doc.user_data['writer_words'] = runs.words
-    sentences, used = [], set()
+    sentences, used, same = [], set(), {}       # same: lemma -> the replacements it got (word_options)
     previous_text = ''
     for k, sent in enumerate(sents):
         pieces = [[t.i, t.text] for t in sent if not t.is_space]
@@ -10900,7 +10908,7 @@ def plan_sentences(doc, tone, deep_mode, model_starts, runs, stats=None, vet=Non
         before_words = previous_text.split()[-BEFORE_WORDS:]
         preceding = sentence_words(sents[k - 1]) if k else set()     # its words and lemmas: "has" and "have" alike
         avoid = sentence_words(sent) | following | preceding | {w.lower() for w in before_words}
-        options = word_options(sent, tone, deep_mode, from_model, avoid, used)
+        options = word_options(sent, tone, deep_mode, from_model, avoid, used, same)
         # The swaps that cost nothing (the overused AI words; plain and everyday words outside Academic) are made whatever
         # the plan, before the templates, as plan_word_edits did; they cost nothing
         always = [e for e in options.values() if e.wanted]
@@ -10953,6 +10961,9 @@ def plan_sentences(doc, tone, deep_mode, model_starts, runs, stats=None, vet=Non
             sentence.must_split = True      # a split's new opener breaks what the swaps couldn't
         used.update(w.lower() for w in chosen.words if w)
         used.update(e.word.lower() for e in made if e.word)
+        for lemma, word in chosen.swapped + [(doc[e.anchor].lemma_.lower(), e.word) for e in made]:
+            if word:
+                same.setdefault(lemma, set()).add(word.lower())
         if stats is not None:
             for family in chosen.families + [e.family for e in made]:
                 stats[family] = stats.get(family, 0) + 1
@@ -10986,6 +10997,7 @@ def fill_plan(plan, doc, options, runs, before, after, k_limit, floor, limit, to
                     pieces, spent, placed = new, spent + cost, True
                     plan.families.append(edit.family)
                     plan.words.append(edit.word)
+                    plan.swapped.append((doc[edit.anchor].lemma_.lower(), edit.word))
                     break
             if placed:
                 break
@@ -11005,6 +11017,7 @@ def fill_plan(plan, doc, options, runs, before, after, k_limit, floor, limit, to
             pieces, spent = new, spent + cost
             plan.families.append(edit.family)
             plan.words.append(edit.word)
+            plan.swapped.append((doc[edit.anchor].lemma_.lower(), edit.word))
     plan.pieces, plan.risk = pieces, spent
 
 
@@ -13562,10 +13575,19 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
         return refuse(why, 'connective')   # "However, the authors warn ...", "For example, ...", "As part of a deal, ..."
     if garbled(sent, cand_doc) or dropped_article(sent, cand_doc):
         return refuse(why, 'grammar')      # "public transportation make", "the primary driving a", "in modern world"
+    if superlatives(cand_doc) < superlatives(sent):
+        return refuse(why, 'ranking dropped')   # "one of the fastest-growing sources" -> "a source ... growing rapidly"
+    if pronoun_guessed(sent, cand_doc):
+        return refuse(why, 'pronoun guessed')   # "It has now been released" -> "The publication has been released"
+    if half_swapped(sent, cand_doc):
+        return refuse(why, 'describer')    # "the fastest-growing sources" -> "the fastest-evolving sources"
     first = next(iter(cand_doc.sents), None)
     old_tense, new_tense = main_tense(sent), (main_tense(first) if first is not None else None)
     if old_tense and new_tense and old_tense != new_tense:
         return refuse(why, 'tense')        # "brought" -> "has posed"
+    old_aspect, new_aspect = aspect(sent), (aspect(first) if first is not None else None)
+    if old_aspect and new_aspect and old_aspect != new_aspect:
+        return refuse(why, 'tense')        # "we have applied a discount" -> "we're offering a discount"
     if lower_source.count('here') != lower_new.count('here'):
         return refuse(why, 'idiom')        # "here to stay" -> "there to stay"
     change = 1 - difflib.SequenceMatcher(None, lower_source, lower_new, autojunk=False).ratio()
@@ -13574,6 +13596,78 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
     return change
 
 NEAR_COPY = 0.25    # below this much change a rewrite is a near-copy, whose every swapped noun must keep its sense
+
+def superlatives(doc):
+    """The superlatives that rank something ("the fastest-growing", "one of the most rewarding"), not those that
+    count ("most adults") or bound ("at least an hour", "at their best")."""
+    n = 0
+    for t in doc:
+        if t.tag_ not in ('JJS', 'RBS'):
+            continue
+        if t.lower_ in ('most', 'least') and t.head.pos_ in ('NOUN', 'PROPN', 'NUM') and t.head.i > t.i:
+            continue
+        if t.dep_ == 'pobj' or t.head.lower_ == 'at' or (t.i > 0 and t.doc[t.i - 1].lower_ == 'at'):
+            continue
+        n += 1
+    return n
+
+# Pronouns that stand for something said before, each with the other forms of the same pronoun
+ANAPHORA = {'he': 'he', 'him': 'he', 'his': 'he', 'himself': 'he', 'she': 'she', 'her': 'she', 'hers': 'she',
+            'herself': 'she', 'it': 'it', 'its': 'it', 'itself': 'it', 'they': 'they', 'them': 'they', 'their': 'they',
+            'theirs': 'they', 'themselves': 'they', 'this': 'this', 'that': 'that', 'these': 'these', 'those': 'those'}
+
+def pronoun_guessed(sent, cand_doc):
+    """The sentence's subject is a pronoun standing for something said before ("It has now been released") and the
+    rewrite names a thing the sentence doesn't in its place ("The order has been released, and it should ..."): a
+    guess at what it stands for. Not a pronoun that says who it is itself ("Those with diabetes" -> "Diabetes
+    patients"), nor a new subject built on one of the sentence's nouns while the pronoun stays in another form ("He did
+    not grasp the importance of the discovery" -> "The discovery's significance was not apparent to him"). "They ...
+    their" -> "Cats ... their" keeps one form fewer, so it is a guess."""
+    subject = next((c for c in sent.root.children if c.dep_ in ('nsubj', 'nsubjpass')), None)
+    if (subject is None or subject.pos_ != 'PRON' or subject.lower_ not in ANAPHORA
+            or any(c.dep_ != 'punct' for c in subject.children)):
+        return False
+    first = next(iter(cand_doc.sents))
+    new = next((c for c in first.root.children if c.dep_ in ('nsubj', 'nsubjpass')), None)
+    words = {t.lemma_.lower() for t in sent} | {t.lower_ for t in sent}
+    if new is None or new.pos_ not in ('NOUN', 'PROPN') or new.lemma_.lower() in words:
+        return False
+    family = ANAPHORA[subject.lower_]
+    def forms(tokens):
+        return sum(1 for t in tokens if t.pos_ == 'PRON' and ANAPHORA.get(t.lower_) == family)
+    nouns = {t.lemma_.lower() for t in sent if t.pos_ in ('NOUN', 'PROPN')}       # not "released" -> "The release date"
+    own = {t.lemma_.lower() for t in new.subtree if t.is_alpha and not t.is_stop} & nouns
+    return forms(cand_doc) < forms(sent) or not own
+
+def hyphenated(tokens):
+    """The hyphenated words in `tokens` as (first half, second half) pairs ("fastest-growing", "drought-resistant")."""
+    tokens = list(tokens)
+    return {(tokens[k - 1].lower_, tokens[k + 1].lower_) for k in range(1, len(tokens) - 1)
+            if tokens[k].text == '-' and not tokens[k - 1].whitespace_ and not tokens[k].whitespace_
+            and tokens[k - 1].is_alpha and tokens[k + 1].is_alpha}
+
+def half_swapped(sent, cand_doc):
+    """A hyphenated word of the sentence whose one half the rewrite keeps while it changes the other: a new word
+    with the sentence's frame ("the fastest-growing sources" -> "the fastest-evolving", "drought-resistant" ->
+    "heat-resistant")."""
+    old, new = hyphenated(sent), hyphenated(cand_doc)
+    return any((a == c) != (b == d) for a, b in old - new for c, d in new - old)
+
+def aspect(span):
+    """'done' for a main verb in a perfect tense ("we have applied", "has been released"), 'ongoing' for a
+    progressive one ("we are offering", "is being reviewed"), else None (a simple tense, "have been working", and
+    "have begun doing", which is under way too)."""
+    root = span.root
+    if root.pos_ not in ('VERB', 'AUX'):
+        return None
+    helpers = [c for c in root.children if c.dep_ in ('aux', 'auxpass')]
+    lemmas = {c.lemma_.lower() for c in helpers}
+    if 'have' in lemmas and root.tag_ == 'VBN':
+        return None if root.lemma_.lower() in ('begin', 'start', 'come') else 'done'
+    if 'have' not in lemmas and (root.tag_ == 'VBG' and 'be' in lemmas
+                                 or root.tag_ == 'VBN' and any(c.lower_ == 'being' for c in helpers)):
+        return 'ongoing'
+    return None
 
 def finish_sentence(candidate, original):
     text = candidate.strip()
@@ -13791,6 +13885,11 @@ STOCK_PATTERNS = [
     r"\b(?:landscape|realm|tapestry|testament|journey|beacon|cornerstone)\b", r"\bin (?:today's|today’s|the current) \w+\b",
     r"\b(?:seamless|robust|comprehensive|transformative|multifaceted|holistic|dynamic|profound|significant)\w*",
     r"\bplays? an? \w+ role\b", r"\bnot only\b", r"\bin regards? to\b", r"\bmitigat\w*", r"\bnecessitat\w*",
+    # ...and the T5's own favourites, which its rewrites bring in most often ("enhance", "numerous", "beneficial")
+    r"\benhanc\w*", r"\bnumerous\b", r"\bbeneficial\b", r"\bconsiderabl[ey]\b", r"\badvancements?\b",
+    r"\bdissemina\w*", r"\bproliferat\w*", r"\binnovative\b", r"\boptimal\b", r"\bupcoming\b", r"\bprerequisite\b",
+    r"\bendeavou?rs?\b", r"\bcommenc\w*", r"\bcrafted\b", r"\bvast array\b", r"\bnotabl[ey]\b", r"\butmost\b",
+    r"\bsubsequently\b", r"\bconsequently\b", r"\bin order to\b", r"\ba (?:variety|multitude) of\b",
 ]
 STOCK_RE = [re.compile(p, re.I) for p in STOCK_PATTERNS]
 STYLE_PENALTY = 0.15
@@ -13821,6 +13920,13 @@ CHAOS_RUN_FLOOR = 4
 # An AI-style phrase a rewrite brings in (STOCK_PATTERNS: "landscape", "vital", "plays a key role") counts as this many
 # words kept in a row, so a rewrite that reads more like AI text than the sentence did is used only failing others
 RUN_STOCK_WEIGHT = 6
+# ...and a rewrite that turns an active sentence passive ("Incentives are offered by governments in many countries"),
+# which reads stiffer, as this many: the steered and fresh rewrites often take that way out
+RUN_PASSIVE_WEIGHT = 3
+
+def main_clause_passive(sent):
+    """True if the sentence's main verb is passive ("is offered", "were built")."""
+    return any(c.dep_ in ('nsubjpass', 'auxpass') for c in sent.root.children)
 
 # Chaos Mode asks the T5 for more rewrites. Sentences whose rewrite still keeps a long stretch of the writer's words get
 # Deep Rewrite's second pass (LATE_DEEP_SHARE) once the other layers have run, in place of the hotter second round
@@ -13847,57 +13953,106 @@ def swaps_undone(source, candidate):
     return [candidate[:new[j1].start()] + ' '.join(m.group(0) for m in old[i1:i2]) + candidate[new[j2 - 1].end():]
             for _, i1, i2, j1, j2 in ops]
 
-def pick_rewrites(eligible, sources, pool, margin=FIDELITY_MARGIN, chaos=False):
-    """sentence number -> (rewrite, change, faithfulness) for the best safe rewrite among `pool` (number ->
-    candidates): of those about as faithful as the most faithful one, the one keeping the fewest of the sentence's
-    words in a row (see RUN_FLOOR)."""
+def vet_rewrites(eligible, sources, pool, baselines=None):
+    """sentence number -> [(faithfulness, styled change, rewrite, change, made passive)] for the rewrites in `pool`
+    (number -> candidates) that pass every check. `baselines` (number -> the T5's scores of the sentence as its own
+    paraphrase) is filled in as sentences come up, so candidates arriving in several rounds score against the same."""
+    baselines = {} if baselines is None else baselines
     flat = [(n, c) for n, options in pool.items() for c in options if c and c.strip() != sources[n]]
     if not flat:
         return {}
     with _NLP_LOCK:
         cand_docs = list(NLP.pipe([c for _, c in flat]))
     safe = []       # (sentence number, rewrite, change) for every rewrite that passes the checks
+    passive = set()     # (sentence number, rewrite) for rewrites that made an active sentence passive
     for (n, candidate), cand_doc in zip(flat, cand_docs):
         change = paraphrase_score(eligible[n], candidate, cand_doc)
         if change is not None:
             safe.append((n, candidate, change))
+            if main_clause_passive(next(iter(cand_doc.sents))) and not main_clause_passive(eligible[n]):
+                passive.add((n, candidate))
     if not safe:
         return {}
-    numbers = sorted({n for n, _, _ in safe})
+    numbers = sorted({n for n, _, _ in safe} - set(baselines))
     undone = [(k, version) for k, (n, candidate, change) in enumerate(safe) if change < NEAR_COPY
               for version in swaps_undone(sources[n], candidate)]
     scores = paraphraser.score([(sources[n], sources[n]) for n in numbers]
                                + [(c, sources[n]) for n, c, _ in safe] + [(sources[n], c) for n, c, _ in safe]
                                + [(sources[safe[k][0]], version) for k, version in undone])
-    baseline = dict(zip(numbers, scores[:len(numbers)]))
+    baselines.update(zip(numbers, scores[:len(numbers)]))
     back, forward = scores[len(numbers):len(numbers) + len(safe)], scores[len(numbers) + len(safe):len(numbers) + 2 * len(safe)]
     wrong_sense = {k for (k, _), (_, _, total) in zip(undone, scores[len(numbers) + 2 * len(safe):])
                    if total - forward[k][2] > SWAP_DROP}
     faithful = {}
     for k, ((n, candidate, change), (avg, worst, _), (ahead, _, _)) in enumerate(zip(safe, back, forward)):
-        base_avg, base_worst, _ = baseline[n]
+        base_avg, base_worst, _ = baselines[n]
         if (k in wrong_sense or avg < base_avg - FIDELITY_DROP or worst < base_worst - WORST_TOKEN_DROP
                 or ahead < base_avg - FORWARD_DROP):
             continue
         styled = change - STYLE_PENALTY * max(0, stock_count(candidate) - stock_count(sources[n]))
-        faithful.setdefault(n, []).append(((avg + ahead) / 2, styled, candidate, change))
+        faithful.setdefault(n, []).append(((avg + ahead) / 2, styled, candidate, change, (n, candidate) in passive))
+    return faithful
+
+def copied_words(source, option):
+    """The most words in a row a vetted rewrite (vet_rewrites) keeps from its sentence, AI-style phrases it adds and a
+    main clause it made passive counting extra."""
+    new, old = word_keys(option[2]), word_keys(source)
+    run = difflib.SequenceMatcher(None, new, old, autojunk=False).find_longest_match(0, len(new), 0, len(old)).size
+    return (run + RUN_STOCK_WEIGHT * max(0, stock_count(option[2]) - stock_count(source))
+            + RUN_PASSIVE_WEIGHT * option[4])
+
+def choose_rewrite(source, options, margin=FIDELITY_MARGIN, chaos=False):
+    """The rewrite to use among a sentence's vetted ones: of those about as faithful as the most faithful one, the one
+    keeping the fewest of the sentence's words in a row (stretches shorter than RUN_FLOOR, or CHAOS_RUN_FLOOR, count
+    alike, and then the most changed, most faithful one wins)."""
+    top = max(o[0] for o in options)
+    floor = CHAOS_RUN_FLOOR if chaos else RUN_FLOOR
+    return min((o for o in options if o[0] >= top - margin),
+               key=lambda o: (max(copied_words(source, o), floor), -o[1], -o[0]))
+
+# --- The meaning check (Deep Rewrite with the entailment model, paraphraser.entailment) ---
+# The T5's checks score how plausible a rewrite is as a paraphrase; a rewrite can be plausible and still add, drop or
+# change a claim ("is one of the fastest-growing sources" -> "is a source ... experiencing rapid growth", "have applied
+# a discount" -> "are offering a discount", "within three business days" -> "in three days"). Two reviewers labelled
+# 186 rewrites of 51 sentences that passed every other check: they agreed on 94%, and found over a third of them wrong
+# in meaning. The entailment model, asked whether the sentence implies the rewrite and the rewrite the sentence,
+# refused half of the wrong ones and 2 of the 64 both reviewers found fine; among the rewrites the engine would
+# choose, the wrong ones fell from 14 to 8 (12 to 7 by the other reviewer), with 42 sentences still rewritten.
+# It runs only on the rewrites that would be chosen, best first, so a sentence needs one or two checks.
+ENTAIL_FORWARD = 0.98       # the sentence implies the rewrite: nothing added or changed
+ENTAIL_BACK = 0.9           # the rewrite implies the sentence: nothing dropped
+
+def choose_checked(source, options, known, margin=FIDELITY_MARGIN, chaos=False):
+    """choose_rewrite among the options that pass the meaning check: (option, None), or (None, rewrite) when
+    `known(rewrite)` (True, False, or None before it is checked) must be learned first, or (None, None) if none pass.
+    The most faithful option that passes sets the band."""
+    top = None
+    for o in sorted(options, key=lambda o: -o[0]):
+        verdict = known(o[2])
+        if verdict is None:
+            return None, o[2]
+        if verdict:
+            top = o[0]
+            break
+    if top is None:
+        return None, None
+    floor = CHAOS_RUN_FLOOR if chaos else RUN_FLOOR
+    for o in sorted((o for o in options if o[0] >= top - margin),
+                    key=lambda o: (max(copied_words(source, o), floor), -o[1], -o[0])):
+        verdict = known(o[2])
+        if verdict is None:
+            return None, o[2]
+        if verdict:
+            return o, None
+    return None, None
+
+def pick_rewrites(eligible, sources, pool, margin=FIDELITY_MARGIN, chaos=False):
+    """sentence number -> (rewrite, change, faithfulness) for the best safe rewrite among `pool` (number ->
+    candidates): of those about as faithful as the most faithful one, the one keeping the fewest of the sentence's
+    words in a row (see RUN_FLOOR)."""
     best = {}
-    for n, options in faithful.items():
-        top = max(o[0] for o in options)
-        source_keys = word_keys(sources[n])
-
-        def copied(o):
-            """The most words in a row the rewrite keeps from the sentence, AI-style phrases it adds counting extra."""
-            new = word_keys(o[2])
-            run = difflib.SequenceMatcher(None, new, source_keys, autojunk=False).find_longest_match(
-                0, len(new), 0, len(source_keys)).size
-            return run + RUN_STOCK_WEIGHT * max(0, stock_count(o[2]) - stock_count(sources[n]))
-
-        def least_copied(band, floor):
-            # stretches shorter than `floor` count alike, and then the most changed, most faithful one wins as before
-            return min((o for o in options if o[0] >= top - band), key=lambda o: (max(copied(o), floor), -o[1], -o[0]))
-
-        fidelity, _, candidate, change = least_copied(margin, CHAOS_RUN_FLOOR if chaos else RUN_FLOOR)
+    for n, options in vet_rewrites(eligible, sources, pool).items():
+        fidelity, _, candidate, change, _ = choose_rewrite(sources[n], options, margin, chaos)
         best[n] = (candidate, change, fidelity)
     return best
 
@@ -14022,9 +14177,11 @@ def deep_paraphrase(text, deep_mode=False, targets=None, runs=None, budget=None,
         size += len(sent.text)
     chosen, written = {}, []
     for j, group in enumerate(groups):
-        for sent, candidate in rewrite_sentences(group, deep_mode, late, runs, budget, style):
+        for sent, candidate, change in rewrite_sentences(group, deep_mode, late, runs, budget, style):
             chosen[(id(sent.doc), sent.start)] = finish_sentence(candidate, sent.text)
-            written += [content_words(s) for s in re.split(r'(?<=[.!?])\s+', candidate)]
+            if change >= NEAR_COPY:
+                # (a near-copy, a word or two changed, stays the writer's sentence for the layers, which take it on in full)
+                written += [content_words(s) for s in re.split(r'(?<=[.!?])\s+', candidate)]
         if progress is not None:
             progress((j + 1) / len(groups))
     for k, doc in zip(blocks, docs):
@@ -14036,27 +14193,190 @@ def deep_paraphrase(text, deep_mode=False, targets=None, runs=None, budget=None,
     logger.info('Deep Rewrite: %d of %d sentences rewritten in %.1f s', len(chosen), len(eligible), time.monotonic() - started)
     return ''.join(parts), written
 
+# --- Deep Rewrite's further kinds of rewrite ---
+# Beside the T5's ordinary samples and the back-translations, the models are asked for more kinds of rewrite. On 60
+# sentences of AI-written text (Chaos settings, before the meaning check above was added) they raised the share of
+# sentences with a rewrite passing the other checks from 58% to 78%, and cut the longest stretch a rewrite keeps from
+# 70% of the sentence's words to 55%:
+# - bolder samples (temperature 1.0, top 60); without the meaning check, only for sentences with no safe rewrite yet
+# - steered rewrites, made to open with a phrase from elsewhere in the sentence, so the model rebuilds the sentence
+#   around it ("... to function at their best." -> "To function at their best, ..."; "As a result, literacy rates
+#   began to rise" -> "Literacy rates began to rise as a result")
+# - in Chaos Mode, fresh rewrites, which may not reuse any three words in a row of the sentence (names, numbers and
+#   the like apart)
+# Each kind runs only while the time budget allows, in order of what it adds for its cost, so a slow server does fewer
+# of them rather than taking longer; when there's no time for every sentence, the hardest ones get it.
+HOT_CANDIDATES = 6            # bolder samples per sentence
+CHAOS_HOT_CANDIDATES = 8
+STEER_CANDIDATES = 2          # per opening, up to STEER_OPENINGS openings per sentence
+CHAOS_STEER_CANDIDATES = 3
+STEER_OPENINGS = 2
+EXTRA_SHARE = 0.8             # of the time budget, the most the further kinds may take with their checks
+# Prepositions that open an adverbial a sentence can be rebuilt around ("during the day", "in many regions"); most
+# others complete their verb ("depends on", "led to") and stay where they are. "by" only before a verb ("by providing")
+STEER_PREPOSITIONS = {'during', 'after', 'before', 'since', 'until', 'over', 'throughout', 'across', 'within', 'without',
+                      'despite', 'among', 'in', 'at', 'through', 'unlike', 'beyond', 'along', 'around', 'by'}
+# Verbs whose "in" belongs to them ("invest in", "results in")
+IN_VERBS = {'result', 'invest', 'engage', 'participate', 'succeed', 'specialize', 'believe', 'consist', 'lie', 'fail',
+            'involve', 'interest', 'trust', 'persist', 'excel', 'indulge', 'delight', 'share', 'help', 'assist', 'aid',
+            'specialise', 'confide', 'enrol', 'enroll', 'abound', 'rejoice', 'revel', 'wallow', 'immerse'}
+
+def phrase_opening(token, words=2):
+    """The first `words` words of the phrase `token` heads, as the opening of a sentence."""
+    span = [t for t in token.subtree if not t.is_space]
+    while span and span[0].is_punct:
+        span = span[1:]
+    text = ''.join(t.text_with_ws for t in span[:words]).strip()
+    if not text or span[0].pos_ == 'PROPN' or span[0].text == 'I' or any(c.isupper() for c in span[0].text[1:]):
+        return text
+    return text[:1].upper() + text[1:]
+
+def steering_openings(sent, limit=STEER_OPENINGS):
+    """Openings to make the T5 start a rewrite with, so it rebuilds the sentence around a phrase from elsewhere in it:
+    a closing adverbial or clause brought to the front ("Most adults need ... to function at their best" -> "To
+    function ..."), or, when the sentence opens with an adverbial, its subject ("As a result, literacy rates began to
+    rise" -> "Literacy rates ...")."""
+    root = sent.root
+    if root.pos_ not in ('VERB', 'AUX'):
+        return []
+    last = max((t.i for t in sent if not (t.is_punct or t.is_space)), default=root.i)
+    out = []
+    for c in root.children:
+        if c.i <= root.i or c.right_edge.i < last:
+            continue        # only a phrase that closes the sentence
+        if (c.dep_ == 'advcl' or c.dep_ == 'npadvmod'
+                or (c.dep_ == 'prep' and c.lower_ in STEER_PREPOSITIONS
+                    and not (c.lower_ == 'in' and root.lemma_.lower() in IN_VERBS)
+                    and not (c.lower_ == 'by' and not any(k.dep_ == 'pcomp' and k.tag_ == 'VBG' for k in c.children)))):
+            out.append(phrase_opening(c))
+    subject = next((c for c in root.children if c.dep_ in ('nsubj', 'nsubjpass')), None)
+    if subject is not None and subject.i > sent.start:
+        opener = next((c for c in root.children if c.i < subject.i and c.dep_ in ('advmod', 'prep', 'advcl', 'npadvmod')), None)
+        if opener is not None and sent.doc[opener.right_edge.i + 1].text == ',' and subject.pos_ != 'PRON':
+            out.append(phrase_opening(subject))
+    return [o for o in dict.fromkeys(out) if o][:limit]
+
+def barred_sequences(sent):
+    """The sentence's three-word sequences for a fresh rewrite to leave out (the first word also in the other case),
+    apart from those holding a name, a number or an acronym, which a rewrite keeps as written."""
+    words = [t for t in sent if not (t.is_punct or t.is_space)]
+    kept = {t.i for t in words if t.pos_ == 'PROPN' or t.ent_type_ in NAME_ENTITIES or t.ent_type_ in NUMBER_ENTITIES
+            or t.like_num or any(c.isdigit() for c in t.text) or (t.is_upper and len(t.text) > 1)}
+    out = []
+    for i in range(len(words) - 2):
+        gram = words[i:i + 3]
+        if any(t.i in kept for t in gram):
+            continue
+        text = ' '.join(t.text for t in gram)
+        out += [text, text[:1].lower() + text[1:], text[:1].upper() + text[1:]]
+    return list(dict.fromkeys(out))
+
 def rewrite_sentences(eligible, deep_mode, late, runs, budget, style):
-    """[(sentence, rewrite)] for the sentences (spaCy spans) the models rewrite safely, within `budget` seconds for
+    """[(sentence, rewrite, change)] for the sentences (spaCy spans) the models rewrite safely, within `budget` seconds for
     the optional extras. `late`: the second pass (deep_paraphrase), which keeps a rewrite only if it keeps fewer of the
-    writer's words in a row (`runs`) than the sentence does now."""
+    writer's words in a row (`runs`) than the sentence does now.
+    The candidates are checked a kind at a time, and each further kind goes first to the sentences whose best safe
+    rewrite so far keeps the most of their words in a row, so the hard ones get it when there's no time for all.
+    With the entailment model, the rewrite chosen for each sentence must also pass the meaning check (choose_checked),
+    and the steered and fresh rewrites are asked for; without it they are not: they change the meaning too often for
+    the T5's checks alone (in the reviewers' labels, 62% of those passing the other checks were wrong in meaning,
+    against 11% to 48% for the other kinds)."""
     started = time.monotonic()
     sources = [sent.text.strip() for sent in eligible]
-    generated = paraphraser.generate(sources, (LATE_CANDIDATES if late else CHAOS_CANDIDATES) if deep_mode
-                                     else paraphraser.CANDIDATES)
-    # each sentence's candidates, with whether back-translation wrote them
-    pool = {n: dict.fromkeys((restore_style(o, sources[n], style=style) for o in options if o), False)
-            for n, options in enumerate(generated)}
-    # With another Deep Rewrite running, both skip the optional extras so neither keeps its user waiting long;
-    # "another one is running" is checked when each extra would start, so a request that arrived meanwhile counts
+    first = (LATE_CANDIDATES if late else CHAOS_CANDIDATES) if deep_mode else paraphraser.CANDIDATES
+    generated = paraphraser.generate(sources, first)
+    rate = (time.monotonic() - started) / max(1, first * len(sources))     # seconds per sampled rewrite, on this server
+    floor = CHAOS_RUN_FLOOR if deep_mode else RUN_FLOOR
+    seen = [set() for _ in sources]
+    vetted, baselines = {}, {}      # sentence number -> its safe rewrites (vet_rewrites); the T5's scores of each
+    checking = [0.0, 0]             # seconds spent checking candidates, and how many
+    meaning = {}                    # (sentence number, rewrite) -> whether it passes the meaning check
+    checked = [paraphraser.entailment_available()]
+
+    def add(numbers, *batches):
+        """Check the candidates in `batches` (each one list of candidates per sentence in `numbers`) not seen before."""
+        fresh = {}
+        for batch in batches:
+            for n, options in zip(numbers, batch):
+                for candidate in options:
+                    if candidate:
+                        candidate = restore_style(candidate, sources[n], style=style)
+                        if candidate not in seen[n]:
+                            seen[n].add(candidate)
+                            fresh.setdefault(n, {})[candidate] = True
+        if fresh:
+            began = time.monotonic()
+            for n, options in vet_rewrites(eligible, sources, contrast_kept(fresh, sources), baselines).items():
+                vetted.setdefault(n, []).extend(options)
+            chosen()        # the meaning checks the new candidates need, timed with the rest
+            checking[0] += time.monotonic() - began
+            checking[1] += sum(map(len, fresh.values()))
+
+    def chosen():
+        """Sentence number -> the option to use (choose_rewrite, or with the entailment model choose_checked, whose
+        checks are run here a batch at a time, for every sentence that needs one)."""
+        while checked[0]:
+            picks, ask = {}, []
+            for n, options in vetted.items():
+                option, unknown = choose_checked(sources[n], options, lambda c, n=n: meaning.get((n, c)), chaos=deep_mode)
+                if unknown is not None:
+                    ask.append((n, unknown))
+                elif option is not None:
+                    picks[n] = option
+            if not ask:
+                return picks
+            scores = paraphraser.entailment([(sources[n], c) for n, c in ask] + [(c, sources[n]) for n, c in ask])
+            if scores is None:      # the model failed: this request goes on with the T5's checks
+                checked[0] = False
+                break
+            for k, key in enumerate(ask):
+                meaning[key] = scores[k] >= ENTAIL_FORWARD and scores[len(ask) + k] >= ENTAIL_BACK
+        return {n: choose_rewrite(sources[n], options, chaos=deep_mode) for n, options in vetted.items()}
+
+    def take(numbers, samples):
+        """As many of the sentences `numbers` as the budget allows `samples(n)` more rewrites for, the hardest first:
+        those without a safe rewrite yet, then those whose rewrite keeps the most of their words in a row."""
+        picks = chosen()
+        todo = sorted(numbers, reverse=True, key=lambda n: copied_words(sources[n], picks[n]) if n in picks
+                      else len(word_keys(sources[n])) + floor)
+        while todo and not affordable(sum(samples(n) for n in todo)):
+            todo.pop()
+        return todo
+
+    def affordable(samples):
+        """Whether `samples` more sampled rewrites, and checking them, fit in the extras' share of the budget. With
+        another Deep Rewrite running, both skip the optional extras so neither keeps its user waiting long ("another
+        one is running" is checked when each extra would start, so a request that arrived meanwhile counts)."""
+        per_check = checking[0] / max(1, checking[1])
+        return (paraphraser.in_flight() <= 1
+                and time.monotonic() - started + (rate + per_check) * samples < budget * EXTRA_SHARE)
+
+    numbers = range(len(sources))
     if (paraphraser.backtranslate_available() and paraphraser.in_flight() <= 1 and (LATE_BACKTRANSLATE or not late)
             and time.monotonic() - started < budget * 0.4):
-        for n, options in enumerate(paraphraser.backtranslate(sources)):
-            for candidate in options:
-                pool[n][restore_style(candidate, sources[n], style=style)] = True
-    best = pick_rewrites(eligible, sources, contrast_kept(pool, sources), chaos=deep_mode)
-    return [(eligible[n], candidate) for n, (candidate, _, _) in sorted(best.items())
-            if not late or runs.longest(word_keys(candidate)) < runs.longest(word_keys(sources[n]))]
+        add(numbers, generated, paraphraser.backtranslate(sources))
+    else:
+        add(numbers, generated)
+    hot = CHAOS_HOT_CANDIDATES if deep_mode else HOT_CANDIDATES
+    # Without the meaning check, only the sentences with no safe rewrite yet get bolder samples: in the reviewers'
+    # labels, a bolder sample passing the T5's checks was wrong in meaning for 12 of 21 sentences that already had a
+    # safe rewrite, which it could then replace ("unless a doctor tells you to" -> "Unless your doctor says otherwise"),
+    # and for 5 of 16 that had none
+    todo = take(numbers if checked[0] else [n for n in numbers if n not in chosen()], lambda n: hot)
+    if todo:
+        add(todo, paraphraser.generate([sources[n] for n in todo], hot, 1.0, 60))
+    if checked[0]:
+        steer = CHAOS_STEER_CANDIDATES if deep_mode else STEER_CANDIDATES
+        openings = {n: steering_openings(eligible[n]) for n in numbers}
+        todo = take([n for n in numbers if openings[n]], lambda n: steer * len(openings[n]))
+        if todo:
+            add(todo, paraphraser.generate([sources[n] for n in todo], steer, 0.8, 40, openings=[openings[n] for n in todo]))
+    if deep_mode and checked[0]:
+        todo = take(numbers, lambda n: paraphraser.FRESH_CANDIDATES)
+        if todo:
+            add(todo, paraphraser.generate_fresh([sources[n] for n in todo], [barred_sequences(eligible[n]) for n in todo]))
+    return [(eligible[n], o[2], o[3]) for n, o in sorted(chosen().items())
+            if not late or runs.longest(word_keys(o[2])) < runs.longest(word_keys(sources[n]))]
 
 # --- Vetting WordNet swaps with the T5 (Deep Rewrite requests, when the model is loaded) ---
 # A one-word swap that the paraphraser finds implausible as a paraphrase of the sentence changed its sense
