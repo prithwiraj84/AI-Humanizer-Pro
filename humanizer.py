@@ -13381,6 +13381,14 @@ def near_miss(word, others, most=2):
                 return True
     return False
 
+INFLECTION_ENDINGS = ('s', 'es', 'd', 'ed', 'ing', 'er', 'ers', 'est', 'ly')
+
+def garbled_form(word, known):
+    """Whether `word`, which lemminflect doesn't know, looks like a garbled form of one of `known` (words it does know):
+    a letter or two off one ("microorganises" beside "microorganisms"), or one with an ending tacked on ("powers" ->
+    "powersing"). A real form of a word lemminflect knows would be known too."""
+    return near_miss(word, known) or any(word.startswith(k) and word[len(k):] in INFLECTION_ENDINGS for k in known)
+
 def paraphrase_score(sent, candidate, cand_doc, why=None):
     """How much `candidate` changes the sentence, or None if it isn't a safe rewrite. A safe rewrite keeps
     every name, number, date and acronym and adds none; keeps the topic's nouns, its subject, the key
@@ -13407,10 +13415,10 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
     demonyms = {DEMONYMS[w] for w in source_words if w in DEMONYMS}
     contrastive = CONTRAST_OPENERS.match(sent.text)
     # A word sharing its first letters with one of the sentence's words may be a form of it lemminflect doesn't know
-    # ("microbiome" -> "microbiomes", "acidic" -> "acidification"), but not when it is a letter or two off a word
-    # lemminflect knows: the T5 garbled it ("other microbes" -> "other microorganises", beside "microorganisms")
+    # ("microbiome" -> "microbiomes", "acidic" -> "acidification"), but not when it is a garbled form of a word
+    # lemminflect knows ("other microbes" -> "other microorganises" beside "microorganisms"; "powers" -> "powersing")
     known_source = [w for w in source_words if len(w) >= 5 and getAllLemmas(w)]
-    if any(not getAllLemmas(w) and w not in stop_words and (w[:5] not in stems or near_miss(w, known_source))
+    if any(not getAllLemmas(w) and w not in stop_words and (w[:5] not in stems or garbled_form(w, known_source))
            and w not in demonyms and (w not in KNOWN_WORDS or (w == 'despite' and not contrastive))
            for w in set(LONG_WORDS.findall(candidate.lower())) - source_words):
         return refuse(why, 'made-up word')     # a misspelt or made-up word ("marchs")
@@ -14344,6 +14352,10 @@ def deep_paraphrase(text, deep_mode=False, targets=None, runs=None, budget=None,
 #   the like apart)
 # Each kind runs only while the time budget allows, in order of what it adds for its cost, so a slow server does fewer
 # of them rather than taking longer; when there's no time for every sentence, the hardest ones get it.
+# Round 12 tried a more careful default: bolder samples only for sentences with no safe rewrite, and no steered or
+# fresh rewrites. On 60 held-out paragraphs it made no fewer meaning errors: two reviewers found 43 wrong among the 108
+# rewrites only it chose and 43 among the 127 only this one chose, and it rewrote 8% fewer sentences (in place of the
+# bolder kinds, the T5's usual samples were wrong about as often). It was faster (about 30% in Chaos Mode) but not kept.
 HOT_CANDIDATES = 6            # bolder samples per sentence
 CHAOS_HOT_CANDIDATES = 8
 STEER_CANDIDATES = 2          # per opening, up to STEER_OPENINGS openings per sentence
