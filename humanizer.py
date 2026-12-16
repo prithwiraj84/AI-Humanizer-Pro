@@ -9868,6 +9868,22 @@ def vary_openings(sentences):
 
 EM_DASH_PAIR = re.compile(r'\s*—\s*([^—\n]{1,80}?)\s*—\s*')
 EM_DASH_ONE = re.compile(r'\s*—\s*(?=[a-z])')
+# A pair of dashes round a long aside, within one sentence ("tools—from voice assistants ... to models that draft
+# text—while also driving ..."): too long for brackets, and each dash on its own would become a colon
+LONG_DASH_PAIR = re.compile(r'(?<=[\w)%’”"])\s*—\s*([a-z][^—\n]{80,400}?)\s*—\s*(?=[a-z])')
+
+def open_long_dashes(text):
+    """Long asides between two dashes (LONG_DASH_PAIR) set off with commas instead, before the sentence layers see the
+    text, so the splits find the clause after the aside (", while also driving ..."). Not inside quotations, and not
+    across a sentence's end."""
+    if '—' not in text:
+        return text
+    keep = quoted_ranges(text)
+    def comma(m):
+        if any(a < m.end() and b > m.start() for a, b in keep) or re.search(r'[.!?]\s+[A-Z]', m.group(1)):
+            return m.group(0)
+        return ', ' + m.group(1).strip() + ', '
+    return LONG_DASH_PAIR.sub(comma, text)
 FINITE_TAGS = {'VBZ', 'VBP', 'VBD', 'MD'}
 
 WH_WORDS = {'WDT', 'WP', 'WP$'}
@@ -9921,8 +9937,8 @@ def soften_dashes(text, tone, deep_mode=False):
             text = left + (' ' if left else '') + capitalize_start(right)
         elif clause:
             text = left + ('; ' + right if tone == 'academic' else '. ' + capitalize_start(right))
-        elif ',' in fragment and re.search(r'\b(?:and|or)\b', fragment):
-            text = left + ': ' + right
+        elif ',' in fragment and re.search(r'\b(?:and|or)\b', fragment) and ':' not in text:
+            text = left + ': ' + right      # (one colon to a sentence: a second would read as a list in a list)
         elif (lead := QUANTIFIER_DASH.match(fragment)) and 'VERB' in getAllLemmas(lead.group(1)):
             position = match.end()
         else:
@@ -11413,6 +11429,16 @@ STRONGER = {**dict.fromkeys(('completely', 'totally', 'entirely', 'fully', 'whol
 GLOSS = re.compile(r"\b(?:(?:also\s+)?(?:known|referred\s+to|described)\s+as|also\s+called|specifically|namely|i\.e\.|"
                    r"in\s+other\s+words|a\s+(?:type|kind|form|sort)\s+of)\b", re.I)
 OR_GLOSS = re.compile(r"\b\w+,\s+or\s+\w+(?:\s+\w+)?,", re.I)
+# The describing word of a phrase that only says how many or how much ("a wide range of", "vast amounts of", "a large
+# number of"): the phrase counts, not its words ("a small number of" keeps its "small")
+QUANTITY_NOUNS = {'range', 'variety', 'array', 'number', 'amount', 'spectrum', 'assortment', 'selection', 'quantity',
+                  'volume', 'deal', 'multitude', 'host', 'plethora', 'wealth'}
+QUANTITY_DESCRIBERS = {'wide', 'broad', 'vast', 'large', 'huge', 'great', 'diverse', 'varied', 'considerable',
+                       'significant', 'substantial', 'massive', 'enormous', 'immense', 'extensive', 'whole'}
+# A sentence that defines a term: a rewrite may turn it around ("X refers to Y" -> "Y is known as X") without adding
+# a gloss of its own
+DEFINITION = re.compile(r"\b(?:refers?\s+to|(?:is|are)\s+defined\s+as|(?:is|are)\s+(?:a|the)\s+(?:term|name)\s+for|"
+                        r"(?:is|are)\s+known\s+as|(?:is|are)\s+called|means)\b", re.I)
 # How strongly something is recommended: "is essential" is not "is advisable", nor "is optional"
 STRENGTH = {**dict.fromkeys(('essential', 'necessary', 'crucial', 'vital', 'critical', 'imperative', 'indispensable',
                              'required', 'key', 'important', 'central', 'fundamental', 'paramount', 'needed',
@@ -12376,6 +12402,15 @@ _EQUIVALENT_GROUPS = [
     {'mainly', 'mostly', 'largely', 'primarily', 'chiefly', 'principally', 'predominantly', 'main', 'primary', 'chief',
      'principal'},
     {'country', 'nation'}, {'atmosphere', 'air'}, {'commitment', 'dedication'}, {'action', 'step', 'measure'},
+    # describing words AI text stacks up ("rigid, pre-programmed rules", "vast amounts of data", "complex patterns"),
+    # which the models' rewrites give in other words ("fixed", "massive", "intricate"); one dropped is still refused
+    {'vast', 'huge', 'massive', 'enormous', 'immense', 'tremendous', 'large'}, {'complex', 'intricate', 'complicated'},
+    {'rigid', 'strict', 'inflexible'}, {'advanced', 'sophisticated', 'cutting-edge', 'state-of-the-art'},
+    {'pre-programmed', 'preprogrammed', 'predefined', 'pre-defined', 'preset', 'pre-set', 'hard-coded', 'hardcoded'},
+    {'everyday', 'daily', 'day-to-day', 'ordinary', 'commonplace'}, {'typically', 'usually', 'normally', 'generally', 'commonly'},
+    {'seamlessly', 'smoothly', 'effortlessly'}, {'robust', 'sturdy', 'resilient'},
+    {'numerous', 'countless', 'many'}, {'swiftly', 'quickly', 'rapidly'}, {'precise', 'exact', 'accurate'},
+    {'unprecedented', 'unparalleled', 'unmatched'}, {'meticulous', 'careful', 'thorough'},
 ]
 # Words a rewrite may use for each other that the synonym table leaves out (it only lists swaps that are safe
 # everywhere: "a study" can't become "a research", but a rewrite that says "research" keeps the topic)
@@ -12432,7 +12467,15 @@ KNOWN_WORDS = {
     'heatwave', 'heatwaves', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
     'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'thirty', 'forty',
     'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'thousand', 'million', 'billion', 'dozen', 'eighteenth',
-    'nineteenth', 'twentieth', 'seventeenth', 'sixteenth', 'fifteenth'}
+    'nineteenth', 'twentieth', 'seventeenth', 'sixteenth', 'fifteenth',
+    # everyday words of computing and current affairs the tables miss (a rewrite of AI text uses them a lot)
+    'apps', 'dataset', 'datasets', 'metadata', 'analytics', 'chatbot', 'chatbots', 'preconfigured', 'preprogrammed',
+    'hardcoded', 'scalable', 'scalability', 'interoperability', 'customizable', 'personalization', 'cyberattack',
+    'cyberattacks', 'cybercrime', 'blockchain', 'smartwatch', 'smartwatches', 'touchscreen', 'touchscreens',
+    'livestream', 'livestreams', 'livestreaming', 'ecommerce', 'geospatial', 'telehealth', 'telemedicine', 'wearables',
+    'microplastic', 'microplastics', 'deepfake', 'deepfakes', 'fintech', 'podcast', 'podcasts', 'hashtag', 'hashtags',
+    'username', 'usernames', 'wifi', 'firmware', 'malware', 'ransomware', 'phishing', 'sustainability',
+    'digitalization', 'roadmap', 'roadmaps', 'gamification', 'microservices', 'apis', 'reskill', 'website'}
 NUMBER_WORDS = {'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen',
                 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'thirty', 'forty', 'fifty',
                 'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'thousand', 'million', 'billion', 'dozen', 'dozens',
@@ -13321,6 +13364,23 @@ def split_without_subject(subjects, cand_doc):
             return True
     return False
 
+def near_miss(word, others, most=2):
+    """Whether `word` is at most `most` letters (changed, added or dropped) away from one of `others`."""
+    for other in others:
+        if abs(len(word) - len(other)) > most:
+            continue
+        row = list(range(len(other) + 1))
+        for i, a in enumerate(word, 1):
+            prev, row[0] = row[0], i
+            for j, b in enumerate(other, 1):
+                prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (a != b))
+            if min(row) > most:
+                break
+        else:
+            if row[-1] <= most:
+                return True
+    return False
+
 def paraphrase_score(sent, candidate, cand_doc, why=None):
     """How much `candidate` changes the sentence, or None if it isn't a safe rewrite. A safe rewrite keeps
     every name, number, date and acronym and adds none; keeps the topic's nouns, its subject, the key
@@ -13346,8 +13406,12 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
     stems = {w[:5] for w in source_words if len(w) >= 5}
     demonyms = {DEMONYMS[w] for w in source_words if w in DEMONYMS}
     contrastive = CONTRAST_OPENERS.match(sent.text)
-    if any(not getAllLemmas(w) and w not in stop_words and w[:5] not in stems and w not in demonyms
-           and (w not in KNOWN_WORDS or (w == 'despite' and not contrastive))
+    # A word sharing its first letters with one of the sentence's words may be a form of it lemminflect doesn't know
+    # ("microbiome" -> "microbiomes", "acidic" -> "acidification"), but not when it is a letter or two off a word
+    # lemminflect knows: the T5 garbled it ("other microbes" -> "other microorganises", beside "microorganisms")
+    known_source = [w for w in source_words if len(w) >= 5 and getAllLemmas(w)]
+    if any(not getAllLemmas(w) and w not in stop_words and (w[:5] not in stems or near_miss(w, known_source))
+           and w not in demonyms and (w not in KNOWN_WORDS or (w == 'despite' and not contrastive))
            for w in set(LONG_WORDS.findall(candidate.lower())) - source_words):
         return refuse(why, 'made-up word')     # a misspelt or made-up word ("marchs")
     # Names whole (without a leading "the"); of dates, amounts and the like, the numbers and month or day
@@ -13389,7 +13453,14 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
         return refuse(why, 'numbers')       # a count the original doesn't give ("studies" -> "three studies")
     known = set(lower_source) | {p.lower() for w in source for p in name_parts(w)}
     known |= {DEMONYMS[w] for w in list(known) if w in DEMONYMS}
-    if any(p[0].isupper() and p.lower() not in known and p != 'I' for w in new[1:] for p in name_parts(w)):
+    # The first word of each later sentence of a split rewrite ("... media. It also drives ...") has its capital for
+    # starting the sentence: a common word there is no name (one the parser takes for a name still counts as one)
+    openers = {next((t.text for t in s if t.is_alpha), '') for s in list(cand_doc.sents)[1:]}
+    named = {t.text for t in cand_doc if t.ent_type_ in NAME_ENTITIES}
+    common = {w for w in openers if w and w not in named
+              and (w.lower() in NLP.Defaults.stop_words or getAllLemmas(w.lower()))}
+    if any(p[0].isupper() and p.lower() not in known and p != 'I' and p not in common
+           for w in new[1:] for p in name_parts(w)):
         return refuse(why, 'invented name')     # an invented name
     names = {p for w in source[1:] for p in name_parts(w) if p[0].isupper() and p != 'I'}
     opening = next((t for t in sent if not t.is_punct and not t.is_space), None)
@@ -13443,6 +13514,8 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
         comparative = t.tag_ in ('JJR', 'JJS', 'RBR', 'RBS') and t.lower_ not in COMPARATIVE_FREE
         if (lemma in LIGHT_DESCRIBERS or t.lower_ in LIGHT_DESCRIBERS) and not comparative:
             continue
+        if t.dep_ == 'amod' and lemma in QUANTITY_DESCRIBERS and t.head.lemma_.lower() in QUANTITY_NOUNS:
+            continue        # "a wide range of tools" -> "a diverse array of tools", "vast amounts of" -> "plenty of"
         if ((t.pos_ == 'ADJ' and (t.dep_ == 'amod' or (
                 (t.dep_ in ('acomp', 'oprd') or (t.dep_ == 'conj' and t.head.pos_ == 'ADJ' and t.head.dep_ in ('acomp', 'oprd')))
                 and t.lower_ not in HEDGES and lemma not in ('able', 'unable'))))
@@ -13486,7 +13559,8 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
     # "bacteria", "a week" -> "a month")
     if sibling_swapped(sent, cand_doc):
         return refuse(why, 'topic nouns')
-    if ((GLOSS.search(candidate) and not GLOSS.search(sent.text)) or (OR_GLOSS.search(candidate) and not OR_GLOSS.search(sent.text))
+    if ((GLOSS.search(candidate) and not GLOSS.search(sent.text) and not DEFINITION.search(sent.text))
+            or (OR_GLOSS.search(candidate) and not OR_GLOSS.search(sent.text))
             or any(t.dep_ == 'appos' and t.lemma_.lower() in added for t in cand_doc)
             or any(t.pos_ == 'NOUN' and t.lemma_.lower() in added and t.left_edge.lower_ in ('a', 'an', 'the')
                    and t.left_edge.i > 0 and cand_doc[t.left_edge.i - 1].text == ',' for t in cand_doc)
@@ -14122,6 +14196,70 @@ def contrast_kept(pool, sources):
         repaired[(n, candidate)] = opener + ' ' + (candidate if keep else candidate[:1].lower() + candidate[1:])
     return {n: {repaired.get((n, c), c): value for c, value in options.items()} for n, options in pool.items()}
 
+# --- Acronyms in brackets ---
+# A sentence that spells out an acronym ("Artificial intelligence (AI) refers to ...", "The Internet of Things (IoT)
+# links ...") used to be kept from the models, as every sentence with brackets is. The models get it without the bracket,
+# and each rewrite gets it back after the words it stands for ("... are known as artificial intelligence (AI)."); a
+# rewrite without those words, or with the acronym on its own where the sentence had none, is refused.
+ACRONYM_GLOSS = re.compile(r"\s*\(([A-Z][A-Za-z0-9&-]{1,9})\)")
+GLOSS_MINOR_WORDS = {'of', 'and', 'the', 'for', 'a', 'an', 'in', 'on', 'to', '&'}
+
+def acronym_glosses(text):
+    """[(start, end, expansion, acronym)] for each "(AI)" in `text` that comes right after the words it abbreviates:
+    their first letters spell it, small words ("of", "and") aside unless the acronym has their letter ("IoT")."""
+    out = []
+    for m in ACRONYM_GLOSS.finditer(text):
+        acronym = m.group(1)
+        letters = [c.lower() for c in acronym if c.isalpha()]
+        if sum(c.isupper() for c in acronym) < 2 or not 2 <= len(letters) <= 8:
+            continue
+        words = list(re.finditer(r"[A-Za-z][A-Za-z'’-]*", text[:m.start()]))
+        if not words or words[-1].end() != len(text[:m.start()].rstrip()):
+            continue
+        for j in range(len(words) - 1, max(-1, len(words) - len(letters) - 5), -1):
+            spelled = 0
+            for w in words[j:]:
+                if spelled < len(letters) and w.group(0)[0].lower() == letters[spelled]:
+                    spelled += 1
+                elif w.group(0).lower() in GLOSS_MINOR_WORDS:
+                    continue
+                else:
+                    break
+            else:
+                if spelled == len(letters) and words[j].group(0).lower() not in GLOSS_MINOR_WORDS:
+                    out.append((m.start(), m.end(), text[words[j].start():words[-1].end()], acronym))
+                    break
+    return out
+
+def semicolons_to_stops(candidate, source):
+    """A semicolon a rewrite brings in between two clauses ("... strict rules; it instead relies on ...") made a full stop,
+    so the rewrite splits in two (a mark the sentence didn't have is refused, and a part that is no clause, as in a list
+    with semicolons, is refused as a fragment)."""
+    if ';' in source or ';' not in candidate:
+        return candidate
+    return re.sub(r'\s*;\s+([a-z])', lambda m: '. ' + m.group(1).upper(), candidate)
+
+def without_glosses(text):
+    """`text` without its acronym brackets (acronym_glosses), and [(expansion, acronym)] to put them back with."""
+    found = acronym_glosses(text)
+    for start, end, _, _ in reversed(found):
+        text = text[:start] + text[end:]
+    return text, [(expansion, acronym) for _, _, expansion, acronym in found]
+
+def with_glosses(candidate, glosses, stripped):
+    """A rewrite of a sentence sent without its acronym brackets, with them put back after the words they spell out,
+    or None if it lacks those words, or uses the acronym more often than the sentence without its brackets did."""
+    for expansion, acronym in glosses:
+        word = re.compile(r"(?<![\w-])" + re.escape(acronym) + r"(?![\w-])")
+        if len(word.findall(candidate)) > len(word.findall(stripped)):
+            return None     # "Artificial intelligence, or AI, ..." would read "... (AI), or AI, ..."
+        where = re.search(r"(?<![\w-])" + r"\s+".join(re.escape(w) for w in expansion.split()) + r"(?![\w-])",
+                          candidate, re.I)
+        if where is None:
+            return None
+        candidate = candidate[:where.end()] + ' (' + acronym + ')' + candidate[where.end():]
+    return candidate
+
 def deep_paraphrase(text, deep_mode=False, targets=None, runs=None, budget=None, progress=None, limit=None, stats=None):
     """Replace each sentence of running text with the most faithful safe rewrite from the models.
     Returns the new text and the content words of each sentence the models wrote, so the later layers can
@@ -14154,7 +14292,7 @@ def deep_paraphrase(text, deep_mode=False, targets=None, runs=None, budget=None,
     # Only English paragraphs and whole sentences: the models paraphrase into English, one sentence at a time
     eligible = [sent for k, doc in zip(blocks, docs) if looks_english(doc) for sent in doc.sents
                 if len(plain_words(sent.text)) >= DEEP_MIN_WORDS and sent.text.strip()[-1:] in '.!?'
-                and not set(sent.text) & set('"“”‘()[]:') and not has_quoted(doc, range(sent.start, sent.end))
+                and not set(without_glosses(sent.text)[0]) & set('"“”‘()[]:') and not has_quoted(doc, range(sent.start, sent.end))
                 and not any(t.like_url or t.like_email for t in sent) and stands_alone(sent) and stretch(k, sent)]
     if stats is not None:
         stats['eligible'] = len(eligible)
@@ -14283,8 +14421,11 @@ def rewrite_sentences(eligible, deep_mode, late, runs, budget, style):
     against 11% to 48% for the other kinds)."""
     started = time.monotonic()
     sources = [sent.text.strip() for sent in eligible]
+    # the models get each sentence without its acronym brackets, which each rewrite gets back (with_glosses)
+    stripped = [without_glosses(s) for s in sources]
+    asked = [s for s, _ in stripped]
     first = (LATE_CANDIDATES if late else CHAOS_CANDIDATES) if deep_mode else paraphraser.CANDIDATES
-    generated = paraphraser.generate(sources, first)
+    generated = paraphraser.generate(asked, first)
     rate = (time.monotonic() - started) / max(1, first * len(sources))     # seconds per sampled rewrite, on this server
     floor = CHAOS_RUN_FLOOR if deep_mode else RUN_FLOOR
     seen = [set() for _ in sources]
@@ -14299,8 +14440,10 @@ def rewrite_sentences(eligible, deep_mode, late, runs, budget, style):
         for batch in batches:
             for n, options in zip(numbers, batch):
                 for candidate in options:
+                    if candidate and stripped[n][1]:
+                        candidate = with_glosses(candidate, stripped[n][1], asked[n])
                     if candidate:
-                        candidate = restore_style(candidate, sources[n], style=style)
+                        candidate = restore_style(semicolons_to_stops(candidate, sources[n]), sources[n], style=style)
                         if candidate not in seen[n]:
                             seen[n].add(candidate)
                             fresh.setdefault(n, {})[candidate] = True
@@ -14354,7 +14497,7 @@ def rewrite_sentences(eligible, deep_mode, late, runs, budget, style):
     numbers = range(len(sources))
     if (paraphraser.backtranslate_available() and paraphraser.in_flight() <= 1 and (LATE_BACKTRANSLATE or not late)
             and time.monotonic() - started < budget * 0.4):
-        add(numbers, generated, paraphraser.backtranslate(sources))
+        add(numbers, generated, paraphraser.backtranslate(asked))
     else:
         add(numbers, generated)
     hot = CHAOS_HOT_CANDIDATES if deep_mode else HOT_CANDIDATES
@@ -14364,17 +14507,17 @@ def rewrite_sentences(eligible, deep_mode, late, runs, budget, style):
     # and for 5 of 16 that had none
     todo = take(numbers if checked[0] else [n for n in numbers if n not in chosen()], lambda n: hot)
     if todo:
-        add(todo, paraphraser.generate([sources[n] for n in todo], hot, 1.0, 60))
+        add(todo, paraphraser.generate([asked[n] for n in todo], hot, 1.0, 60))
     if checked[0]:
         steer = CHAOS_STEER_CANDIDATES if deep_mode else STEER_CANDIDATES
-        openings = {n: steering_openings(eligible[n]) for n in numbers}
+        openings = {n: [without_glosses(o)[0] for o in steering_openings(eligible[n])] for n in numbers}
         todo = take([n for n in numbers if openings[n]], lambda n: steer * len(openings[n]))
         if todo:
-            add(todo, paraphraser.generate([sources[n] for n in todo], steer, 0.8, 40, openings=[openings[n] for n in todo]))
+            add(todo, paraphraser.generate([asked[n] for n in todo], steer, 0.8, 40, openings=[openings[n] for n in todo]))
     if deep_mode and checked[0]:
         todo = take(numbers, lambda n: paraphraser.FRESH_CANDIDATES)
         if todo:
-            add(todo, paraphraser.generate_fresh([sources[n] for n in todo], [barred_sequences(eligible[n]) for n in todo]))
+            add(todo, paraphraser.generate_fresh([asked[n] for n in todo], [barred_sequences(eligible[n]) for n in todo]))
     return [(eligible[n], o[2], o[3]) for n, o in sorted(chosen().items())
             if not late or runs.longest(word_keys(o[2])) < runs.longest(word_keys(sources[n]))]
 
@@ -14631,6 +14774,8 @@ def perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite=False, model_check
     runs = SourceRuns(text)     # the text as sent (less any chatbot lines), which the change map compares with
     text = clean_text(text)
     source = text
+    if CORE != 'legacy':
+        text = open_long_dashes(text)
     model_written = []
     deep = deep_rewrite and deep_rewrite_available()
 

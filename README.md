@@ -159,6 +159,16 @@ Razorpay, priced by region so it stays affordable everywhere.
   sentences as the first pass, with the same checks) and keeps a rewrite only if it shortens the
   stretch: the layers have often split or reworded the sentence by then, and the models take the new
   one more readily. A text over 2,500 characters goes to the models 2,500 characters at a time.
+  A sentence with an acronym in brackets ("artificial intelligence (AI)") goes to the models without
+  it, and each rewrite gets it back after the full name (a rewrite that drops the full name is not
+  used); other brackets, quotation marks and colons still keep a sentence from the models. A
+  definition may be turned around ("X refers to Y" → "Y is known as X"), a semicolon a rewrite brings
+  in becomes a full stop, a split rewrite's second sentence may open with "It" or "Also", and close
+  synonyms of the describing words AI text leans on ("complex" → "intricate", "a wide range of" → "a
+  variety of") count as keeping them. On the 60 held-out paragraphs (326 sentences) this let Deep
+  Rewrite rewrite 6 more sentences in Chaos Mode and 8 more in Standard; in a blind review the added
+  rewrites were wrong in meaning no more often than the others (2 of 14, one of them a garbled word
+  the made-up-word check now refuses, against 7 of 40).
   Measured on 16 new AI-written paragraphs that played no part in development (3 runs each), it
   now changes about 26% of the words in Standard (the previous version 22%) and 30% in Chaos Mode
   (27%); the longest unchanged run averages about 15 and 14 words (17 and 15), and the share of the
