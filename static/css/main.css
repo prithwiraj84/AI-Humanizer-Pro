@@ -1320,6 +1320,7 @@ code.inline {
     .kpi-grid { grid-template-columns: 1fr; }
     .brand > span:not(.brand-tag) { display: none; }
     .segmented label { padding: 0 10px; font-size: 13px; }
+    #toneControl label { padding: 0 7px; font-size: 12.5px; }
 }
 
 /* ==========================================

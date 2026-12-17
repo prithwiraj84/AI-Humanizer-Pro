@@ -9,7 +9,18 @@ Razorpay, priced by region so it stays affordable everywhere.
 ## Features
 
 **Editor**
-- Four tones: standard, professional, casual and academic, plus Chaos Mode for a stronger rewrite.
+- Five tones: standard, professional, casual, academic and mixed, plus Chaos Mode for a stronger rewrite.
+  Mixed writes each sentence in one of the other four tones (its words, openers, contractions and the
+  kinds of edit that suit it), drawn at random but never the same one for three sentences in a row, and
+  holds every sentence to casual's amount of change. Measured on 60 AI-written paragraphs kept out of
+  development, it changes about as much as casual and standard, a little less (with the rules alone,
+  73% of the text stayed in stretches of 8 or more words, against about 70%). In a blind review of the
+  Chaos Mode + Deep Rewrite outputs, two reviewers ranked it the most natural of the three a little
+  more often (47 first places of 120, against 35 for casual and 38 for standard) and flagged fewer
+  changes of meaning (47 flags, against 53 and 58); a jarring change of tone was flagged 10 times
+  (casual 21, standard 5). Two open
+  AI-text detectors still scored every output of all three tones as AI, as they did the input: mixing
+  tones does not get text past detectors.
 - Deep Rewrite (beta, optional): small models on the server reword whole sentences before the
   rule-based layers run, and again afterwards on any sentence that still keeps a long stretch of the
   original wording. Each sentence gets several kinds of rewrite, some rebuilt around another of its

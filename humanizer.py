@@ -42,7 +42,12 @@ import paraphraser
 
 logger = logging.getLogger(__name__)
 
-TONES = ('standard', 'professional', 'casual', 'academic')
+TONES = ('standard', 'professional', 'casual', 'academic', 'mixed')
+# Mixed writes each sentence in one of the other four tones, its voice: the voice picks the sentence's words, openers,
+# contractions and kinds of edit, as that tone would. Every sentence is held to Casual's amount of change
+# (PLAN_SETTINGS, RHYTHM_TARGET), whatever its voice. See voice_at.
+VOICES = ('standard', 'professional', 'casual', 'academic')
+MIXED_WEIGHTS = (0.3, 0.2, 0.3, 0.2)     # how often each voice is drawn, in the order of VOICES
 
 # --- SYNONYM TABLE (built offline with NLTK by scripts/build_synonyms.py) ---
 # "lemma|pos" -> [lemma_frequency, [[synonym, frequency], ...]], best synonyms first
@@ -149,6 +154,69 @@ _NLP_LOCK = threading.Lock()
 
 def pick(options, tone):
     return random.choice(options.get(tone) or options['*'])
+
+# --- Mixed: a voice for each sentence ---
+# perform_nuclear_chaos draws the voices of a Mixed request's sentences in order; each layer then finds a sentence's
+# voice from where it stands in the text, so the phrase rules, the contractions and the planner give one sentence the
+# same voice. (A thread serves one request at a time.)
+_MIXED = threading.local()
+MIXED_VOICE_COUNT = 400         # voices drawn per request; a longer text starts over from the first
+
+def mixed_voices(count=MIXED_VOICE_COUNT):
+    """Voices for a text's sentences, drawn by MIXED_WEIGHTS, never one voice for three sentences in a row."""
+    out = []
+    for _ in range(count):
+        options = [(v, w) for v, w in zip(VOICES, MIXED_WEIGHTS) if not (len(out) > 1 and out[-1] == out[-2] == v)]
+        out.append(random.choices([v for v, _ in options], [w for _, w in options])[0])
+    return out
+
+# Where a sentence ends: its stop and any closing marks, then space before a capital, a digit or an opening mark ("the
+# U.S. economy" and "e.g. a list" go on), or before the mark apply_phrase_rules leaves where it dropped an opener (the
+# next word is capitalised after); a line break ends one too
+SENTENCE_BREAK = re.compile(r'[.!?]["”’)\]]*[ \t]+(?=\x00|["“‘(\[]*[A-Z0-9])|\n')
+
+@functools.lru_cache(maxsize=16)
+def sentence_breaks(text):
+    return [m.end() for m in SENTENCE_BREAK.finditer(text)]
+
+def voice_at(tone, text, position):
+    """The tone to write in at `position` of `text`: the tone itself, or under Mixed the voice of the sentence there.
+    (Called outside a request, Mixed draws one at random.)"""
+    if tone != 'mixed':
+        return tone
+    voices = getattr(_MIXED, 'voices', None)
+    if not voices:
+        return random.choices(VOICES, MIXED_WEIGHTS)[0]
+    return voices[bisect.bisect_right(sentence_breaks(text), position) % len(voices)]
+
+def match_voice(tone, m):
+    """voice_at for a regex match, from its first character that isn't a space: an opener's match takes in the space
+    after the sentence before."""
+    position, text = m.start(), m.string
+    while position < m.end() and text[position].isspace():
+        position += 1
+    return voice_at(tone, text, position)
+
+def note_voice(sentence_text, voice):
+    """Notes the voice a Mixed sentence was written in (rewrite_block), for the run breaker: by then splits and joins
+    have moved the sentences, so counting them no longer finds it."""
+    written = getattr(_MIXED, 'written', None)
+    if written is not None and voice:
+        written[tuple(word_keys(sentence_text))] = voice
+
+def written_voice(tone, sentence_text, text, position):
+    """The voice a sentence was written in (note_voice), found by its words, or else voice_at."""
+    if tone != 'mixed':
+        return tone
+    found = (getattr(_MIXED, 'written', None) or {}).get(tuple(word_keys(sentence_text)))
+    return found or voice_at(tone, text, position)
+
+def sentence_voice(tone, doc, sent):
+    """voice_at for a parsed sentence: its place in the whole text, as rewrite_with_spacy and break_round note it."""
+    if tone != 'mixed':
+        return tone
+    text, start = doc.user_data.get('place', (doc.text, 0))
+    return voice_at(tone, text, start + (sent.start_char if sent is not None else 0))
 
 def match_case(source, word):
     if len(source) > 1 and source.isupper():
@@ -2452,6 +2520,9 @@ def apply_phrase_rules(text, tone, deep_mode=False):
     guarded_here = guarded if quoted_ranges(text) else (lambda fn: fn)
     text = NOT_ONLY.sub(guarded_here(not_only), text)
 
+    def tone_at(m):
+        return match_voice(tone, m)
+
     used = set()
     for index, (pattern, chance, options, condition, keys) in enumerate(TRANSITION_RULES):
         lowered = text.lower()
@@ -2463,9 +2534,10 @@ def apply_phrase_rules(text, tone, deep_mode=False):
                 return m.group(0)
             opener = m.group(0)[len(m.group('pre')):]
             follows = WORD_FOLLOWS.match(m.string, m.end())     # a word after it on the same line
+            here = tone_at(m)
             if (index == SUMMING_UP and NUMBER_FOLLOWS.match(m.string, m.end())
                     and re.match(r'(?:overall|all\s+in\s+all)\b', opener, re.I)):
-                if tone == 'academic':
+                if here == 'academic':
                     return m.group(0)
                 new = 'All told,'
             elif follows and deep_mode and index in DROPPABLE_TRANSITIONS and random.random() < DROP_CHANCE:
@@ -2474,7 +2546,7 @@ def apply_phrase_rules(text, tone, deep_mode=False):
                 # "Moreover, the menu also lists ..." isn't "Also, the menu also lists ..."; nor is an opener replaced
                 # by itself or by words used nearby ("For example," -> "For instance,", but "All things considered, the
                 # key is balance" never becomes "On balance, the key is balance")
-                choices = options.get(tone) or options['*']
+                choices = options.get(here) or options['*']
                 own = re.sub(r'\s+', ' ', opener.rstrip(', \t')).lower()
                 nearby = (m.string[max(0, m.start() - 200):m.start()] + ' ' + m.string[m.end():m.end() + 200]).lower()
                 echo = tuple(ALSO_OPENERS if SAYS_ALSO.search(sentence_around(m.string, m.start(), m.end())) else ()) + tuple(
@@ -2485,15 +2557,14 @@ def apply_phrase_rules(text, tone, deep_mode=False):
                     return m.group('pre') + '\x00'      # every fitting opener is used: left out rather than repeated
                 if all(c in echo or (index >= FIRST_PLAIN_OPENER and c in used) for c in choices):
                     return m.group(0)
-                new = pick_fresh(options, tone, used, echo)
+                new = pick_fresh(options, here, used, echo)
             return m.group('pre') + (new.upper() if shouting(opener) else new) + (' ' if follows else '')
         text = pattern.sub(guarded_here(transition), text)
     text = re.sub('\x00(\\W*)(\\w+)', lambda m: m.group(1) + sentence_capital(m.string, m.start(2), m.group(2)),
                   text).replace('\x00', '')
 
-    signpost = FILLER_SIGNPOSTS.get(tone)
-
     def drop_filler(m):
+        signpost = FILLER_SIGNPOSTS.get(tone_at(m))
         if not signpost:
             return m.group('pre') + sentence_capital(m.string, m.start('first'), m.group('first'))
         return m.group('pre') + (signpost.upper() if shouting(m.group(0)) else signpost) + m.group('first')
@@ -2502,18 +2573,20 @@ def apply_phrase_rules(text, tone, deep_mode=False):
         lambda m: m.group(0) if FILLER_DOUBTED.search(m.string, max(0, m.start() - 40), m.start()) else ''), text)
 
     today = {'*': ['today', 'these days'], 'casual': ['these days', 'nowadays'], 'professional': ['today'], 'academic': ['today']}
-    text = TODAY_FILLER.sub(guarded_here(lambda m: time_guarded(m, match_case(m.group(0), pick(today, tone)))), text)
+    text = TODAY_FILLER.sub(guarded_here(lambda m: time_guarded(m, match_case(m.group(0), pick(today, tone_at(m))))), text)
     for pattern, options, keys, other_sense_before in PHRASE_RULES:
         lowered = text.lower()
         if any(key in lowered for key in keys):
-            text = pattern.sub(guarded_here(lambda m: time_guarded(m, rewrite_phrase(m, options, tone, other_sense_before))),
-                               text)
+            text = pattern.sub(guarded_here(
+                lambda m: time_guarded(m, rewrite_phrase(m, options, tone_at(m), other_sense_before))), text)
     for pattern, rewrite in CONTEXT_RULES:
-        text = pattern.sub(guarded_here(lambda m, rewrite=rewrite: m.group(0) if match_in_a_title(m) else rewrite(m, tone)), text)
+        text = pattern.sub(guarded_here(
+            lambda m, rewrite=rewrite: m.group(0) if match_in_a_title(m) else rewrite(m, tone_at(m))), text)
     for pattern, rewrite, rates in RATED_PHRASE_RULES:
         def rated_rewrite(m, rewrite=rewrite, rates=rates):
-            new = m.group(0) if match_in_a_title(m) else rewrite(m, tone)
-            return new if new == m.group(0) or random.random() < phrase_rate(rates, tone, deep_mode) else m.group(0)
+            here = tone_at(m)
+            new = m.group(0) if match_in_a_title(m) else rewrite(m, here)
+            return new if new == m.group(0) or random.random() < phrase_rate(rates, here, deep_mode) else m.group(0)
         text = pattern.sub(guarded_here(rated_rewrite), text)
     return text
 
@@ -2715,6 +2788,22 @@ def apply_tone_contractions(text, tone, deep_mode=False):
             aux = 'am'                      # "aren't I?" -> "am I not?"
         return match_case(m.group('aux'), aux) + ' ' + m.group('subject') + ' not'
 
+    if tone == 'mixed':
+        # each sentence as its voice has it: contracted in a Casual or Standard sentence, written out in the others
+        chances = CHAOS_CONTRACT_CHANCE if deep_mode else CONTRACT_CHANCE
+
+        def by_voice(make):
+            made = {v: make(v) for v in VOICES}
+            return lambda m: made[match_voice(tone, m)](m)
+
+        def keep(m):
+            return m.group(0)
+        text = CONTRACT_PATTERN.sub(by_voice(
+            lambda v: replace_from(CONTRACTIONS, chances[v]) if v in chances else keep), text)
+        text = PRONOUN_PATTERN.sub(by_voice(
+            lambda v: replace_from(PRONOUN_CONTRACTIONS, chances[v], check_before=True) if v in chances else keep), text)
+        text = INVERTED.sub(by_voice(lambda v: keep if v in chances else uninvert), text)
+        return EXPAND_PATTERN.sub(by_voice(lambda v: keep if v in chances else replace_from(EXPANSIONS)), text)
     if tone in CONTRACT_CHANCE:
         chance = (CHAOS_CONTRACT_CHANCE if deep_mode else CONTRACT_CHANCE)[tone]
         text = CONTRACT_PATTERN.sub(replace_from(CONTRACTIONS, chance), text)
@@ -5633,6 +5722,7 @@ class Sentence:
         self.reordered = False
         self.origin = origin    # halves of one split share it, so they aren't simply joined back
         self.must_split = False  # set by the coverage pass when a split is the only safe change
+        self.voice = None       # Mixed: the tone the sentence is written in (plan_sentences)
 
     def words(self):
         return sum(1 for _, text in self.pieces if text and text[0].isalnum())
@@ -9459,8 +9549,8 @@ def split_sentence(sentence, point, tone):
 # lengths (standard deviation / mean) is pushed toward a human-like level by splitting long
 # sentences at safe points and joining short neighbours.
 
-RHYTHM_TARGET = {'standard': 0.55, 'casual': 0.6, 'professional': 0.45, 'academic': 0.45}
-RHYTHM_OPS = {'standard': 0.45, 'casual': 0.5, 'professional': 0.3, 'academic': 0.3}   # changes per sentence
+RHYTHM_TARGET = {'standard': 0.55, 'casual': 0.6, 'professional': 0.45, 'academic': 0.45, 'mixed': 0.6}
+RHYTHM_OPS = {'standard': 0.45, 'casual': 0.5, 'professional': 0.3, 'academic': 0.3, 'mixed': 0.5}   # changes per sentence
 CHAOS_RHYTHM_TARGET, CHAOS_RHYTHM_OPS = 0.7, 1.0
 MERGE_MAX_WORDS = 14
 
@@ -9777,7 +9867,22 @@ def vary_rhythm(sentences, tone, deep_mode):
     # The coverage pass splits or joins a sentence of eight words or more that nothing else could change. Chaos Mode
     # goes further: it splits every sentence with a safe split point, reworded or not (Academic only those still as
     # written), also before a closing relative clause where nothing else could split it (relative_clause_point), and
-    # joins any other sentence still as written to a related neighbour where it can
+    # joins any other sentence still as written to a related neighbour where it can. Under Mixed each sentence splits
+    # and joins as its voice would; the halves of a split keep it, and a join takes the first sentence's
+    def voiced(s):
+        return (s.voice or voice_at(tone, '', 0)) if tone == 'mixed' else tone
+
+    def split(s, point):
+        halves = split_sentence(s, point, voiced(s))
+        for half in halves:
+            half.voice = s.voice
+        return halves
+
+    def merge(a, b):
+        joined = merge_sentences(a, b, voiced(a))
+        joined.voice = a.voice
+        return joined
+
     if deep_mode:
         for s in sentences:
             point = (relative_clause_point(s.span, s.pieces) if not s.splits and s.span is not None and not s.reordered
@@ -9786,18 +9891,18 @@ def vary_rhythm(sentences, tone, deep_mode):
                 s.splits = [point]
     for k in range(len(sentences) - 1, -1, -1):
         s = sentences[k]
-        points = usable_splits(s, tone)
-        if points and (s.must_split or (deep_mode and (tone != 'academic' or as_written(s)))):
-            sentences[k:k + 1] = split_sentence(s, random.choice(points), tone)
+        points = usable_splits(s, voiced(s))
+        if points and (s.must_split or (deep_mode and (voiced(s) != 'academic' or as_written(s)))):
+            sentences[k:k + 1] = split(s, random.choice(points))
     # A sentence nothing else could change safely, and that has no split point, joins a related neighbour
     k = 0
     while k < len(sentences):
         s = sentences[k]
-        if not usable_splits(s, tone) and (s.must_split or (deep_mode and as_written(s))):
+        if not usable_splits(s, voiced(s)) and (s.must_split or (deep_mode and as_written(s))):
             if k + 1 < len(sentences) and mergeable(s, sentences[k + 1]):
-                sentences[k:k + 2] = [merge_sentences(s, sentences[k + 1], tone)]
+                sentences[k:k + 2] = [merge(s, sentences[k + 1])]
             elif k > 0 and mergeable(sentences[k - 1], s):
-                sentences[k - 1:k + 1] = [merge_sentences(sentences[k - 1], s, tone)]
+                sentences[k - 1:k + 1] = [merge(sentences[k - 1], s)]
                 k -= 1
         k += 1
     target = CHAOS_RHYTHM_TARGET if deep_mode else RHYTHM_TARGET[tone]
@@ -9809,7 +9914,7 @@ def vary_rhythm(sentences, tone, deep_mode):
             break
         options = []
         for k, s in enumerate(sentences):
-            for point in usable_splits(s, tone):
+            for point in usable_splits(s, voiced(s)):
                 left = sum(1 for _, t in s.pieces[:point[0]] if t and t[0].isalnum())
                 options.append((spread(lengths[:k] + [left, lengths[k] - left] + lengths[k + 1:]) - current, 'split', k, point))
         for k in range(len(sentences) - 1):
@@ -9823,9 +9928,9 @@ def vary_rhythm(sentences, tone, deep_mode):
         if gain <= 0.01:
             break
         if operation == 'split':
-            sentences[k:k + 1] = split_sentence(sentences[k], point, tone)
+            sentences[k:k + 1] = split(sentences[k], point)
         else:
-            sentences[k:k + 2] = [merge_sentences(sentences[k], sentences[k + 1], tone)]
+            sentences[k:k + 2] = [merge(sentences[k], sentences[k + 1])]
     vary_split_openers(sentences)
     return sentences
 
@@ -10018,7 +10123,7 @@ def strip_chat_wrappers(text):
 # Per tone: the longest stretch of the writer's words allowed (K), the share of the sentence to change at least, and the
 # risk budget for the sentence's edits. Chaos Mode: K 6 (Academic 7), the floor CHAOS_FLOOR, CHAOS_BUDGET times the budget
 PLAN_SETTINGS = {'academic': (10, 0.12, 0.20), 'professional': (9, 0.16, 0.30), 'standard': (8, 0.20, 0.45),
-                 'casual': (7, 0.22, 0.55)}
+                 'casual': (7, 0.22, 0.55), 'mixed': (7, 0.22, 0.55)}
 CHAOS_K = {'academic': 7}
 CHAOS_K_DEFAULT = 6
 CHAOS_FLOOR = 0.28
@@ -10526,10 +10631,12 @@ def apply_planner_phrases(text, tone):
 
     found = []
     for pattern, options, before in PLANNER_PHRASES:
-        choices = options.get(tone, options.get('*'))
-        if not choices:
+        if tone != 'mixed' and not options.get(tone, options.get('*')):
             continue
         for m in pattern.finditer(text):
+            choices = options.get(match_voice(tone, m), options.get('*'))
+            if not choices:
+                continue
             start, end = m.start('phrase'), m.end('phrase')
             if (before is not None and before.search(text[max(0, start - 80):start])) or not free(start, end) \
                     or match_in_a_title(m):
@@ -10924,7 +11031,8 @@ def plan_sentences(doc, tone, deep_mode, model_starts, runs, stats=None, vet=Non
         before_words = previous_text.split()[-BEFORE_WORDS:]
         preceding = sentence_words(sents[k - 1]) if k else set()     # its words and lemmas: "has" and "have" alike
         avoid = sentence_words(sent) | following | preceding | {w.lower() for w in before_words}
-        options = word_options(sent, tone, deep_mode, from_model, avoid, used, same)
+        voice = sentence_voice(tone, doc, sent)     # the tone itself, or a Mixed sentence's voice
+        options = word_options(sent, voice, deep_mode, from_model, avoid, used, same)
         # The swaps that cost nothing (the overused AI words; plain and everyday words outside Academic) are made whatever
         # the plan, before the templates, as plan_word_edits did; they cost nothing
         always = [e for e in options.values() if e.wanted]
@@ -10942,14 +11050,14 @@ def plan_sentences(doc, tone, deep_mode, model_starts, runs, stats=None, vet=Non
         previous = prev.opener() if prev else ''
         after_move = bool(prev and prev.reordered)
         best = []
-        wanted = wanted_families(tone, deep_mode)
+        wanted = wanted_families(voice, deep_mode)
         splits_here = deep_mode and not from_model and splittable(sent) and bool(usable_splits(
-            type('S', (), {'splits': split_points(sent, pieces)})(), tone))
-        for plan in skeletons(sent, pieces, tone, deep_mode, after_move, previous, from_model):
-            plan.risk = sum(edit_risk(f, tone, doubt, wanted) for f in plan.families)
+            type('S', (), {'splits': split_points(sent, pieces)})(), voice))
+        for plan in skeletons(sent, pieces, voice, deep_mode, after_move, previous, from_model):
+            plan.risk = sum(edit_risk(f, voice, doubt, wanted) for f in plan.families)
             if plan.risk > limit:
                 continue
-            fill_plan(plan, doc, optional, runs, before, after, k_limit, floor, limit, tone, doubt, source_keys)
+            fill_plan(plan, doc, optional, runs, before, after, k_limit, floor, limit, voice, doubt, source_keys)
             if splits_here and any(f in NO_SPLIT_AFTER for f in plan.families):
                 plan.risk += CHAOS_SPLIT_KEPT      # Chaos splits where it can: an edit that rules the split out costs more
             score_plan(plan, doc, runs, before, after, k_limit, floor, source_keys)
@@ -10962,6 +11070,7 @@ def plan_sentences(doc, tone, deep_mode, model_starts, runs, stats=None, vet=Non
         near = [p for p in best if p.score <= low + PLAN_EPSILON]
         chosen = random.choice(near)
         sentence = Sentence(chosen.pieces, doc, sent)
+        sentence.voice = voice
         # the new edits change a clause in place; a split found on the sentence as written would cut through it
         sentence.reordered = chosen.reordered
         # split_points (below) refuses a cut whose tail an edit changed; the split before a closing relative clause that
@@ -11116,6 +11225,7 @@ def rewrite_block(doc, tone, deep_mode, prose, model_written=(), vet=None, runs=
     if CORE != 'legacy' and prose and runs is not None:
         sentences = plan_sentences(doc, tone, deep_mode, model_starts, runs, stats, vet)
     else:
+        tone = sentence_voice(tone, doc, None)      # Mixed: a line or a legacy paragraph takes one voice
         edits = plan_word_edits(doc, tone, deep_mode, model_starts, unlock_model=deep_mode, vet=usable(vet))
         if not prose:
             return ''.join(edits.get(t.i, t.text) + t.whitespace_ for t in doc)
@@ -11175,7 +11285,10 @@ def rewrite_block(doc, tone, deep_mode, prose, model_written=(), vet=None, runs=
     out = []
     for k, s in enumerate(sentences):
         drop_doubled_stop(s.pieces, doc)
-        text = s.text() if has_quoted(doc, (p[0] for p in s.pieces)) else soften_dashes(s.text(), tone, deep_mode)
+        text = (s.text() if has_quoted(doc, (p[0] for p in s.pieces))
+                else soften_dashes(s.text(), s.voice or tone if tone == 'mixed' else tone, deep_mode))
+        if tone == 'mixed':
+            note_voice(text, s.voice)
         before = sentences[k - 1].span if k else None
         # A mark cut off its word is written back against it ("'Til midnight ..."); sentences are a space apart
         glued = before is not None and len(before) == 1 and cut_off_opening_mark(before[0])
@@ -11207,6 +11320,7 @@ def rewrite_with_spacy(text, tone, deep_mode, model_written=(), vet=None, runs=N
         docs = list(NLP.pipe([core for _, _, core, _, _ in jobs]))
     for (k, lead, core, trail, start), doc in zip(jobs, docs):
         doc.user_data['quoted'] = frozenset(t.i for t in doc if overlaps_quote(text, start + t.idx, start + t.idx + 1))
+        doc.user_data['place'] = (text, start)      # where the paragraph stands, for a Mixed sentence's voice
         if not looks_english(doc):
             continue
         parts[k] = lead + tidy(rewrite_block(doc, tone, deep_mode, is_prose(core), model_written, vet, runs, stats)) + trail
@@ -11230,7 +11344,6 @@ def rewrite_basic(text, tone, deep_mode):
     """Fallback without spaCy: only the curated swaps, for words that can't be read as another part of
     speech. Without tagging, WordNet synonyms pick the wrong sense ("land cover" -> "land blanket",
     "despite" -> "scorn"), so they are left out; the phrase rules and contractions still apply."""
-    plain_chance = 1.0 if deep_mode and tone != 'academic' else PLAIN_CHANCE[tone]
     quotes = quoted_ranges(text)
     tokens = re.split(r'(\s+)', text)
     end = 0
@@ -11239,6 +11352,8 @@ def rewrite_basic(text, tone, deep_mode):
         match = WORD_PATTERN.match(token)
         if not match or any(s < end and start < e for s, e in quotes):
             continue
+        here = voice_at(tone, text, start)     # a Mixed sentence's voice
+        plain_chance = 1.0 if deep_mode and here != 'academic' else PLAIN_CHANCE[here]
         lead, core, trail = match.groups()
         lower = core.lower()
         if not single_part_of_speech(lower):
@@ -11248,7 +11363,7 @@ def rewrite_basic(text, tone, deep_mode):
         if (ai_key or plain_key) in POSITION_DEPENDENT:
             continue    # needs the parse to know it's in the right position
         if ai_key:
-            replacement = pick(AI_WORDS[ai_key], tone)
+            replacement = pick(AI_WORDS[ai_key], here)
         elif plain_key and random.random() < plain_chance:
             replacement = random.choice(PLAIN_WORDS[plain_key])
         else:
@@ -14716,6 +14831,7 @@ def break_in_sentence(text, base, sents, sent, within, run, runs, tone, deep_mod
     doc = sent.doc
     old = sent.text
     a, b = base + sent.start_char, base + sent.end_char
+    tone = written_voice(tone, old, text, a)        # a Mixed sentence's voice
     before, after = word_keys(text[:a])[-RUN_CONTEXT:], word_keys(text[b:])[:RUN_CONTEXT]
     current = runs.longest(before + word_keys(old) + after)
     k = sents.index(sent)
@@ -14777,6 +14893,14 @@ def perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite=False, model_check
     (its first pass as the first 70%, its second as the next 25%). `report` (a dict) receives 'removed', the chat
     assistant's lines taken off the text (strip_chat_wrappers), 'source', the text as rewritten, and 'families', how
     many edits of each kind the planner made."""
+    mixed = tone == 'mixed'
+    _MIXED.voices, _MIXED.written = (mixed_voices(), {}) if mixed else (None, None)
+    try:
+        return rewrite_layers(text, tone, deep_mode, deep_rewrite, model_checks, progress, report)
+    finally:
+        _MIXED.voices = _MIXED.written = None
+
+def rewrite_layers(text, tone, deep_mode, deep_rewrite, model_checks, progress, report):
     started = time.monotonic()
     removed = []
     if CORE != 'legacy':

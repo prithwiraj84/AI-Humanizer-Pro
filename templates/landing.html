@@ -11,8 +11,8 @@
      'a': 'Not on our server. Text is processed in memory and never written to the database. Your six most recent results are kept only in your own browser, and you can clear them at any time.'},
     {'q': 'How does the rewriting work?',
      'a': "It replaces common AI phrasing such as “Furthermore,” or “It is important to note that”, swaps overly formal words for plain ones (“utilize” becomes “use”), and picks synonyms that match each word's role and tense in the sentence. Names, dates, numbers and technical terms are left alone."},
-    {'q': 'What do the four tones change?',
-     'a': 'Standard swaps in natural alternatives. Casual uses contractions such as “don’t”, prefers shorter words and splits long sentences. Professional and Academic expand contractions, and Academic keeps a more formal vocabulary.'},
+    {'q': 'What do the five tones change?',
+     'a': 'Standard swaps in natural alternatives. Casual uses contractions such as “don’t”, prefers shorter words and splits long sentences. Professional and Academic expand contractions, and Academic keeps a more formal vocabulary. Mixed writes each sentence in one of the other four tones.'},
     {'q': 'What is Chaos Mode?',
      'a': 'A stronger setting for drafts that need a bigger change. It swaps far more words, applies every plain-English rewrite and splits long compound sentences in two. Review the highlights before you copy.'},
     {'q': 'How much text can I submit?',
@@ -124,7 +124,7 @@
     <!-- FACTS -->
     <section class="container">
         <div class="facts sr" id="facts">
-            <div class="fact"><div class="fact-num"><span data-count="4">0</span></div><div class="fact-label">Writing tones, from casual to academic</div></div>
+            <div class="fact"><div class="fact-num"><span data-count="5">0</span></div><div class="fact-label">Writing tones, from casual to academic</div></div>
             <div class="fact"><div class="fact-num"><span data-count="20">0</span><small>K</small></div><div class="fact-label">Characters per request</div></div>
             <div class="fact"><div class="fact-num"><span data-count="130">0</span><small>+</small></div><div class="fact-label">AI-style words and phrases rewritten</div></div>
             <div class="fact"><div class="fact-num"><span data-count="0">0</span></div><div class="fact-label">Words of your text kept on our server</div></div>
@@ -160,9 +160,10 @@
                             <li><strong>Professional</strong><span>No contractions</span></li>
                             <li><strong>Casual</strong><span>Shorter, friendlier</span></li>
                             <li><strong>Academic</strong><span>Formal, precise</span></li>
+                            <li><strong>Mixed</strong><span>All four, sentence by sentence</span></li>
                         </ul>
                     </div>
-                    <h3>Four writing tones</h3>
+                    <h3>Five writing tones</h3>
                     <p>Pick the voice that fits the reader.</p>
                 </article>
 
@@ -255,7 +256,7 @@
                 <div class="how-step sr" style="--d: 1">
                     <span class="how-num">{{ icon('sliders') }}<b>2</b></span>
                     <h3>Choose a tone</h3>
-                    <p>Standard, professional, casual or academic. Turn on Chaos Mode for a bigger rewrite.</p>
+                    <p>Standard, professional, casual, academic or mixed. Turn on Chaos Mode for a bigger rewrite.</p>
                 </div>
                 <div class="how-step sr" style="--d: 2">
                     <span class="how-num">{{ icon('eye') }}<b>3</b></span>
