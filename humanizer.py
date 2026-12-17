@@ -170,6 +170,37 @@ def mixed_voices(count=MIXED_VOICE_COUNT):
         out.append(random.choices([v for v, _ in options], [w for _, w in options])[0])
     return out
 
+# --- Maximum change (opt-in): rewrite much more, at some risk to the meaning ---
+# perform_nuclear_chaos(max_change=True) turns on Chaos Mode and, for the call, this switch, which the layers read:
+# - the planner keeps shorter stretches as written and changes more of each sentence (MAX_K, MAX_FLOOR, MAX_BUDGET);
+# - Deep Rewrite, when the meaning-check model is installed (max_gate), loosens its checks of style and plausibility:
+#   length (MAX_LENGTH_RANGE), new semicolons and dashes, the share of the topic's nouns and the describing words a
+#   rewrite must keep, and the T5's plausibility scores (MAX_*_DROP); every check of facts stays (names, numbers,
+#   negation, modality, tense, who does what, new details, opposites, causes, made-up words, grammar), and so does
+#   the meaning check in both directions. Of the rewrites that pass, those within MAX_FIDELITY_MARGIN of the most
+#   faithful compete on change. Without the model the gate stays as it is;
+# - Deep Rewrite's second pass takes every sentence still holding MAX_LATE_RUN_LENGTH words as written, in the same
+#   total time budget, and the run breaker any stretch of MAX_RUN_LENGTH.
+_MAX = threading.local()
+
+def max_change_on():
+    return getattr(_MAX, 'on', False)
+
+def max_gate():
+    """Max Change with the meaning-check model installed: Deep Rewrite's gate is loosened (see above)."""
+    return max_change_on() and paraphraser.entailment_available()
+
+MAX_K = {'academic': 6}
+MAX_K_DEFAULT = 5
+MAX_FLOOR = 0.34
+MAX_BUDGET = 2.4
+MAX_LENGTH_RANGE = (0.55, 1.7)
+MAX_NEW_MARKS = {';', '—'}
+MAX_FIDELITY_DROP, MAX_WORST_TOKEN_DROP, MAX_FORWARD_DROP = 1.2, 20.0, 1.2
+MAX_FIDELITY_MARGIN = 0.15
+MAX_LATE_RUN_LENGTH = 4
+MAX_RUN_LENGTH = 5
+
 # Where a sentence ends: its stop and any closing marks, then space before a capital, a digit or an opening mark ("the
 # U.S. economy" and "e.g. a list" go on), or before the mark apply_phrase_rules leaves where it dropped an opener (the
 # next word is capitalised after); a line break ends one too
@@ -5075,6 +5106,22 @@ def starts_with_vowel_sound(word):
 DIRECTIONAL_PARTICLES = {'away', 'off', 'out', 'up', 'down', 'back', 'forth', 'along', 'around', 'over', 'apart',
                          'aside', 'ahead', 'forward', 'through', 'about', 'together', 'behind'}
 
+# "-ing" words with a sense of their own as describing words ("demanding tasks" are hard ones, not ones that call for
+# anything; "a moving speech", "encouraging results"): before a noun they keep their wording (adjective_ing). The
+# describing words with swaps of their own ("compelling", "pressing", "outstanding") are not listed
+LEXICALIZED_ING = {'demanding', 'striking', 'moving', 'telling', 'trying', 'engaging', 'rewarding',
+                   'promising', 'alarming', 'encouraging', 'challenging', 'convincing',
+                   'leading', 'lasting', 'caring', 'fitting', 'fleeting', 'winning', 'charming', 'touching',
+                   'gripping', 'cutting', 'commanding', 'searching', 'standing', 'running', 'working', 'living',
+                   'ruling', 'governing', 'existing', 'missing', 'remaining', 'growing', 'rising', 'emerging'}
+
+def adjective_ing(token):
+    """True for an "-ing" word of LEXICALIZED_ING used to describe the noun after it ("on demanding tasks"), which the
+    parser may take for a verb with its object."""
+    doc = token.doc
+    return (token.lower_ in LEXICALIZED_ING and token.i + 1 < len(doc)
+            and doc[token.i + 1].pos_ in ('NOUN', 'PROPN', 'ADJ') and doc[token.i + 1].tag_ != 'DT')
+
 def can_rewrite(token, describer=False):
     """True if a word may be swapped at all; `describer` for a describing word the tagger took for a verb ("a
     breathtaking view"), which the verb_as_noun check below would turn away."""
@@ -5997,6 +6044,12 @@ FINDING_INFINITIVES = {'find', 'discover', 'realize', 'realise', 'notice', 'lear
 # Words that start a comparison a "than" after them completes ("better in low light than last year's model")
 COMPARING_WORDS = {'more', 'less', 'fewer', 'rather', 'other', 'else', 'different', 'differently'}
 
+def sentential_which(span):
+    """True if a phrase holds ", which ..." ("during operation, which plays a key role in slowing climate change"): such
+    a clause often speaks of the whole sentence before it, and moved with the phrase it would speak of the phrase."""
+    doc = span.doc
+    return any(t.lower_ == 'which' and t.i > 0 and doc[t.i - 1].text == ',' for t in span)
+
 def carries_clause(span):
     """True if a phrase holds a clause with a subject of its own ("after 23 minutes when Summerville curled a shot into
     the far corner", "in 1998 when its founder retired"): moved, it reads as a fragment and the time loses its anchor.
@@ -6116,7 +6169,7 @@ def front_trailing_adjunct(sent, pieces):
     span = adjunct_span(child)
     if span is None or points_back(span) or uncertain_capital(sent[0]) or span[0].i in phrase_tokens(doc):
         return None     # (the phrase layer's own wording stays whole: "To healthcare, AI can contribute ...")
-    if misparsed_root(sent) or phrase_belongs_elsewhere(sent, child, span):
+    if misparsed_root(sent) or phrase_belongs_elsewhere(sent, child, span) or sentential_which(span):
         return None
     if span[0].lower_ == 'to' and child.dep_ in ('advcl', 'xcomp') and root.lemma_.lower() in TO_OBJECT_VERBS and any(
             c.dep_ in ('dobj', 'obj') for c in root.children):
@@ -7386,6 +7439,9 @@ LIST_EMPHASIS = {'even', 'especially', 'particularly', 'notably', 'above', 'ulti
 
 def reorder_list(sent, pieces):
     doc, root = sent.doc, sent.root
+    if misparsed_root(sent):
+        return None     # "Staying hydrated supports concentration, short-term memory, and mood", read as "Staying"
+                        # with "hydrated supports concentration" its first item (round 14)
     if not any(c.dep_ in ('nsubj', 'nsubjpass', 'expl', 'csubj', 'csubjpass') for c in root.children) and any(
             c.dep_ in ('aux', 'auxpass') and c.lower_ != 'to' for c in root.children):
         return None     # a main verb with a helping verb but no subject: the parser took the subject for more items of
@@ -7397,6 +7453,12 @@ def reorder_list(sent, pieces):
         items, fixed_last = found
         if any(doc[i].lower_ in LIST_EMPHASIS for start, end in items for i in range(max(start - 1, sent.start), end + 1)):
             continue    # "digestion, immune function, and even mood": moved, the marked item loses its point
+        after = items[-1][1] + 1
+        span = range(items[0][0], items[-1][1] + 1)
+        if after < sent.end and doc[after].tag_ in ('VBP', 'VBZ', 'VBD', 'MD') and not any(
+                doc[i].dep_ in ('nsubj', 'nsubjpass') and doc[i].head.i not in span for i in span):
+            continue    # clauses read as one list: "threaten coastal communities, prolonged droughts undermine
+                        # agriculture, and extreme weather events grow more frequent" (round 14)
         k, m = random.sample(range(len(items) - 1 if fixed_last else len(items)), 2)
         order = list(range(len(items)))
         order[k], order[m] = order[m], order[k]
@@ -7778,7 +7840,8 @@ def time_to_front(sent, pieces):
     span = framing_phrase(times[0])
     if span[0].i in phrase_tokens(doc) or recurring_over_quantity(span, root) or time_stays_put(sent, span):
         return None
-    if misparsed_root(sent) or qualifies_phrase(doc[span.start - 1], times[0]) or carries_clause(span):
+    if (misparsed_root(sent) or qualifies_phrase(doc[span.start - 1], times[0]) or carries_clause(span)
+            or sentential_which(span)):
         return None     # "located the hikers late on Sunday evening", "in 1998 when its founder retired" (see
                         # phrase_belongs_elsewhere)
     if span.end < stop and doc[span.end].lower_ in TIME_MEASURE_PREPS and any(
@@ -8306,7 +8369,7 @@ def force_word_edit(sent, pieces, tone, deep_mode, vet=None, nearby=frozenset(),
     doc = sent.doc
     floor = CHAOS_FLOOR_VETTED if deep_mode else SYNONYM_FLOOR[tone]
     avoid = {t.lower_ for t in sent} | {t.lemma_.lower() for t in sent} | set(nearby)
-    candidates = [t for t in sent if t.i not in phrase_tokens(doc)
+    candidates = [t for t in sent if t.i not in phrase_tokens(doc) and not adjective_ing(t)
                   and (swap_key(t) or (can_rewrite(t) and not t.ent_type_ and not fixed_frame(t)))]
     random.shuffle(candidates)
     if within:
@@ -8539,15 +8602,16 @@ def framed_opening(sent, start):
     """True if something before token `start` (the subject of the first part, or a command's verb) may cover the
     whole sentence: a clause ("If you cancel early, ...", "While prices rose, ..."), a hedge or a frame ("In most
     cases, ...", "According to the report, ..."). A link to what came before ("However, ...") or a time ("In 1998,
-    ...", "Last year, ...", "Eight years later, ...") stays with the first part without changing what the second
-    says."""
+    ...", "Last year, ...", "Eight years later, ...", "During sleep, ...") stays with the first part without changing
+    what the second says."""
     doc = sent.doc
     for t in doc[sent.start:start]:
         if t.is_punct or (sent.start <= t.head.i < start and t.head.i != t.i):
             continue        # a word inside a fronted phrase: the phrase's head decides
         if t.lower_ in FRONTED_CONNECTIVES and t.dep_ in ('advmod', 'cc') and not list(t.children):
             continue
-        if t.dep_ in ('prep', 'npadvmod', 'advmod') and (heads_time_phrase(t) if t.dep_ == 'prep' else any(
+        if t.dep_ in ('prep', 'npadvmod', 'advmod') and ((heads_time_phrase(t) or t.lower_ == 'during')
+                                                         if t.dep_ == 'prep' else any(
                 w.ent_type_ in ('DATE', 'TIME') for w in t.subtree)):
             continue
         return True
@@ -8747,8 +8811,10 @@ def split_points(sent, pieces):
         offer(while_point(sent))
         offer(aside_point(sent))
     offer(shared_subject_point(sent))
+    offer(verb_list_point(sent, pieces))
+    offer(while_doing_point(sent))
     offer(command_pair_point(sent))
-    return [p for p in points if pieces[p[0]][0] < correlative]
+    return [p for p in points if pieces[p[0]][0] < correlative and not in_short_aside(doc[pieces[p[0]][0]])]
 
 # Second commands that say what the first one gets you ("Sign up today and get 20% off" means "if you sign up",
 # "Spend over fifty pounds and qualify for free delivery"), so the two can't be separate steps
@@ -9177,6 +9243,180 @@ def shared_subject_point(sent):
     kind = f'vp:{link.lower_}:{pronoun}' + (':' + shared if shared else '')
     return (link.i - 1, link.i, kind) if doc[link.i - 1].text == ',' else (link.i, None, kind)
 
+# --- Lists of verb phrases and "while doing" (round 14) ---
+# AI text strings three or four verb phrases on one subject ("The brain reorganizes connections, strengthens memories,
+# trims clutter, and clears waste") and tacks a second action on with "while" ("Deep sleep lowers blood pressure while
+# supporting tissue repair"). Both become two sentences: "... reorganizes connections and strengthens memories. It
+# also trims clutter and clears waste."; "Deep sleep lowers blood pressure. At the same time, it supports tissue
+# repair." (casual voices and Chaos: "It also supports ...").
+
+def split_subject(sent, subject, root, cut):
+    """What the second sentence opens with for `subject`: the pronoun (subject_pronoun) unless the last noun before
+    the cut could be taken for it (pronoun_clash), else the subject's own words when they are short and plain ("the
+    brain", a short aside in brackets left out), as 'S<index>.<index>...'; None if neither will do."""
+    doc = sent.doc
+    pronoun = subject_pronoun(subject, root)
+    if pronoun is not None and (subject.tag_ == 'PRP' or not pronoun_clash(doc, subject.i + 1, cut, pronoun)):
+        return pronoun
+    words, depth = [], 0
+    for t in subject.subtree:
+        if t.text in ('(', '['):
+            depth += 1
+        elif t.text in (')', ']'):
+            depth -= 1
+        elif depth == 0:
+            words.append(t)
+    if (subject.tag_ in ('NN', 'NNS') and 1 <= len(words) <= 4 and words[-1].i == subject.i and depth == 0
+            and subject.left_edge.i == sent.start
+            and all(t.dep_ in ('det', 'amod', 'compound', 'poss', 'nmod') or t.i == subject.i for t in words)
+            and not any(t.lower_ in QUANTIFIED_SUBJECTS for t in words)):
+        return 'S' + '.'.join(str(t.i) for t in words)
+    return None
+
+def opens_plainly(sent, subject):
+    """True if the subject opens the sentence, or what comes before it covers nothing the second part says
+    (framed_opening): "In 2019, the firm ..." does, "If you train daily, your body ..." doesn't."""
+    start = subject.left_edge.i
+    return start == sent.start or not framed_opening(sent, start)
+
+def verb_list_point(sent, pieces):
+    """"S V1 X, V2 Y, V3 Z(, and V4 W)." -> "S V1 X and V2 Y. It also V3 Z(, and V4 W)." Three or more verbs on one
+    subject, joined by commas and a last "and", none with its own subject or auxiliary and no negation; the commas
+    still as written. A modal or "have" the verbs share is said again ("The app can track A, set B, and send C" ->
+    "... It can also send C."). Not a list of commands: they are often steps ("shape the dough, transfer it to a tray,
+    and let it rest"), which "Also," would put out of order. Not when another verb comes between the first verb and
+    the cut ("allow citizens to
+    access news, share opinions, and organize ..." lists what citizens do, not what the platforms do), or the part
+    split off opens with an adverb ("and maybe even learn ...")."""
+    doc, root, stop = sent.doc, sent.root, sent[-1].i
+    if root.pos_ != 'VERB' or any(c.dep_ in ('auxpass', 'neg') for c in root.children):
+        return None
+    chain = sorted((c for c in root.children if c.dep_ == 'aux'), key=lambda c: c.i)
+    subject = clause_subject(root)
+    if (subject is None or subject.dep_ != 'nsubj' or subject.i > root.i or not opens_plainly(sent, subject)
+            or (root.tag_ not in ('VBZ', 'VBP', 'VBD') if not chain else root.tag_ not in ('VB', 'VBN'))):
+        return None
+    verbs, todo = [root], [root]
+    while todo:
+        for c in todo.pop().children:
+            if c.dep_ == 'conj' and c.pos_ == 'VERB' and c.i > root.i:
+                verbs.append(c)
+                todo.append(c)
+    verbs.sort(key=lambda t: t.i)
+    if len(verbs) < 3 or any((v.tag_ != root.tag_ and not (root.tag_ == 'VBP' and v.tag_ == 'VB'))
+                             or clause_subject(v) is not None
+                             or any(c.dep_ in ('aux', 'auxpass', 'neg') for c in v.children) for v in verbs[1:]):
+        return None
+    shared = ''
+    if chain:
+        shared = shared_auxiliaries(root, verbs[1])
+        if not shared or any(shared_auxiliaries(root, v) != shared for v in verbs[2:]):
+            return None
+    links = [t for t in doc[verbs[-2].i:verbs[-1].i] if t.dep_ == 'cc']
+    if len(links) != 1 or links[0].lower_ != 'and' or any(t.dep_ == 'cc' for t in doc[root.i:verbs[-2].i]):
+        return None
+    commas = []
+    for a, b in zip(verbs, verbs[1:]):
+        between = [t for t in doc[a.i + 1:b.i] if t.text == ',']
+        if b is not verbs[-1]:
+            if not between or between[-1].i != b.i - 1 - sum(1 for t in doc[between[-1].i + 1:b.i] if t.pos_ == 'ADV'):
+                return None
+        commas.append(between[-1].i if between else None)
+    first = commas[0]
+    position = {p[0]: p[1] for p in pieces if p[0] is not None}
+    if first is None or position.get(first) != ',':
+        return None
+    if len(verbs) == 3:
+        # "..., V2 Y, and V3 Z" / "..., V2 Y and V3 Z": the cut drops the "and" (and its comma)
+        link = links[0]
+        cut, dropped = (link.i - 1, link.i) if doc[link.i - 1].text == ',' else (link.i, None)
+        oxford = -1
+    else:
+        cut, dropped = commas[1], None
+        if cut is None or doc[cut + 1].lower_ in ('and', 'also'):
+            return None
+        last = commas[-1]
+        oxford = last if len(verbs) == 4 and last is not None and doc[last + 1].lower_ == 'and' else -1
+    listed = {v.i for v in verbs}
+    if any(t.pos_ in ('VERB', 'AUX') and t.i not in listed and t.dep_ not in ('amod', 'compound')
+           for t in doc[root.i + 1:cut]):
+        return None
+    # ...nor when a word after a comma has the listed verbs' form but the parser took it for a noun ("reinforces
+    # memories, minimizes clutter, and purges waste": "minimizes" as a plural, so three verbs, cut in the wrong place)
+    for t in doc[root.i + 1:verbs[-1].i]:
+        if t.i in listed or doc[t.i - 1].text != ',':
+            continue
+        lemmas = getAllLemmas(t.lower_).get('VERB')
+        if lemmas and t.lower_ in {f.lower() for f in (getInflection(lemmas[0], tag=root.tag_) or ())}:
+            return None
+    opening = doc[cut + 2] if doc[cut + 1].lower_ == 'and' else doc[cut + 1]
+    if opening.pos_ == 'ADV' or opening.i not in listed:
+        return None
+    opener = split_subject(sent, subject, root, cut)
+    if opener is None or any(t.lower_ == 'also' for t in doc[cut + 1:stop]):
+        return None
+    return cut, dropped, f'verbs:{opener}:{first}:{oxford}:{shared.replace(" ", "_")}'
+
+def while_doing_point(sent):
+    """"S V X while (also) V-ing Y." -> "S V X. At the same time, it V-s Y." Only a "while" right before an "-ing" verb
+    with an object and no subject of its own, after a main verb in the present or past (no modal: "can lower X while
+    raising Y" would need its "can" again) with no negation, and no other clause between the two ("... uses tools that
+    save time while improving results" may mean the tools improve them). Found by position, as the parser often hangs
+    the "while" on the last noun before it."""
+    doc, root, stop = sent.doc, sent.root, sent[-1].i
+    subject = clause_subject(root)
+    if (root.pos_ != 'VERB' or root.tag_ not in ('VBZ', 'VBP', 'VBD') or subject is None or subject.dep_ != 'nsubj'
+            or subject.i > root.i or not opens_plainly(sent, subject)
+            or any(c.dep_ in ('aux', 'auxpass', 'neg') for c in root.children)):
+        return None
+    mark = next((t for t in doc[root.i + 1:stop] if t.lower_ in ('while', 'whilst')), None)
+    if mark is None or mark.i + 2 >= stop:
+        return None
+    verb = doc[mark.i + 2] if doc[mark.i + 1].lower_ == 'also' else doc[mark.i + 1]
+    if (verb.tag_ != 'VBG' or verb.pos_ != 'VERB' or not any(c.dep_ == 'dobj' for c in verb.children)
+            or clause_subject(verb) is not None or any(c.dep_ in ('aux', 'neg') for c in verb.children)
+            or any(t.lower_ in ('while', 'whilst') for t in doc[mark.i + 1:stop])):
+        return None
+    if any(t.tag_ in ('VBZ', 'VBP', 'VBD', 'MD') or t.dep_ in ('relcl', 'advcl', 'ccomp', 'acl', 'xcomp')
+           or t.lower_ in ('which', 'that', 'who', 'whom', 'whose', 'where', 'when', 'because', 'if', 'not', "n't")
+           for t in doc[root.i + 1:mark.i]):
+        return None
+    opener = split_subject(sent, subject, root, mark.i)
+    if opener is None:
+        return None
+    if root.tag_ == 'VBD':
+        tag = 'VBD'
+    else:
+        tag = 'VBP' if opener == 'They' or (opener[:1] == 'S' and subject.tag_ == 'NNS') or root.tag_ == 'VBP' else 'VBZ'
+    if not getInflection(verb.lemma_, tag=tag):
+        return None
+    kind = f'while-doing:{opener}:{verb.i}:{tag}'
+    # a comma or a dash before "while" goes with it ("... creating media—while also driving ..." -> "... media.")
+    return (mark.i - 1, mark.i, kind) if doc[mark.i - 1].text in (',', '—', '–') else (mark.i, None, kind)
+
+def inflected(word, tag):
+    """An "-ing" verb (perhaps a swap's: "aiding") in the form `tag` ("aids"), its particle kept ("building up" ->
+"builds up"); the word itself when lemminflect doesn't know it."""
+    head, _, tail = word.partition(' ')
+    lemmas = getAllLemmas(head.lower()).get('VERB')
+    forms = getInflection(lemmas[0], tag=tag) if lemmas else None
+    return (forms[0] + (' ' + tail if tail else '')) if forms else word
+
+def subject_words(sentence, opener, inside=False):
+    """The pieces a split's second sentence opens with for `opener` (split_subject): the pronoun, or the subject's own
+    words as the writer had them. `inside`: after an opening phrase ("At the same time, it ..."), so a pronoun or a
+    first word that is no name goes lower case."""
+    if not opener.startswith('S'):
+        return [[None, opener if not inside or opener == 'I' else opener.lower()]]
+    indices = [int(n) for n in opener[1:].split('.')]
+    words = [[None, sentence.doc[i].text] for i in indices]
+    first = sentence.doc[indices[0]]
+    common = (first.is_sent_start and first.text[:1].isupper() and first.text[1:].islower()
+              and first.ent_type_ not in NAME_ENTITIES and bool(getAllLemmas(first.lower_)))
+    if inside and (common or not keeps_capital(first)):
+        words[0][1] = words[0][1][:1].lower() + words[0][1][1:]
+    return words
+
 def shared_auxiliaries(root, second):
     """The auxiliaries a second verb shares with the first, to be said again before it ("was built in 1890 and
     restored in 2004" -> "It was restored in 2004", "will open a store and hire staff" -> "It will hire staff"): ''
@@ -9447,11 +9687,20 @@ def opens_with_contrast(sent):
 
 def splittable(sent):
     """Plain prose sentences, up to a long length: a split keeps every word in place, so long or dashed
-    sentences that are too risky to restructure may still be split."""
-    texts = {t.text for t in sent}
+    sentences that are too risky to restructure may still be split. A short aside in brackets right after a word
+    ("Deep (slow-wave) sleep", short_asides) is fine: split_points cuts nowhere inside it."""
+    texts = {t.text for t in sent.doc[sent.start:sent.end] if not in_short_aside(t)}
     return (sent[-1].text == '.' and 6 <= len(sent) <= 80 and sent.root.pos_ in ('VERB', 'AUX')
             and not texts & {'"', '“', '”', '‘', '(', ')', '[', ']', ':'} and not any(t.like_url or t.like_email for t in sent)
             and not has_quoted(sent.doc, range(sent.start, sent.end)))
+
+def in_short_aside(token):
+    """True if `token` is part of a short aside in brackets, the brackets too (short_asides)."""
+    doc = token.doc
+    spans = doc.user_data.get('short_asides')
+    if spans is None:
+        spans = doc.user_data['short_asides'] = [(s, e) for s, e, _, _ in short_asides(doc.text)]
+    return any(s <= token.idx and token.idx + len(token.text) <= e for s, e in spans)
 
 # How the second part of a ", so ..." split opens, by tone ("This means" becomes "As a result," after a past verb:
 # "This meant engineers reinforced its piers" reads oddly before what someone then did)
@@ -9526,6 +9775,34 @@ def split_sentence(sentence, point, tone):
         words = {p[0]: p[1] for p in sentence.pieces if p[0] is not None}
         name = ''.join(words[i] + sentence.doc[i].whitespace_ for i in range(first, noun + 1)).strip()
         rest = [[None, 'The'], [None, name]] + rest     # one piece, so "low-interest" keeps its spacing
+    elif kind.startswith('verbs:'):
+        # "S V1 X, V2 Y, V3 Z, and V4 W." -> "S V1 X and V2 Y. It also V3 Z and V4 W." (verb_list_point)
+        _, opener, first, oxford, shared = kind.split(':')
+        first, oxford = int(first), int(oxford)
+        for k, p in enumerate(left):
+            if p[0] == first and p[1] == ',':
+                left[k:k + 1] = [[first, ''], [None, 'and']]
+                break
+        if rest and rest[0][1].lower() == 'and':
+            rest = rest[1:]
+        if oxford >= 0:
+            rest = [[i, '' if i == oxford else t] for i, t in rest]
+        rest = (subject_words(sentence, opener) + [[None, word] for word in shared.split('_') if word]
+                + [[None, 'also']] + rest)
+    elif kind.startswith('while-doing:'):
+        # "S V X while (also) V-ing Y." -> "S V X. At the same time, it V-s Y." / "It also V-s Y." (while_doing_point)
+        _, opener, verb, tag = kind.split(':')
+        verb = int(verb)
+        if rest and rest[0][1].lower() in ('while', 'whilst'):
+            rest = rest[1:]
+        also = bool(rest) and rest[0][1].lower() == 'also'
+        if also:
+            rest = rest[1:]
+        rest = [[i, inflected(t, tag) if i == verb and t else t] for i, t in rest]
+        if also or tone == 'casual' or (tone == 'standard' and random.random() < 0.5):
+            rest = subject_words(sentence, opener) + [[None, 'also']] + rest
+        else:
+            rest = [[None, 'At the same time,']] + subject_words(sentence, opener, inside=True) + rest
     elif kind.startswith('vp:'):
         _, link, pronoun, *shared = kind.split(':')
         if sentence.pieces[position][1] == ',':
@@ -10240,7 +10517,7 @@ def word_options(sent, tone, deep_mode, model_wrote=False, avoid=frozenset(), us
     blocked = set(everywhere)
     options = {}
     for token in sent:
-        if token.i in curated_wording:
+        if token.i in curated_wording or adjective_ing(token):
             continue
         # (not a word the sentence or its neighbours have, nor one this sentence already brought in)
         kept = (same or {}).get(token.lemma_.lower(), set()) - set(avoid) - (blocked - everywhere)
@@ -11014,7 +11291,9 @@ PLANNER_EDITS = (('also_to_end', also_to_end), ('adverb_to_front', adverb_to_fro
 def plan_sentences(doc, tone, deep_mode, model_starts, runs, stats=None, vet=None):
     """The block's sentences as Sentence objects, each with the plan chosen for it (see the top of this section)."""
     k_limit, floor, budget = PLAN_SETTINGS.get(tone, PLAN_SETTINGS['standard'])
-    if deep_mode:
+    if max_change_on():
+        k_limit, floor, budget = MAX_K.get(tone, MAX_K_DEFAULT), MAX_FLOOR, budget * MAX_BUDGET
+    elif deep_mode:
         k_limit, floor, budget = CHAOS_K.get(tone, CHAOS_K_DEFAULT), CHAOS_FLOOR, budget * CHAOS_BUDGET
     sents = list(doc.sents)
     doc.user_data['writer_words'] = runs.words
@@ -11171,6 +11450,163 @@ LINE_BREAKS = re.compile(r'(\s*\n\s*)')
 def is_prose(block):
     """Running text, as opposed to a heading or list item (those only get word-level edits)."""
     return not BULLET.match(block) and bool(PROSE_END.search(block)) and len(block.split()) >= 6
+
+# --- Lists and labelled lines (round 14) ---
+# A list line's marker ("• ", "- ", "1. ", an indented "  - ") and a label before a colon ("Mood and focus: ",
+# "**Plan ahead:** ") stand outside its sentence. Every layer works on the text with each such line cut down to its
+# body (mask_list_lines), so a body that is a sentence gets the whole rewrite as running text: opener rules, the
+# planner, Deep Rewrite and the run breaker. Before round 14 a list line got word swaps only, and a labelled line never
+# went to Deep Rewrite (its colon kept it from the models), so a bulleted answer came back as written. The markers and
+# labels are put back at the end (unmask_list_lines); a label may get its items reordered (relabel).
+LIST_MARKER = re.compile(r'^[ \t]*(?:[-*•▪◦‣]|\d{1,3}[.)]|[A-Za-z][.)])[ \t]+(?=\S)')
+BOLD_LABEL = re.compile(r'^(?P<open>\*\*|__)(?P<label>[^*_\n:]{1,80}?)(?P<close>:(?P=open)|(?P=open):)[ \t]+(?=\S)')
+PLAIN_LABEL = re.compile(r'^(?P<open>)(?P<label>[A-Z0-9][^:\n*_`"“‘(\[]{0,79}?)(?P<close>:)[ \t]+(?=\S)')
+LABEL_MAX_WORDS = 8
+# A line that leads into a list ends with a colon ("Here are some ways to save money:"): its last sentence goes through
+# the layers with a full stop, so the line is running text, and gets its colon back. Not a bold or a heading line
+LEAD_IN = re.compile(r'(?<=[A-Za-z0-9)%"”’]):[ \t]*$')
+LEAD_IN_MIN_WORDS = 6
+# A label's own items in a fixed order ("Pros and cons"), which reordering would make odd
+FIXED_PAIRS = {('pros', 'cons'), ('cause', 'effect'), ('before', 'after'), ('trial', 'error'), ('rise', 'fall'),
+               ('ups', 'downs'), ('dos', "don'ts"), ("do's", "don'ts"), ('q', 'a'), ('r', 'd'), ('supply', 'demand'),
+               ('give', 'take'), ('back', 'forth'), ('black', 'white'), ('salt', 'pepper'), ('first', 'foremost'),
+               ('research', 'development'), ('questions', 'answers'), ('problem', 'solution'), ('start', 'finish'),
+               ('beginning', 'end'), ('past', 'present'), ('then', 'now'), ('input', 'output'), ('read', 'write')}
+# Chance that a label's items are reordered, by voice (Chaos: whenever they can be)
+LABEL_RATE = {'standard': 0.6, 'casual': 0.7, 'professional': 0.4, 'academic': 0.3}
+
+def label_clause(label):
+    """True if the words before a colon make a clause ("The study found three things", "How it works"), so the colon is
+    part of a sentence, not a label's."""
+    if NLP is None:
+        return bool(re.search(r"\b(?:is|are|was|were|has|have|had|do|does|did|can|will|would|should|may|must)\b", label, re.I))
+    with _NLP_LOCK:
+        doc = NLP(label)
+    return any(t.tag_ in ('VBZ', 'VBD', 'VBP', 'MD') or 'Fin' in t.morph.get('VerbForm') for t in doc)
+
+def line_prefix(line):
+    """(marker, label match or None) of a line: its list marker and the label after it, '' / None for none."""
+    marker = LIST_MARKER.match(line)
+    marker = marker.group() if marker else ''
+    rest = line[len(marker):]
+    label = BOLD_LABEL.match(rest)
+    if label is None:
+        label = PLAIN_LABEL.match(rest)
+        if label is not None and (rest[label.end():][:1].islower() and not marker or label_clause(label.group('label'))):
+            label = None        # "Note: the office ..." outside a list, or "The study found three things: ..."
+    if label is not None and not 1 <= len(label.group('label').split()) <= LABEL_MAX_WORDS:
+        label = None
+    if label is not None and not re.search(r'[A-Za-z]', rest[label.end():]):
+        label = None
+    return marker, label
+
+def lead_in(body):
+    """True if a line (or a list line's body) leads into a list: it ends with a colon after a word, opens with a
+    capital, holds LEAD_IN_MIN_WORDS words or more and no bold, heading or table marks."""
+    core = body.strip()
+    return (bool(LEAD_IN.search(core)) and core[:1].isupper() and len(core.split()) >= LEAD_IN_MIN_WORDS
+            and not re.search(r'\*\*|__|^#|\|', core))
+
+def mask_list_lines(text):
+    """(text with each list line and labelled line cut down to its body, and each line leading into a list given a
+    full stop for its colon, [(line number, marker, label match, lead-in)]). Lines of a code block stay whole. The
+    lines are numbered among the text's non-empty lines (unmask_list_lines)."""
+    code = [(m.start(), m.end()) for m in CODE_SPANS.finditer(text)]
+    lines, masked, out, offset, number = text.split('\n'), [], [], 0, -1
+    for line in lines:
+        start = offset
+        offset += len(line) + 1
+        if line.strip():
+            number += 1
+        else:
+            out.append(line)
+            continue
+        if any(s <= start < e for s, e in code):
+            out.append(line)
+            continue
+        marker, label = line_prefix(line)
+        cut = len(marker) + (label.end() if label is not None else 0)
+        if (not marker and label is None) or not re.search(r'[A-Za-z0-9]', line[cut:]):
+            marker, label, cut = '', None, 0
+        colon = lead_in(line[cut:])
+        if not marker and label is None and not colon:
+            out.append(line)
+            continue
+        body = line[cut:]
+        if colon:
+            body = LEAD_IN.sub('.', body.rstrip())
+        masked.append((number, marker, label, colon))
+        out.append(body)
+    return '\n'.join(out), masked
+
+def relabel(label, voice, deep_mode):
+    """A label with its items reordered ("Mood and focus" -> "Focus and mood"; "Hormones, metabolism, and immunity" ->
+    "Metabolism, immunity, and hormones"), or the label as it was. Not a label with a number or a name in it."""
+    words = label.split()
+    if any(any(c.isdigit() for c in w) for w in words):
+        return label
+    title = all(w[:1].isupper() for w in words if w.isalpha() and w.lower() not in ('and', 'or', 'of', 'the', 'a', 'an', 'to', 'for', 'in', 'on', 'with'))
+    if not title and any(w[:1].isupper() for w in words[1:]):
+        return label            # a name or an acronym inside ("Use Google Drive and Dropbox")
+    if any(any(c.isupper() for c in w[1:]) for w in words):
+        return label            # "JavaScript", "iPhone", "AI"
+    if title and NLP is not None:
+        with _NLP_LOCK:
+            doc = NLP(label)
+        if any(e.label_ in NAME_ENTITIES for e in doc.ents):
+            return label        # "Apple and Google", "Paris and Rome": in title case only the tagger can tell
+    m = re.match(r'^(?P<head>.+?)(?P<comma>,?)\s+(?P<conj>and|&)\s+(?P<last>[^,]+)$', label)
+    if not m:
+        return label
+    items = [i.strip() for i in m.group('head').split(',')] + [m.group('last').strip()]
+    if len(items) < 2 or any(not i or len(i.split()) > 3 for i in items):
+        return label
+    if len(items) == 2 and tuple(i.lower() for i in items) in FIXED_PAIRS:
+        return label
+    if random.random() >= (1.0 if deep_mode else LABEL_RATE.get(voice, 0.5)):
+        return label
+    items = items[1:] + items[:1]
+    if not title:
+        def lower_first(item):
+            first = item.split()[0]
+            return item if first.isupper() and len(first) > 1 else item[:1].lower() + item[1:]
+        items = [items[0][:1].upper() + items[0][1:]] + [lower_first(i) for i in items[1:]]
+    conj = m.group('conj')
+    if len(items) == 2:
+        return f'{items[0]} {conj} {items[1]}'
+    return ', '.join(items[:-1]) + f'{m.group("comma")} {conj} {items[-1]}'
+
+def prefix_text(marker, label, voice, deep_mode):
+    """A masked line's marker and label as they go back (the label perhaps reordered)."""
+    if label is None:
+        return marker
+    return (marker + label.group('open') + relabel(label.group('label'), voice, deep_mode) + label.group('close')
+            + label.group()[label.end('close'):])
+
+def unmask_list_lines(text, masked, prefixes):
+    """The text with each masked line's prefix put back, matched by number among the non-empty lines. A layer may
+    in principle drop or add a line; then the prefixes go to the lines in order as far as they match, and the
+    mismatch is logged."""
+    if not masked:
+        return text
+    lines = text.split('\n')
+    numbered = [k for k, line in enumerate(lines) if line.strip()]
+    wanted = max(number for number, _, _, _ in masked) + 1
+    if len(numbered) < wanted:
+        logger.warning('List lines: %d non-empty lines after the layers, %d expected; markers matched in order',
+                       len(numbered), wanted)
+    for (number, _, _, colon), prefix in zip(masked, prefixes):
+        if number < len(numbered):
+            k = numbered[number]
+            line = lines[k].lstrip()
+            if colon:
+                # the colon back in place of the full stop the line went through the layers with
+                core = line.rstrip()
+                tail = line[len(core):]
+                core = core[:-1] + ':' if core.endswith('.') else (core if core.endswith((':', '!', '?')) else core + ':')
+                line = core + tail
+            lines[k] = prefix + line
+    return '\n'.join(lines)
 
 ENGLISH_SHARE = 0.6
 
@@ -13512,11 +13948,13 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
     said it, quantities and bounds, how strongly it recommends, tense) and its point of view; adds no new
     details, definitions, stronger claims, opposites, causes, contrasts, made-up words or punctuation; is a
     whole, grammatical sentence of a similar length; and doesn't repeat itself."""
+    relaxed = max_gate()      # Max Change: style checks loosened (see _MAX)
+    lengths = MAX_LENGTH_RANGE if relaxed else LENGTH_RANGE
     source, new = plain_words(sent.text), plain_words(candidate)
-    if not source or not new or not LENGTH_RANGE[0] <= len(new) / len(source) <= LENGTH_RANGE[1]:
+    if not source or not new or not lengths[0] <= len(new) / len(source) <= lengths[1]:
         return refuse(why, 'length')
     lower_source, lower_new = [w.lower() for w in source], [w.lower() for w in new]
-    if lower_new == lower_source or not odd_marks(candidate) <= odd_marks(sent.text):
+    if lower_new == lower_source or not odd_marks(candidate) <= odd_marks(sent.text) | (MAX_NEW_MARKS if relaxed else set()):
         return refuse(why, 'same or new punctuation')
     if (TRUNCATED.search(candidate) or (END_GAP.search(candidate) and not END_GAP.search(sent.text))
             or (POSSESSIVE_END.search(candidate) and not POSSESSIVE_END.search(sent.text)) or cut_off(sent, cand_doc)):
@@ -13542,11 +13980,31 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
     # as a number only when it counts something ("one reason", not "one of the most ..."), and may become "a"
     # ("one year" -> "a year"); "first" in "at first" is no number. A common noun the tagger took for a name at
     # the start ("Photosynthesis is ...") may lose its capital.
+    # A name is what looks like one (round 14): the small tagger also takes lowercase words for names ("... and clears
+    # metabolic waste" as a product), which then kept every rewrite of them out. A name has a capital away from the
+    # sentence's start, an acronym or a digit; one that starts the sentence with a common word ("Brain cleanup",
+    # "Apple") must still be in the rewrite, in either case; words with no capital at all are no name.
     cand_root = next(iter(cand_doc.sents)).root
     cand_subject = {t.lower_ for c in cand_root.children if c.dep_ in ('nsubj', 'nsubjpass') for t in c.subtree}
-    protected = [re.sub(r'^[Tt]he\s+', '', e.text) for e in sent.ents if e.label_ in NAME_ENTITIES
-                 and not (e.start == sent.start and len(e) == 1 and getAllLemmas(e.text.lower()).get('NOUN')
-                          and e.text.lower() in cand_subject)]
+    protected, loose = [], []
+    for e in sent.ents:
+        if e.label_ not in NAME_ENTITIES or (e.start == sent.start and len(e) == 1 and getAllLemmas(e.text.lower()).get('NOUN')
+                                              and e.text.lower() in cand_subject):
+            continue
+        name = re.sub(r'^[Tt]he\s+', '', e.text)
+        if (any(w.text[:1].isupper() and w.i != sent.start for w in e) or any(w.is_upper and len(w.text) > 1 for w in e)
+                or any(c.isdigit() for c in e.text)):
+            protected.append(name)
+        elif e.start == sent.start and e[0].text[:1].isupper():
+            (loose if getAllLemmas(e[0].lower_) else protected).append(name)
+    for p in loose:
+        if re.search(r'(?<![\w-])' + re.escape(p) + r'(?![\w-])', candidate):
+            continue        # as written, capital and all
+        if not re.search(r'(?<![\w-])' + re.escape(p) + r'(?![\w-])', candidate, re.I):
+            return refuse(why, 'protected')
+        if ' ' not in p and getAllLemmas(p.lower()).get('NOUN') and p.lower() not in cand_subject:
+            return refuse(why, 'protected')     # a common noun may lose its capital only as the subject: "Photosynthesis
+                                                # is ..." -> "Sunlight is produced by plants through photosynthesis"
     for t in sent:
         if not ((t.like_num and not (t.lower_ == 'one' and t.dep_ != 'nummod')) or any(c.isdigit() for c in t.text)
                 or (t.ent_type_ in NUMBER_ENTITIES and t.pos_ == 'PROPN') or (t.is_upper and t.is_alpha and len(t.text) > 1)
@@ -13608,8 +14066,8 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
         units.setdefault(head.lemma_.lower(), set()).add(lemma)
         unit_tokens.setdefault(head.lemma_.lower(), []).append(t)
     lost_units = [u for u, unit in units.items() if not any(kept_word(n, 'n', present, present_lemmas) for n in unit)]
-    if len(units) >= 2 and 1 - len(lost_units) / len(units) < NOUN_RETENTION:
-        return refuse(why, 'topic nouns')     # drifted off topic
+    if len(units) >= 2 and 1 - len(lost_units) / len(units) < NOUN_RETENTION and not relaxed:
+        return refuse(why, 'topic nouns')     # drifted off topic (Max Change: the meaning check decides)
     # ...and always the main clause's subject ("Regular exercise has been shown ..." -> "Eating regularly ..."),
     # unless it is a generic noun for a way of doing things ("A common approach is ..." -> "A frequent method is ...")
     subjects = {t.lemma_.lower() for t in sent if t.pos_ == 'NOUN' and t.is_alpha and t.dep_ in ('nsubj', 'nsubjpass')
@@ -13661,6 +14119,8 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
         if lemma in OBLIGING_PREDICATES | NEED_STATING_WORDS and t.dep_ in ('acomp', 'oprd') and (
                 'must' in modality(candidate, cand_doc)[0] or needs_stated(cand_doc)):
             continue        # "is mandatory" -> "must", "is necessary" -> "requires": the modality check sees to it
+        if relaxed:
+            continue        # Max Change: the meaning check decides
         return refuse(why, 'describer')
     source_nouns = {t.lemma_.lower() for t in sent if t.pos_ in ('NOUN', 'PROPN')}
     source_lemmas = {t.lemma_.lower() for t in sent}
@@ -14181,10 +14641,12 @@ def vet_rewrites(eligible, sources, pool, baselines=None):
     wrong_sense = {k for (k, _), (_, _, total) in zip(undone, scores[len(numbers) + 2 * len(safe):])
                    if total - forward[k][2] > SWAP_DROP}
     faithful = {}
+    drops = (MAX_FIDELITY_DROP, MAX_WORST_TOKEN_DROP, MAX_FORWARD_DROP) if max_gate() else (
+        FIDELITY_DROP, WORST_TOKEN_DROP, FORWARD_DROP)
     for k, ((n, candidate, change), (avg, worst, _), (ahead, _, _)) in enumerate(zip(safe, back, forward)):
         base_avg, base_worst, _ = baselines[n]
-        if (k in wrong_sense or avg < base_avg - FIDELITY_DROP or worst < base_worst - WORST_TOKEN_DROP
-                or ahead < base_avg - FORWARD_DROP):
+        if (k in wrong_sense or avg < base_avg - drops[0] or worst < base_worst - drops[1]
+                or ahead < base_avg - drops[2]):
             continue
         styled = change - STYLE_PENALTY * max(0, stock_count(candidate) - stock_count(sources[n]))
         faithful.setdefault(n, []).append(((avg + ahead) / 2, styled, candidate, change, (n, candidate) in passive))
@@ -14362,17 +14824,54 @@ def semicolons_to_stops(candidate, source):
         return candidate
     return re.sub(r'\s*;\s+([a-z])', lambda m: '. ' + m.group(1).upper(), candidate)
 
+# --- Short asides in brackets (round 14) ---
+# "Deep (slow-wave) sleep lowers ...": an aside of one to three words right after a word kept the whole sentence from
+# the models, as any bracket does. It goes to the models without the aside, which each rewrite gets back right after
+# the same word; a rewrite without that word, with it more than once, or with the aside's words already in it, is
+# refused.
+SHORT_ASIDE = re.compile(r"(?<=[A-Za-z])[ \t]*\(([A-Za-z][A-Za-z -]{0,28}[A-Za-z])\)")
+ASIDE_MAX_WORDS = 3
+
+def short_asides(text, taken=()):
+    """[(start, end, word, aside)] for each short aside in `text` (SHORT_ASIDE) not inside a span of `taken`; `word` is
+    the word just before it."""
+    out = []
+    for m in SHORT_ASIDE.finditer(text):
+        if any(s <= m.start() < e for s, e in taken) or len(m.group(1).split()) > ASIDE_MAX_WORDS:
+            continue
+        word = re.search(r"[A-Za-z][A-Za-z'’-]*$", text[:m.start()].rstrip())
+        if word is None or word.end() != len(text[:m.start()].rstrip()):
+            continue
+        out.append((m.start(), m.end(), word.group(), m.group(1)))
+    return out
+
 def without_glosses(text):
-    """`text` without its acronym brackets (acronym_glosses), and [(expansion, acronym)] to put them back with."""
+    """`text` without its acronym brackets (acronym_glosses) and short asides (short_asides), and the list to put them
+    back with: (expansion, acronym) for an acronym, (word, aside, 'aside') for an aside."""
     found = acronym_glosses(text)
-    for start, end, _, _ in reversed(found):
+    asides = short_asides(text, [(s, e) for s, e, _, _ in found])
+    for start, end in sorted([(s, e) for s, e, _, _ in found] + [(s, e) for s, e, _, _ in asides], reverse=True):
         text = text[:start] + text[end:]
-    return text, [(expansion, acronym) for _, _, expansion, acronym in found]
+    return text, [(expansion, acronym) for _, _, expansion, acronym in found] + [(w, a, 'aside') for _, _, w, a in asides]
+
+def with_aside(candidate, word, aside):
+    """The rewrite with the aside put back after `word`, or None (see SHORT_ASIDE)."""
+    hits = list(re.finditer(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])", candidate, re.I))
+    if len(hits) != 1 or re.search(r"(?<![\w-])" + re.escape(aside) + r"(?![\w-])", candidate, re.I):
+        return None
+    return candidate[:hits[0].end()] + ' (' + aside + ')' + candidate[hits[0].end():]
 
 def with_glosses(candidate, glosses, stripped):
     """A rewrite of a sentence sent without its acronym brackets, with them put back after the words they spell out,
-    or None if it lacks those words, or uses the acronym more often than the sentence without its brackets did."""
-    for expansion, acronym in glosses:
+    or None if it lacks those words, or uses the acronym more often than the sentence without its brackets did.
+    Short asides go back after their word (with_aside)."""
+    for gloss in glosses:
+        if len(gloss) == 3:
+            candidate = with_aside(candidate, gloss[0], gloss[1])
+            if candidate is None:
+                return None
+            continue
+        expansion, acronym = gloss
         word = re.compile(r"(?<![\w-])" + re.escape(acronym) + r"(?![\w-])")
         if len(word.findall(candidate)) > len(word.findall(stripped)):
             return None     # "Artificial intelligence, or AI, ..." would read "... (AI), or AI, ..."
@@ -14588,7 +15087,8 @@ def rewrite_sentences(eligible, deep_mode, late, runs, budget, style):
         while checked[0]:
             picks, ask = {}, []
             for n, options in vetted.items():
-                option, unknown = choose_checked(sources[n], options, lambda c, n=n: meaning.get((n, c)), chaos=deep_mode)
+                option, unknown = choose_checked(sources[n], options, lambda c, n=n: meaning.get((n, c)),
+                                                 MAX_FIDELITY_MARGIN if max_gate() else FIDELITY_MARGIN, chaos=deep_mode)
                 if unknown is not None:
                     ask.append((n, unknown))
                 elif option is not None:
@@ -14755,7 +15255,7 @@ LATE_BACKTRANSLATE = True
 LATE_SENTENCE_SHARE = 0.4
 
 def break_runs(text, runs, tone, deep_mode, vet=None):
-    least = CHAOS_RUN_LENGTH if deep_mode else RUN_LENGTH
+    least = MAX_RUN_LENGTH if max_change_on() else (CHAOS_RUN_LENGTH if deep_mode else RUN_LENGTH)
     stuck = set()
     for _ in range(RUN_ROUNDS):
         found = [run for run in runs.spans(text, least) if run[2] not in stuck]
@@ -14887,18 +15387,21 @@ def break_in_sentence(text, base, sents, sent, within, run, runs, tone, deep_mod
 #   ENTRY POINTS
 # ==========================================
 
-def perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite=False, model_checks=True, progress=None, report=None):
+def perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite=False, model_checks=True, progress=None, report=None,
+                          max_change=False):
     """The rewrite of `text`. `model_checks=False` (batch requests) keeps a Chaos request without Deep Rewrite from
     having the model check the run breaker's word swaps. `progress(share)` hears how far a Deep Rewrite has got
     (its first pass as the first 70%, its second as the next 25%). `report` (a dict) receives 'removed', the chat
     assistant's lines taken off the text (strip_chat_wrappers), 'source', the text as rewritten, and 'families', how
-    many edits of each kind the planner made."""
+    many edits of each kind the planner made. `max_change`: Maximum change (see _MAX), which turns on Chaos Mode."""
     mixed = tone == 'mixed'
     _MIXED.voices, _MIXED.written = (mixed_voices(), {}) if mixed else (None, None)
+    _MAX.on = bool(max_change)
     try:
-        return rewrite_layers(text, tone, deep_mode, deep_rewrite, model_checks, progress, report)
+        return rewrite_layers(text, tone, deep_mode or _MAX.on, deep_rewrite, model_checks, progress, report)
     finally:
         _MIXED.voices = _MIXED.written = None
+        _MAX.on = False
 
 def rewrite_layers(text, tone, deep_mode, deep_rewrite, model_checks, progress, report):
     started = time.monotonic()
@@ -14912,6 +15415,19 @@ def rewrite_layers(text, tone, deep_mode, deep_rewrite, model_checks, progress, 
     source = text
     if CORE != 'legacy':
         text = open_long_dashes(text)
+    # Each list line and labelled line goes through the layers as its body alone (mask_list_lines); its marker and
+    # label, the label perhaps reordered (in the voice of the line's first sentence, for Mixed), go back at the end
+    masked, prefixes = [], []
+    if CORE != 'legacy':
+        text, masked = mask_list_lines(text)
+        if masked:
+            starts, offset = [], 0
+            for line in text.split('\n'):
+                if line.strip():
+                    starts.append(offset)
+                offset += len(line) + 1
+            prefixes = [prefix_text(marker, label, voice_at(tone, text, starts[number]), deep_mode)
+                        for number, marker, label, _ in masked]
     model_written = []
     deep = deep_rewrite and deep_rewrite_available()
 
@@ -14931,14 +15447,17 @@ def rewrite_layers(text, tone, deep_mode, deep_rewrite, model_checks, progress, 
         text = rewrite_with_spacy(text, tone, deep_mode, model_written, vet, runs, families)
         # Deep Rewrite's second pass, on the sentences the layers left with a long stretch as written: the layers
         # often split or reworded them since, and the models take the new, shorter sentences more readily
-        least = (CHAOS_LATE_RUN_LENGTH if deep_mode else LATE_RUN_LENGTH)
+        # (Max Change: every sentence with a shorter stretch, in whatever is left of the same total time budget)
+        most = max_change_on()
+        least = MAX_LATE_RUN_LENGTH if most else (CHAOS_LATE_RUN_LENGTH if deep_mode else LATE_RUN_LENGTH)
         parts = max(1, math.ceil(len(source) / DEEP_CHUNK_CHARS))     # as deep_paraphrase divides it, roughly
         room = DEEP_TIME_BUDGET * (1 + LATE_DEEP_SHARE) * parts - (time.monotonic() - started)
         targets = [(s, e, len(key)) for s, e, key in runs.spans(text, least)] if deep and room > 0 else []
         if targets:
-            text, _ = deep_paraphrase(text, deep_mode, targets, runs, min(DEEP_TIME_BUDGET * LATE_DEEP_SHARE, room / parts),
+            text, _ = deep_paraphrase(text, deep_mode, targets, runs,
+                                      room / parts if most else min(DEEP_TIME_BUDGET * LATE_DEEP_SHARE, room / parts),
                                       progress=progress_between(0.7, 0.95),
-                                      limit=max(1, math.ceil(LATE_SENTENCE_SHARE * first.get('eligible', 0))))
+                                      limit=None if most else max(1, math.ceil(LATE_SENTENCE_SHARE * first.get('eligible', 0))))
         # The run breaker's swaps get model checks of their own, an allowance apart from the word layer's (which may have
         # used its own up): a Deep Rewrite request's, or, in Chaos Mode, an idle model's (paraphraser.reserve_scoring)
         scoring = (vet is None and deep_mode and model_checks and paraphraser.available()
@@ -14950,7 +15469,7 @@ def rewrite_layers(text, tone, deep_mode, deep_rewrite, model_checks, progress, 
                 paraphraser.release_scoring()
     else:
         text = rewrite_basic(text, tone, deep_mode)
-    return fix_number_articles(text, source)
+    return fix_number_articles(unmask_list_lines(text, masked, prefixes), source)
 
 def comparable(word):
     """A word without case or surrounding punctuation, so "Indian," and "Indian." are the same word."""

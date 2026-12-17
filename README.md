@@ -9,7 +9,8 @@ Razorpay, priced by region so it stays affordable everywhere.
 ## Features
 
 **Editor**
-- Five tones: standard, professional, casual, academic and mixed, plus Chaos Mode for a stronger rewrite.
+- Five tones: standard, professional, casual, academic and mixed, plus Chaos Mode for a stronger rewrite
+  and Maximum change (below) for the strongest.
   Mixed writes each sentence in one of the other four tones (its words, openers, contractions and the
   kinds of edit that suit it), drawn at random but never the same one for three sentences in a row, and
   holds every sentence to casual's amount of change. Measured on 60 AI-written paragraphs kept out of
@@ -28,6 +29,25 @@ Razorpay, priced by region so it stays affordable everywhere.
   one keeping the least of the original wording is used. Up to 6,000 characters; in the editor, a
   text over 2,500 characters runs in the background and shows its progress. Offered only when the
   models are installed.
+- Maximum change (opt-in, built on Chaos Mode and Deep Rewrite): for when the most change matters
+  more than staying close to what the text says. The models' rewrites face looser checks of length
+  and wording (a rewrite may be shorter or longer, drop a describing word or a topic noun, or bring in
+  a semicolon or a dash), the most changed of the rewrites the meaning check still accepts both ways
+  is used, a wider margin of them counts as faithful, the second pass may take every sentence, and the
+  rules break up stretches of 5 or more unchanged words. The checks of names, numbers, dates,
+  negations, claims, causes, tense and who does what all stay, and so does the meaning-check model,
+  which the looser checks need: without it Maximum change adds little to Chaos Mode. Measured on the
+  60 held-out paragraphs (one run each), it changes about 35% of the words, against 21% for Chaos
+  Mode + Deep Rewrite, and the longest unchanged run averages about 17 words (23); on the 40
+  formatted texts described below, about 36% (21%) and 21 words (27). It is slower: about 36 seconds
+  for a 130-word paragraph on an 8-core PC (23), and 153 seconds for a 5,776-character text (111).
+  And it changes meaning far more often: in a blind review of the 60 paragraphs, two reviewers
+  flagged 254 sentences changed in meaning (about 4 in 10) and 208 awkward ones, against 94 (about 1
+  in 7) and 124 for Chaos Mode + Deep Rewrite, and ranked it last of three versions in 105 of
+  120 reviews. Most of the changes of meaning are small shifts ("accept" → "concede",
+  "emerging field" → "growing technology", a dropped detail), but some reverse a claim. Read every
+  sentence before using its output. More change does not get text past detectors: two open AI-text
+  detectors still scored all 100 held-out outputs of Maximum change as AI, as they did the inputs.
 - A change map: new words in red, moved words (restructured sentences) underlined in yellow, and the
   longest unchanged run in blue (the most words of the input still in a row, ignoring case and
   punctuation), with counts of changed and moved words and restructured sentences.
@@ -51,7 +71,13 @@ Razorpay, priced by region so it stays affordable everywhere.
   authors warn", "The museum will reopen next spring" → "Next spring, the museum will reopen", "Not
   only does X…, but…", moving adverbial phrases and clauses, reordering lists); rhythm (splitting
   long sentences, including trailing "…, making it …", "…, including …" and "…, although …"
-  clauses, and joining related short ones so lengths vary like human writing, with varied
+  clauses, a long list of things one subject does ("During sleep, the brain reorganizes neural
+  connections, strengthens important memories, trims clutter, and clears metabolic waste" → "…
+  reorganizes neural connections and strengthens important memories. It also trims clutter and
+  clears metabolic waste.") and a long "… while supporting X" ("Deep sleep lowers blood pressure,
+  heart rate, and breathing while supporting tissue repair and growth hormone release" → "… heart
+  rate, and breathing. At the same time, deep sleep supports tissue repair and growth hormone
+  release."), and joining related short ones so lengths vary like human writing, with varied
   openings); punctuation.
 - Each rule checks that it fits before it fires: a phrase isn't moved where it would describe
   something else ("its highest level since 2019" keeps "since 2019" in place), lists that run in
@@ -119,9 +145,32 @@ Razorpay, priced by region so it stays affordable everywhere.
 - Names, numbers, dates, acronyms and citations are never changed, and nothing inside quotation
   marks is rewritten (someone's exact words), in straight, curly, „low-high“ or «angle» quotes,
   even when a quotation is wrapped over two lines. Code stays as written too (inline code, ``` and
-  ~~~ fences, indented code blocks), and so do HTML tags, attributes and comments. Headings and list
-  items only get word-level edits, verse gets no contractions, and a paragraph that isn't in English
-  is left as written.
+  ~~~ fences, indented code blocks), and so do HTML tags, attributes and comments. Headings and
+  list items that are not sentences ("• Better sleep habits") only get word-level edits, verse gets
+  no contractions, and a paragraph that isn't in English is left as written.
+- List items and labelled lines are rewritten like any other sentence. The bullet or number and a
+  short label before a colon ("• Mood and focus:", "- **Better memory:**", "Step 2:") are set
+  aside, every layer and Deep Rewrite work on the sentence after them, and the prefix goes back on
+  the same line, so bullets, numbers, bold labels and line breaks stay as they were. A label gets
+  light edits only (two items swapped: "Mood and focus" → "Focus and mood"); one with a name, a
+  number or a fixed pair ("pros and cons") stays. A line that introduces the list ("Here are some
+  key strategies to help you make the most of your day:") is rewritten too and keeps its colon.
+  Measured on 40 ChatGPT-style answers with bullets, numbered steps and bold labels that played no
+  part in development: with the rules alone (3 runs each), Standard now changes about 12% of the
+  words (6% before) and the share of list lines left word for word fell from 66% to 32%; with
+  Chaos Mode + Deep Rewrite (one run each) it changes about 21% (9% before), the longest unchanged
+  run fell from 56 to 27 words, and list lines left word for word from 51% to 22%. More of the text
+  is rewritten, so more of it can go wrong: in a blind review of those 40 texts, two reviewers
+  flagged 67 sentences changed in meaning and 94 awkward ones in the new Chaos Mode + Deep Rewrite
+  output, against 17 and 34 in the previous version's, which left most list lines as written. The
+  rule mistakes behind several of them were fixed afterwards (a list reordered where the parser had
+  misread the sentence, a phrase moved away from its ", which …" clause, "whole grain" →
+  "entire grain", "demanding tasks" → "calling for tasks"); most of the rest come from the models.
+  On plain paragraphs little changes: on the 60 held-out paragraphs Chaos Mode + Deep Rewrite
+  changes about 21% of the words, as before, and in a blind review two reviewers ranked it first a
+  little more often than the previous version (57 times of 120, against 51) and flagged about as
+  many sentences changed in meaning (94, against 87; one run each, and most of the difference comes
+  from the models choosing other rewrites).
 - Deep Rewrite runs a T5 paraphraser in 8-bit with CTranslate2 (`paraphraser.py`) and, when
   installed, back-translation through French with OPUS-MT models trained on human translations,
   whose wording is plainer than the T5's (which learned from ChatGPT paraphrases), and a meaning
@@ -170,9 +219,14 @@ Razorpay, priced by region so it stays affordable everywhere.
   sentences as the first pass, with the same checks) and keeps a rewrite only if it shortens the
   stretch: the layers have often split or reworded the sentence by then, and the models take the new
   one more readily. A text over 2,500 characters goes to the models 2,500 characters at a time.
-  A sentence with an acronym in brackets ("artificial intelligence (AI)") goes to the models without
-  it, and each rewrite gets it back after the full name (a rewrite that drops the full name is not
-  used); other brackets, quotation marks and colons still keep a sentence from the models. A
+  A sentence with an acronym in brackets ("artificial intelligence (AI)") or a short aside of up to
+  three words ("Deep (slow-wave) sleep") goes to the models without it, and each rewrite gets it back
+  after the word it followed (a rewrite that drops that word is not used); other brackets, quotation
+  marks and colons inside a sentence still keep it from the models (a list label's colon doesn't: the
+  label is set aside first). A word the tagger takes for a name only counts as one if it looks like
+  one (a capital other than the sentence's first letter, all capitals, a digit, or an uncommon first
+  word), so "clears metabolic" no longer stops a rewrite; a common word opening the sentence ("Brain",
+  "Smart") must still be in the rewrite, and a noun there may only lose its capital as the subject. A
   definition may be turned around ("X refers to Y" → "Y is known as X"), a semicolon a rewrite brings
   in becomes a full stop, a split rewrite's second sentence may open with "It" or "Also", and close
   synonyms of the describing words AI text leans on ("complex" → "intricate", "a wide range of" → "a
@@ -411,7 +465,11 @@ curl -X POST https://your-domain.com/humanize \
   -d '{"text": "Your text here", "tone": "professional"}'
 ```
 
-Batch requests send `items`, a list of strings or objects with `text`, `tone`, `deep_mode` and `id`:
+Optional switches: `"deep_mode": true` for Chaos Mode, `"deep_rewrite": true` for Deep Rewrite (where
+the models are installed) and `"max_change": true` for Maximum change (read its results before use).
+
+Batch requests send `items`, a list of strings or objects with `text`, `tone`, `deep_mode`,
+`max_change` and `id` (batches use the rules only, where Maximum change adds little to Chaos Mode):
 
 ```bash
 curl -X POST https://your-domain.com/humanize/batch \

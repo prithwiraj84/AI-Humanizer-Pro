@@ -163,6 +163,11 @@ X-Credits-Remaining: 2000</pre>
                                 <td>Deep Rewrite (beta): small models running on our server reword whole sentences before the other layers run, and again on any sentence that still keeps a long stretch of your wording: a paraphrasing model and, where installed, translation into French and back with OPUS-MT models (University of Helsinki, CC BY 4.0). A rewrite is used only if it keeps every name, number and date, the claims and negations, and still reads as the same sentence (where installed, an entailment model also checks that the rewrite and the sentence each imply the other); otherwise that sentence keeps its wording. Slower (often 40 to 70 seconds per 2,500 characters, so allow a client timeout of 4 minutes), up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters, 10 requests a minute (a text over 2,500 characters counts once per 2,500), and not available for batch requests. {% if not deep_rewrite_available %}Not installed on this server at the moment, so requests with it return 400. {% endif %}Default: false.</td>
                                 <td><span class="req req-optional">Optional</span></td>
                             </tr>
+                            <tr>
+                                <td><span class="param">max_change</span><br><span class="type">boolean</span></td>
+                                <td>Maximum change: turns on Chaos Mode and, with <code class="inline">deep_rewrite</code>, rewrites much more than it. Without <code class="inline">deep_rewrite</code> (and in batches) it adds little to Chaos Mode: the rule layers only break up long unchanged stretches a little more. With it, the models' rewrites face looser checks of length and wording (only where the meaning-check model is installed, and it still checks every rewrite both ways; every check of names, numbers, negations and claims stays), so more sentences are rewritten, and rewritten further. It changes what a sentence says far more often: in a blind review, about 4 sentences in 10 (against about 1 in 7 with <code class="inline">deep_mode</code> and <code class="inline">deep_rewrite</code> alone). Read the result before you use it. Same time limits as Deep Rewrite. Default: false.</td>
+                                <td><span class="req req-optional">Optional</span></td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -230,7 +235,7 @@ X-Credits-Remaining: 2000</pre>
             <h2>Batch requests</h2>
             <p>Rewrite up to 25 texts in one call. Each item uses one request from your quota, so a batch costs the same as sending the items one by one, with a single round trip. Items that fail on our side are not charged.</p>
             <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}humanize/batch</span></div>
-            <p>Send <code class="inline">items</code>: a list of strings, or of objects with <code class="inline">text</code> and optional <code class="inline">tone</code>, <code class="inline">deep_mode</code> and <code class="inline">id</code> (echoed back, up to 100 characters). Top-level <code class="inline">tone</code> and <code class="inline">deep_mode</code> set the defaults. Batch requests need an API key.</p>
+            <p>Send <code class="inline">items</code>: a list of strings, or of objects with <code class="inline">text</code> and optional <code class="inline">tone</code>, <code class="inline">deep_mode</code>, <code class="inline">max_change</code> and <code class="inline">id</code> (echoed back, up to 100 characters). Top-level <code class="inline">tone</code>, <code class="inline">deep_mode</code> and <code class="inline">max_change</code> set the defaults. Batch requests need an API key.</p>
             <div class="code">
                 <div class="code-head"><span class="code-lang">Request body</span></div>
                 <pre data-lang="json">{

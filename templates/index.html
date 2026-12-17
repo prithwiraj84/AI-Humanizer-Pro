@@ -54,7 +54,18 @@
                     </span>
                     <span class="switch-text">
                         <strong>Chaos Mode</strong>
-                        <small>{% if deep_rewrite_available %}Strongest rewrite · also turns on Deep Rewrite{% else %}Much stronger rewrite: restructures and varies more{% endif %}</small>
+                        <small>{% if deep_rewrite_available %}Strong rewrite · also turns on Deep Rewrite{% else %}Much stronger rewrite: restructures and varies more{% endif %}</small>
+                    </span>
+                </label>
+                <label class="switch-field">
+                    <span class="switch">
+                        <input type="checkbox" id="maxChange">
+                        <span class="switch-track"></span>
+                        <span class="switch-thumb"></span>
+                    </span>
+                    <span class="switch-text">
+                        <strong>Maximum change</strong>
+                        <small>{% if deep_rewrite_available %}Most change, but about 4 sentences in 10 shift in meaning: read before use{% else %}Little more than Chaos Mode without Deep Rewrite{% endif %}</small>
                     </span>
                 </label>
             </div>
@@ -199,6 +210,15 @@
         if (e.target.checked && deepRewriteEl && !deepRewriteEl.checked && inputEl.value.length <= DEEP_REWRITE_MAX_CHARS) {
             deepRewriteEl.checked = true;
             updateCounts();
+        }
+        if (!e.target.checked) document.getElementById('maxChange').checked = false;
+    });
+    // Maximum change builds on Chaos Mode: turning it on turns Chaos Mode on (and with it Deep Rewrite, as above)
+    document.getElementById('maxChange').addEventListener('change', (e) => {
+        const chaos = document.getElementById('deepMode');
+        if (e.target.checked && !chaos.checked) {
+            chaos.checked = true;
+            chaos.dispatchEvent(new Event('change'));
         }
     });
 
@@ -366,6 +386,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     text: input, tone: getTone(), deep_mode: document.getElementById('deepMode').checked,
+                    max_change: document.getElementById('maxChange').checked,
                     deep_rewrite: deepRewrite, background: deepRewrite && input.length > BACKGROUND_CHARS
                 })
             });

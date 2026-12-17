@@ -1784,12 +1784,13 @@ class JobStore:
 
 jobs = JobStore()
 
-def run_job(key, text, tone, deep_mode):
+def run_job(key, text, tone, deep_mode, max_change=False):
     """A background Deep Rewrite (see JobStore); it holds the Deep Rewrite slot the request took until it ends."""
     try:
         report = {}
         humanized_text = perform_nuclear_chaos(text, tone, deep_mode, True,
-                                               progress=lambda share: jobs.progress(key, share), report=report)
+                                               progress=lambda share: jobs.progress(key, share), report=report,
+                                               max_change=max_change)
         jobs.finish(key, result=humanize_result(text, humanized_text, report))
     except Exception as e:
         # Log only the error type and location: messages can quote the user's text, which is never stored
@@ -1842,6 +1843,7 @@ def humanize():
     tone = data.get('tone', 'standard')
     deep_mode = data.get('deep_mode', False)
     deep_rewrite = data.get('deep_rewrite', False)
+    max_change = data.get('max_change', False)
     background = data.get('background', False)
 
     if not isinstance(text, str) or not text.strip():
@@ -1854,6 +1856,8 @@ def humanize():
         return jsonify({"error": "deep_mode must be true or false"}), 400
     if not isinstance(deep_rewrite, bool):
         return jsonify({"error": "deep_rewrite must be true or false"}), 400
+    if not isinstance(max_change, bool):
+        return jsonify({"error": "max_change must be true or false"}), 400
     if not isinstance(background, bool):
         return jsonify({"error": "background must be true or false"}), 400
     # Only the editor (a signed-in session) runs a long Deep Rewrite in the background; shorter texts don't need it
@@ -1898,12 +1902,12 @@ def humanize():
         return response
 
     if job:
-        threading.Thread(target=run_job, args=(job, text, tone, deep_mode), daemon=True).start()
+        threading.Thread(target=run_job, args=(job, text, tone, deep_mode, max_change), daemon=True).start()
         return jsonify({"job": job}), 202
 
     try:
         report = {}
-        humanized_text = perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite, report=report)
+        humanized_text = perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite, report=report, max_change=max_change)
         result = humanize_result(text, humanized_text, report)
 
         response_time = (time.perf_counter() - start_time) * 1000
@@ -1944,11 +1948,12 @@ def humanize_batch():
     data = get_json_body()
     default_tone = data.get('tone', 'standard')
     default_deep = data.get('deep_mode', False)
+    default_max = data.get('max_change', False)
     raw_items = data.get('items')
     if data.get('deep_rewrite') or (isinstance(raw_items, list) and any(isinstance(i, dict) and i.get('deep_rewrite') for i in raw_items)):
         return jsonify({"error": "Deep Rewrite isn't available for batch requests; send those texts to /humanize one at a time"}), 400
     if not isinstance(raw_items, list) or not raw_items:
-        return jsonify({"error": 'Send "items": a list of texts, or of objects with "text" (and optional "tone", "deep_mode", "id")'}), 400
+        return jsonify({"error": 'Send "items": a list of texts, or of objects with "text" (and optional "tone", "deep_mode", "max_change", "id")'}), 400
     if len(raw_items) > MAX_BATCH_ITEMS:
         return jsonify({"error": f"Too many items (max {MAX_BATCH_ITEMS} per request)"}), 400
 
@@ -1959,6 +1964,7 @@ def humanize_batch():
         if not isinstance(item, dict):
             return jsonify({"error": f"Item {i}: must be a string or an object with \"text\""}), 400
         text, tone, deep_mode = item.get('text', ''), item.get('tone', default_tone), item.get('deep_mode', default_deep)
+        max_change = item.get('max_change', default_max)
         item_id = item.get('id')
         if not isinstance(text, str) or not text.strip():
             return jsonify({"error": f"Item {i}: no text provided"}), 400
@@ -1968,9 +1974,11 @@ def humanize_batch():
             return jsonify({"error": f"Item {i}: invalid tone. Use one of: {', '.join(TONES)}"}), 400
         if not isinstance(deep_mode, bool):
             return jsonify({"error": f"Item {i}: deep_mode must be true or false"}), 400
+        if not isinstance(max_change, bool):
+            return jsonify({"error": f"Item {i}: max_change must be true or false"}), 400
         if item_id is not None and not (isinstance(item_id, (str, int)) and not isinstance(item_id, bool) and len(str(item_id)) <= 100):
             return jsonify({"error": f"Item {i}: id must be a string or number (max 100 characters)"}), 400
-        items.append({'text': text, 'tone': tone, 'deep_mode': deep_mode, 'id': item_id})
+        items.append({'text': text, 'tone': tone, 'deep_mode': deep_mode, 'max_change': max_change, 'id': item_id})
     if sum(len(item['text']) for item in items) > MAX_BATCH_CHARS:
         return jsonify({"error": f"Batch too large (max {MAX_BATCH_CHARS} characters in total)"}), 400
 
@@ -1993,7 +2001,7 @@ def humanize_batch():
             # no Deep Rewrite, and no model checks of word swaps either (deep_rewrite, model_checks): a batch is many texts
             report = {}
             humanized_text = perform_nuclear_chaos(item['text'], item['tone'], item['deep_mode'], False, False,
-                                                   report=report)
+                                                   report=report, max_change=item['max_change'])
             metrics = calculate_diff_metrics(report.get('source', item['text']), humanized_text)
             result.update({"humanized": humanized_text, "removed_lines": report.get('removed', []),
                            "longest_unchanged": metrics['longest_unchanged'],
