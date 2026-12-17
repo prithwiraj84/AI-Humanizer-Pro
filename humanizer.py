@@ -196,6 +196,10 @@ MAX_FLOOR = 0.34
 MAX_BUDGET = 2.4
 MAX_LENGTH_RANGE = (0.55, 1.7)
 MAX_NEW_MARKS = {';', '—'}
+# Tried and not kept (round 15, 30 development paragraphs, one run each, blind review by two reviewers): Chaos's
+# FIDELITY_MARGIN in place of MAX_FIDELITY_MARGIN changed about as much (35% of the words against 37%) with no fewer
+# meaning flags (116 against 109); Chaos's T5 drops as well cut them to 69 but the change to 27% (Chaos + Deep
+# Rewrite: 20%, 30 flags). Fewer errors come only with less change, so these stay as they are.
 MAX_FIDELITY_DROP, MAX_WORST_TOKEN_DROP, MAX_FORWARD_DROP = 1.2, 20.0, 1.2
 MAX_FIDELITY_MARGIN = 0.15
 MAX_LATE_RUN_LENGTH = 4
@@ -14045,9 +14049,11 @@ def paraphrase_score(sent, candidate, cand_doc, why=None):
         return refuse(why, 'invented name')     # an invented name
     names = {p for w in source[1:] for p in name_parts(w) if p[0].isupper() and p != 'I'}
     opening = next((t for t in sent if not t.is_punct and not t.is_space), None)
-    if (opening is not None and opening.pos_ == 'PROPN' and opening.ent_type_ in NAME_ENTITIES
-            and not getAllLemmas(opening.lower_).get('NOUN')):
-        names |= set(name_parts(source[0]))     # a name that starts the sentence ("Ann and Annabel opened ...")
+    if (opening is not None and opening.pos_ == 'PROPN'
+            and ((opening.ent_type_ in NAME_ENTITIES and not getAllLemmas(opening.lower_).get('NOUN'))
+                 or (not opening.ent_type_ and opening.is_alpha and not getAllLemmas(opening.lower_)))):
+        names |= set(name_parts(source[0]))     # a name that starts the sentence ("Ann and Annabel opened ..."), the
+                                                # tagger's or a word no dictionary has ("Pfizer announced ...")
     if not names <= {p for w in new for p in name_parts(w)}:
         return refuse(why, 'dropped name')     # a dropped name or title ("Prime Minister" isn't an entity)
     present = set(re.findall(r'[a-z]+', candidate.lower()))      # "time-to-live" counts as "time"

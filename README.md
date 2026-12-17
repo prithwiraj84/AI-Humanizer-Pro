@@ -46,7 +46,11 @@ Razorpay, priced by region so it stays affordable everywhere.
   in 7) and 124 for Chaos Mode + Deep Rewrite, and ranked it last of three versions in 105 of
   120 reviews. Most of the changes of meaning are small shifts ("accept" → "concede",
   "emerging field" → "growing technology", a dropped detail), but some reverse a claim. Read every
-  sentence before using its output. More change does not get text past detectors: two open AI-text
+  sentence before using its output. Stricter settings were tried on 30 other paragraphs: keeping
+  Chaos Mode's narrower choice among faithful rewrites changed about as much and made no fewer
+  errors; keeping its model checks as well cut the meaning flags by about a third, but the extra
+  change over Chaos Mode by more than half. Fewer errors come only with less change, which is what
+  Chaos Mode + Deep Rewrite is for. More change does not get text past detectors: two open AI-text
   detectors still scored all 100 held-out outputs of Maximum change as AI, as they did the inputs.
 - A change map: new words in red, moved words (restructured sentences) underlined in yellow, and the
   longest unchanged run in blue (the most words of the input still in a row, ignoring case and
@@ -226,7 +230,8 @@ Razorpay, priced by region so it stays affordable everywhere.
   label is set aside first). A word the tagger takes for a name only counts as one if it looks like
   one (a capital other than the sentence's first letter, all capitals, a digit, or an uncommon first
   word), so "clears metabolic" no longer stops a rewrite; a common word opening the sentence ("Brain",
-  "Smart") must still be in the rewrite, and a noun there may only lose its capital as the subject. A
+  "Smart") must still be in the rewrite, a noun there may only lose its capital as the subject, and a
+  name the tagger missed ("Pfizer announced …") must stay too. A
   definition may be turned around ("X refers to Y" → "Y is known as X"), a semicolon a rewrite brings
   in becomes a full stop, a split rewrite's second sentence may open with "It" or "Also", and close
   synonyms of the describing words AI text leans on ("complex" → "intricate", "a wide range of" → "a
