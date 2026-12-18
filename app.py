@@ -749,7 +749,6 @@ def template_globals():
         'api_plans': billing.PLANS,
         'deep_rewrite_available': humanizer.deep_rewrite_available(),
         'deep_rewrite_max_chars': paraphraser.MAX_CHARS,
-        'deep_rewrite_background_chars': BACKGROUND_MIN_CHARS,
         'current_year': utcnow().year,
     }
 
@@ -1860,8 +1859,10 @@ def humanize():
         return jsonify({"error": "max_change must be true or false"}), 400
     if not isinstance(background, bool):
         return jsonify({"error": "background must be true or false"}), 400
-    # Only the editor (a signed-in session) runs a long Deep Rewrite in the background; shorter texts don't need it
-    background = background and deep_rewrite and not api_key and len(text) > BACKGROUND_MIN_CHARS
+    # Only the editor (a signed-in session) runs a Deep Rewrite in the background: a long one, or any with Maximum
+    # change (the editor's Ultimate Humanized Mode), which is slower, so a proxy's time limit doesn't cut it off.
+    # Shorter texts without it don't need it
+    background = background and deep_rewrite and not api_key and (len(text) > BACKGROUND_MIN_CHARS or max_change)
     if deep_rewrite:
         if not humanizer.deep_rewrite_available():
             return jsonify({"error": "Deep Rewrite isn't available on this server"}), 400
@@ -1889,14 +1890,14 @@ def humanize():
     if background:
         job = jobs.start(session['user_id'])
         if job is None:
-            return jsonify({"error": "A long Deep Rewrite of yours is still running. Please wait for it to finish."}), 409
+            return jsonify({"error": "A rewrite of yours is still running. Please wait for it to finish."}), 409
 
     if deep_rewrite and not paraphraser.reserve():
         if charge:
             billing.refund_request(api_user_id, charge)
         if job:
             jobs.drop(job)
-        response = jsonify({"error": "Deep Rewrite is busy with other texts. Please try again in a minute, or turn it off."})
+        response = jsonify({"error": "The rewriting models are busy with other texts. Please try again in a minute."})
         response.status_code = 503
         response.headers['Retry-After'] = '30'
         return response

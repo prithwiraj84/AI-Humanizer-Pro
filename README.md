@@ -9,8 +9,10 @@ Razorpay, priced by region so it stays affordable everywhere.
 ## Features
 
 **Editor**
-- Five tones: standard, professional, casual, academic and mixed, plus Chaos Mode for a stronger rewrite
-  and Maximum change (below) for the strongest.
+- Five tones: standard, professional, casual, academic and mixed, and one switch, Ultimate Humanized
+  Mode, for the strongest rewrite: Chaos Mode, Maximum change and, where the models are installed, Deep
+  Rewrite together (all described below). It runs in the background and shows its progress, up to
+  6,000 characters at a time. The API keeps the three as separate options.
   Mixed writes each sentence in one of the other four tones (its words, openers, contractions and the
   kinds of edit that suit it), drawn at random but never the same one for three sentences in a row, and
   holds every sentence to casual's amount of change. Measured on 60 AI-written paragraphs kept out of
@@ -26,10 +28,10 @@ Razorpay, priced by region so it stays affordable everywhere.
   rule-based layers run, and again afterwards on any sentence that still keeps a long stretch of the
   original wording. Each sentence gets several kinds of rewrite, some rebuilt around another of its
   phrases, and of those that pass every meaning check (where installed, an entailment model's too) the
-  one keeping the least of the original wording is used. Up to 6,000 characters; in the editor, a
-  text over 2,500 characters runs in the background and shows its progress. Offered only when the
-  models are installed.
-- Maximum change (opt-in, built on Chaos Mode and Deep Rewrite): for when the most change matters
+  one keeping the least of the original wording is used. Up to 6,000 characters. Offered only when
+  the models are installed.
+- Maximum change (opt-in, built on Chaos Mode and Deep Rewrite; in the editor, part of Ultimate
+  Humanized Mode): for when the most change matters
   more than staying close to what the text says. The models' rewrites face looser checks of length
   and wording (a rewrite may be shorter or longer, drop a describing word or a topic noun, or bring in
   a semicolon or a dash), the most changed of the rewrites the meaning check still accepts both ways
@@ -128,8 +130,8 @@ Razorpay, priced by region so it stays affordable everywhere.
   rewrites, including fresh ones that may not reuse any three words in a row of the sentence (where
   the meaning check is installed), prefers the one keeping the fewest of the sentence's words in a
   row even among short stretches, and tries more model-checked synonym swaps, nouns included. In
-  the editor, turning Chaos Mode on also turns Deep Rewrite on when it is installed. The API keeps
-  the two separate, so `deep_mode` alone stays fast: it uses the rules that need no model.
+  the editor, Chaos Mode is part of Ultimate Humanized Mode. The API offers it on its own, so
+  `deep_mode` alone stays fast: it uses the rules that need no model.
 - Input is cleaned first: zero-width and other invisible characters, control characters, odd spaces
   and look-alike letters from other alphabets (often left by copy-pasting from chat tools) are removed,
   and old-style line breaks become ordinary ones, so none of them reach the output.

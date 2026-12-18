@@ -32,43 +32,20 @@
                 </div>
             </div>
 
-            <div class="toolbar-switches">
-                {% if deep_rewrite_available %}
-                <label class="switch-field">
-                    <span class="switch">
-                        <input type="checkbox" id="deepRewrite">
-                        <span class="switch-track"></span>
-                        <span class="switch-thumb"></span>
-                    </span>
-                    <span class="switch-text">
-                        <strong>Deep Rewrite <span class="beta-tag">Beta</span></strong>
-                        <small>Rewords whole sentences · up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters</small>
-                    </span>
-                </label>
-                {% endif %}
-                <label class="switch-field">
-                    <span class="switch">
-                        <input type="checkbox" id="deepMode">
-                        <span class="switch-track"></span>
-                        <span class="switch-thumb"></span>
-                    </span>
-                    <span class="switch-text">
-                        <strong>Chaos Mode</strong>
-                        <small>{% if deep_rewrite_available %}Strong rewrite · also turns on Deep Rewrite{% else %}Much stronger rewrite: restructures and varies more{% endif %}</small>
-                    </span>
-                </label>
-                <label class="switch-field">
-                    <span class="switch">
-                        <input type="checkbox" id="maxChange">
-                        <span class="switch-track"></span>
-                        <span class="switch-thumb"></span>
-                    </span>
-                    <span class="switch-text">
-                        <strong>Maximum change</strong>
-                        <small>{% if deep_rewrite_available %}Most change, but about 4 sentences in 10 shift in meaning: read before use{% else %}Little more than Chaos Mode without Deep Rewrite{% endif %}</small>
-                    </span>
-                </label>
-            </div>
+            {# One switch for the strongest rewrite: Chaos Mode, Maximum change and, where installed, Deep Rewrite #}
+            <label class="ultimate-toggle" id="ultimateToggle"
+                   title="{% if deep_rewrite_available %}Deep Rewrite, Chaos Mode and Maximum change together: the most changed wording, up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters. It can change what a sentence says (about 4 sentences in 10 in our tests), so read the result before you use it.{% else %}Chaos Mode and Maximum change together: the strongest rewrite the rules can make. Read the result before you use it.{% endif %}">
+                <span class="ultimate-icon">{{ icon('zap') }}</span>
+                <span class="ultimate-text">
+                    <strong>Ultimate Humanized Mode</strong>
+                    <small>{% if deep_rewrite_available %}Strongest rewrite · review the meaning before use{% else %}Strongest rewrite · review before use{% endif %}</small>
+                </span>
+                <span class="switch">
+                    <input type="checkbox" id="ultimateMode" role="switch" autocomplete="off" aria-label="Ultimate Humanized Mode">
+                    <span class="switch-track"></span>
+                    <span class="switch-thumb"></span>
+                </span>
+            </label>
         </div>
 
         <div class="editor-panes">
@@ -165,13 +142,15 @@
 {% block scripts %}
 <script>
     const MAX_CHARS = 20000;
-    // Deep Rewrite runs a model on the server's CPU, so it takes shorter texts (absent if it isn't installed)
-    const deepRewriteEl = document.getElementById('deepRewrite');
+    // Ultimate Humanized Mode: Chaos Mode and Maximum change, with Deep Rewrite where it is installed. Deep Rewrite
+    // runs models on the server's CPU, so it takes shorter texts, and it always runs on the server in the background
+    // (the page asks how it's getting on), so a slow rewrite isn't cut off by a proxy's time limit
+    const ultimateEl = document.getElementById('ultimateMode');
+    const DEEP_REWRITE_AVAILABLE = {{ deep_rewrite_available | tojson }};
     const DEEP_REWRITE_MAX_CHARS = {{ deep_rewrite_max_chars | tojson }};
-    // A longer Deep Rewrite runs on the server in the background; the page asks how it's getting on
-    const BACKGROUND_CHARS = {{ deep_rewrite_background_chars | tojson }};
     const POLL_MS = 2000;
-    const charLimit = () => deepRewriteEl && deepRewriteEl.checked ? DEEP_REWRITE_MAX_CHARS : MAX_CHARS;
+    const deepRewriteOn = () => DEEP_REWRITE_AVAILABLE && ultimateEl.checked;
+    const charLimit = () => deepRewriteOn() ? DEEP_REWRITE_MAX_CHARS : MAX_CHARS;
     // Each account keeps its own history in this browser, so people sharing a device don't see each other's work
     const HISTORY_KEY = 'ai_humanizer_history:' + {{ session.get('user_id') | tojson }};
     try {
@@ -203,24 +182,13 @@
     }
 
     inputEl.addEventListener('input', updateCounts);
-    if (deepRewriteEl) deepRewriteEl.addEventListener('change', updateCounts);
-    // The strongest rewrite combines the two: turning Chaos Mode on also turns on Deep Rewrite (it can be
-    // switched off again), unless the text is already too long for it
-    document.getElementById('deepMode').addEventListener('change', (e) => {
-        if (e.target.checked && deepRewriteEl && !deepRewriteEl.checked && inputEl.value.length <= DEEP_REWRITE_MAX_CHARS) {
-            deepRewriteEl.checked = true;
-            updateCounts();
-        }
-        if (!e.target.checked) document.getElementById('maxChange').checked = false;
-    });
-    // Maximum change builds on Chaos Mode: turning it on turns Chaos Mode on (and with it Deep Rewrite, as above)
-    document.getElementById('maxChange').addEventListener('change', (e) => {
-        const chaos = document.getElementById('deepMode');
-        if (e.target.checked && !chaos.checked) {
-            chaos.checked = true;
-            chaos.dispatchEvent(new Event('change'));
-        }
-    });
+    function syncUltimate() {
+        document.getElementById('ultimateToggle').classList.toggle('is-on', ultimateEl.checked);
+        updateCounts();
+    }
+    ultimateEl.addEventListener('change', syncUltimate);
+    // A browser may bring the switch back on when the page is restored (reload, back button)
+    window.addEventListener('pageshow', syncUltimate);
 
     function clearInput() {
         inputEl.value = '';
@@ -353,7 +321,7 @@
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
             if (data.status !== 'running') return data;
-            setStatus('working', `Deep rewriting · ${Math.round((data.progress || 0) * 100)}%`);
+            setStatus('working', `Ultimate rewrite · ${Math.round((data.progress || 0) * 100)}%`);
         }
     }
 
@@ -366,10 +334,11 @@
             inputEl.focus();
             return;
         }
-        const deepRewrite = Boolean(deepRewriteEl && deepRewriteEl.checked);
+        const ultimate = ultimateEl.checked;
+        const deepRewrite = deepRewriteOn();
         if (input.length > charLimit()) {
             toast(deepRewrite
-                ? `Deep Rewrite takes up to ${DEEP_REWRITE_MAX_CHARS.toLocaleString()} characters at a time. Shorten the text or turn Deep Rewrite off.`
+                ? `Ultimate Humanized Mode takes up to ${DEEP_REWRITE_MAX_CHARS.toLocaleString()} characters at a time. Split the text or turn the mode off.`
                 : `Text is too long. The limit is ${MAX_CHARS.toLocaleString()} characters.`, 'error');
             return;
         }
@@ -377,7 +346,7 @@
         const previousOutput = outputEl.innerHTML;
         actionBtn.disabled = true;
         actionBtn.innerHTML = '<span class="spinner"></span><span>Humanizing…</span>';
-        setStatus('working', deepRewrite ? 'Deep rewriting · may take a minute' : 'Rewriting');
+        setStatus('working', deepRewrite ? 'Ultimate rewrite · may take a minute' : 'Rewriting');
         showSkeleton();
 
         try {
@@ -385,9 +354,8 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    text: input, tone: getTone(), deep_mode: document.getElementById('deepMode').checked,
-                    max_change: document.getElementById('maxChange').checked,
-                    deep_rewrite: deepRewrite, background: deepRewrite && input.length > BACKGROUND_CHARS
+                    text: input, tone: getTone(), deep_mode: ultimate, max_change: ultimate,
+                    deep_rewrite: deepRewrite, background: deepRewrite
                 })
             });
             let data = await response.json().catch(() => ({}));
