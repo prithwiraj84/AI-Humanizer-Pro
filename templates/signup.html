@@ -147,7 +147,7 @@
                 const next = target === '/verify'
                     ? (NEXT_PAGE ? `/verify?next=${encodeURIComponent(NEXT_PAGE)}` : '/verify')
                     : (NEXT_PAGE || target);
-                showAlert('success', target === '/verify' ? data.message : 'Account created. Opening your editor…');
+                showAlert('success', target === '/verify' ? data.message : 'Account created. Opening the AI Humanizer…');
                 setTimeout(() => { window.location.href = next; }, 900);
                 return;
             }

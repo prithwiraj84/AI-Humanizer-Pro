@@ -43,7 +43,7 @@ GROUPS = [
     ('contact', 'Contact and legal', 'Shown on the contact page, in the footer and in the legal pages.'),
     ('business', 'Business and invoices', 'Printed on invoices and receipts.'),
     ('content', 'Page text', 'Leave a field empty to use the built-in text.'),
-    ('seo', 'Search engines', 'Verification codes and whether search engines may list the site.'),
+    ('seo', 'Search engines and AI', 'Verification codes, and whether search engines and AI assistants may read the site.'),
     ('limits', 'Limits', 'Free words, referral bonuses, the API trial and the checkers. Changes apply at once.'),
     ('features', 'Features', 'Turn parts of the site on or off.'),
 ]
@@ -162,8 +162,11 @@ def _settings():
           pattern_error='Paste only the content="…" value.', help='The content value of the msvalidate.01 tag.'),
         S('allow_indexing', 'Let search engines list the site', 'seo', kind='bool', default=True,
           help='Off adds "noindex" to every page and blocks everything in robots.txt.'),
+        S('allow_ai_crawlers', 'Let AI assistants read the site', 'seo', kind='bool', default=True,
+          help='ChatGPT, Claude, Perplexity, Gemini and other AI assistants and AI search can read the public pages '
+               '(robots.txt and /llms.txt), so they can recommend and quote the site. Off turns their crawlers away.'),
         # Limits
-        S('free_daily_words', 'Free editor words a day', 'limits', kind='number', env='FREE_DAILY_WORDS', default=5000,
+        S('free_daily_words', 'Free AI Humanizer words a day', 'limits', kind='number', env='FREE_DAILY_WORDS', default=5000,
           maximum=10_000_000, help='0 means no limit.'),
         S('referrer_bonus_words', 'Bonus words for inviting a friend', 'limits', kind='number', env='REFERRER_BONUS_WORDS',
           default=5000, maximum=10_000_000),
@@ -371,6 +374,7 @@ class View:
     social = property(lambda self: [dict(item, name=item.get('label') or NETWORKS.get(item['network'], 'Link'))
                                     for item in list_items('social')])
     footer_links = property(lambda self: list_items('footer'))
+    x_handle = property(lambda self: x_handle())
     announcement = property(lambda self: active_announcement())
     accent_css = property(lambda self: accent_css())
 
@@ -380,6 +384,17 @@ class View:
 
 
 view = View()
+
+
+def x_handle():
+    """The @handle of the X (Twitter) link in the social links, for the twitter:site tag, or ''."""
+    for item in list_items('social'):
+        if item.get('network') != 'x':
+            continue
+        m = re.match(r'https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/@?([A-Za-z0-9_]{1,15})/?(?:[?#].*)?$', item.get('url') or '')
+        if m and m.group(1).lower() not in ('home', 'intent', 'share', 'i', 'search', 'explore'):
+            return m.group(1)
+    return ''
 
 # ==========================================
 #   VALIDATION AND SAVING

@@ -2,18 +2,9 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'grammar' %}
 
-{% block title %}Free Grammar Checker: spelling, grammar and punctuation · {{ site_name }}{% endblock %}
-{% block description %}Check spelling, grammar, punctuation and capitals, and fix each issue with one click. Runs on our own server; nothing is stored. Free, no sign-up.{% endblock %}
+{% block title %}Free Grammar Checker with Explanations · {{ site_name }}{% endblock %}
+{% block description %}Find spelling, grammar and punctuation mistakes, see why each one is wrong, and fix it with one click. Free, no sign-up, nothing stored.{% endblock %}
 {% block body_class %}app{% endblock %}
-
-{% block head %}
-<script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "WebApplication", "name": "Grammar Checker", "applicationCategory": "UtilitiesApplication",
- "operatingSystem": "Any", "url": "{{ site_url }}/grammar-checker", "isAccessibleForFree": true,
- "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
- "description": "Finds spelling, grammar, punctuation and capitalization mistakes and suggests fixes."}
-</script>
-{% endblock %}
 
 {% block body %}
 {% include '_nav.html' %}
@@ -40,9 +31,9 @@
                     <span class="switch-text"><strong>Style</strong><small>Long sentences, passive voice, wordy phrases</small></span>
                 </label>
                 {% if model_available %}
-                <label class="switch-field" {% if not session.get('user_id') %}title="Sign in to use the deep check"{% endif %}>
-                    <span class="switch"><input type="checkbox" id="deepOpt" {{ 'disabled' if not session.get('user_id') }}><span class="switch-track"></span><span class="switch-thumb"></span></span>
-                    <span class="switch-text"><strong>Deep check</strong><small>{% if session.get('user_id') %}Also catches wrong verb forms; slower{% else %}Sign in to catch wrong verb forms too{% endif %}</small></span>
+                <label class="switch-field">
+                    <span class="switch"><input type="checkbox" id="deepOpt" checked><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>Deep check</strong><small>A correction model reads each sentence too; a few seconds slower</small></span>
                 </label>
                 {% endif %}
             </div>
@@ -87,27 +78,56 @@
         </div>
     </section>
 
+    <section class="card gram-list-card" id="gramListCard" hidden>
+        <div class="pane-head">
+            <h2 class="pane-title"><span class="dot dot-accent"></span>What to fix, and why</h2>
+            <span class="pane-meta" id="gramListMeta"></span>
+        </div>
+        <ol class="gram-list" id="gramList"></ol>
+    </section>
+
     <p class="hint tool-limits">
-        {% if limits.level == 'guest' %}Up to {{ '{:,}'.format(limits.words) }} words per check without an account. <a class="text-link" href="/signup?next=/grammar-checker">Sign up free</a> for {{ '{:,}'.format(limits.free_words) }} words, your own dictionary and the deep check.
+        {% if limits.level == 'guest' %}Up to {{ '{:,}'.format(limits.words) }} words per check without an account. <a class="text-link" href="/signup?next=/grammar-checker">Sign up free</a> for {{ '{:,}'.format(limits.free_words) }} words and your own dictionary.
         {% elif limits.level == 'free' %}Up to {{ '{:,}'.format(limits.words) }} words per check. Editor Pro and the free student plan allow {{ '{:,}'.format(limits.pro_words) }}. <a class="text-link" href="/pricing#editor">See plans</a>
         {% else %}Up to {{ '{:,}'.format(limits.words) }} words per check.{% endif %}
         {% if session.get('user_id') %}<button type="button" class="link-btn" id="dictBtn">My dictionary</button>{% endif %}
     </p>
 
-    <section class="tool-notes">
-        <div class="note">
-            <div class="note-title">{{ icon('info') }}What it checks</div>
-            <p>Spelling (US and UK), a/an, repeated words, subject–verb agreement, mixed-up words like its/it's, then/than and their/there, capitals, spacing, brackets and quotes, and mixed US/UK spelling. Names, numbers, links and code are skipped.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('gauge') }}How accurate it is</div>
-            <p>In our tests on clean, edited text it raised {{ measured.false_alarms_per_1000 }} needless suggestions per 1,000 words (mostly rare words), and it caught {{ measured.caught }} of {{ measured.planted }} mistakes of the kinds it checks that we planted ({{ measured.caught_pct }}%). The deep check adds about {{ measured.model_extra_alarms_per_1000 }} more per 1,000 words.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('shield') }}Private</div>
-            <p>Everything runs on our own server, with no outside service. Your text is checked and then discarded. Words you add to your dictionary are saved to your account.</p>
+    <section class="tool-about" aria-labelledby="aboutHeading">
+        <h2 class="sr-only" id="aboutHeading">About the grammar checker</h2>
+        <div class="tool-notes">
+            <div class="note">
+                <h3 class="note-title">{{ icon('info') }}What it checks</h3>
+                <p>Spelling (US and UK); verb forms ("have went", "didn't knew", "can sings"); tense with time words ("have seen it yesterday"); subject–verb agreement, including "everyone have" and "there is many"; mixed-up words like its/it's, your/you're, affect/effect, then/than; a/an and missing or extra words ("discuss about", "bought car"); fewer/less, good/well, double negatives, "between you and I"; capitals, spacing, brackets and quotes. Each issue says what is wrong and why. Names, numbers, links and code are skipped.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('gauge') }}How accurate it is</h3>
+                <p>On {{ measured.learner_sentences }} sentences with typical learner mistakes, written separately from the checker's development, it found the mistake in {{ measured.learner_caught }}. On clean, edited text it raised {{ measured.false_alarms_per_1000 }} needless suggestions per 1,000 words (mostly rare words flagged as spelling) and caught {{ measured.caught }} of {{ measured.planted }} mistakes we planted ({{ measured.caught_pct }}%). The deep check adds about {{ measured.model_extra_alarms_per_1000 }} more needless suggestions per 1,000 words.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('shield') }}Private</h3>
+                <p>Everything runs on our own server, with no outside service. Your text is checked and then discarded. Words you add to your dictionary are saved to your account.</p>
+            </div>
         </div>
     </section>
+
+    {% with tool = {'name': 'Grammar Checker', 'short': 'grammar checker', 'path': '/grammar-checker',
+    'description': 'Finds spelling, grammar and punctuation mistakes, explains why each one is wrong, and fixes it with one click.',
+    'features': ['Explains every mistake', 'Spelling in US and UK English', 'Verb forms, tense and agreement', 'Articles, prepositions and confused words', 'Personal dictionary']},
+  faqs = [
+    {'q': 'Does it explain each mistake?',
+     'a': 'Yes. Every issue says what is wrong and why, for example that "have went" needs the past participle "gone". The list under your text shows each fix, and you can accept or ignore it with one click.'},
+    {'q': 'What kinds of mistakes does it find?',
+     'a': 'Spelling; verb forms and tenses; subject–verb agreement; mixed-up words such as its/it\'s, your/you\'re and affect/effect; a/an and missing articles; countable and uncountable nouns ("informations", "less people"); wrong prepositions ("discuss about"); capitals, spacing and punctuation.'},
+    {'q': 'How accurate is it?',
+     'a': 'On ' ~ measured.learner_sentences ~ ' sentences with typical learner mistakes, written separately from its development, it found the mistake in ' ~ measured.learner_caught ~ '. On clean, edited text it raised about ' ~ measured.false_alarms_per_1000 ~ ' needless suggestions per 1,000 words, mostly rare words flagged as spelling.'},
+    {'q': 'How long a text can I check?',
+     'a': 'Up to ' ~ '{:,}'.format(limits.guest_words) ~ ' words at a time without an account, ' ~ '{:,}'.format(limits.free_words) ~ ' with a free account and ' ~ '{:,}'.format(limits.pro_words) ~ ' with Editor Pro or the student plan.'},
+    {'q': 'Does it work with British English?',
+     'a': 'Yes. Spelling is checked against both US and UK word lists, and it points out when one text mixes the two, such as "color" and "colour".'},
+    {'q': 'Is my text private?',
+     'a': 'Yes. The checker runs on our own server with no outside service, and your text is discarded after the check. Words you add to your dictionary are saved to your account.'},
+  ] %}{% include '_tool_faq.html' %}{% endwith %}
 </main>
 
 <div class="phrase-pop" id="gramPop" role="dialog" aria-labelledby="gramPopTitle" hidden>
@@ -149,7 +169,7 @@
     const SIGNED_IN = {{ (session.get('user_id') is not none) | tojson }};
     const SAMPLE = `Their are many reasons to write clearly. The report have a summary, and its often the only part people read.
 
-i think a short sentence is better then a long one.Good writing doesnt need fancy words, it needs a clear idea and a an honest voice. We has went through the draft twice and and found more mistakes than we expected.`;
+i think a short sentence is better then a long one.Good writing doesnt need fancy words, it needs a clear idea and a an honest voice. We has went through the draft twice and discussed about every page, but we didn't found all the mistakes.`;
 
     const input = document.getElementById('gramText');
     const output = document.getElementById('gramOutput');
@@ -157,6 +177,8 @@ i think a short sentence is better then a long one.Good writing doesnt need fanc
     const checkBtn = document.getElementById('checkBtn');
     const pop = document.getElementById('gramPop');
     const ignored = new Set();
+    const list = document.getElementById('gramList');
+    const LIST_MAX = 200;
     let issues = [], checkedText = '', openIndex = null, lastResult = null;
 
     const setStatus = (state, label) => { statusEl.dataset.state = state; statusEl.textContent = label; };
@@ -235,7 +257,59 @@ i think a short sentence is better then a long one.Good writing doesnt need fanc
             .map(c => `<span class="kind-chip gram-${c}"><i></i>${escapeHtml(CATS[c])}<strong>${counts[c]}</strong></span>`).join('')
             || '<span class="muted">No issues found.</span>';
         document.getElementById('gramSummary').hidden = false;
+        renderList();
         setStatus('done', n ? `${n} found` : 'No issues');
+    }
+
+    // The list under the text: what is wrong, the fix, and why, with Accept and Ignore for each
+    function renderList() {
+        const card = document.getElementById('gramListCard');
+        card.hidden = issues.length === 0;
+        const text = checkedText;
+        list.innerHTML = issues.slice(0, LIST_MAX).map((it, i) => {
+            const original = text.slice(it.start, it.end);
+            const fix = it.suggestions.length ? it.suggestions[0] : null;
+            const lineStart = Math.max(text.lastIndexOf('\n', it.start - 1) + 1, it.start - 48);
+            let lineEnd = text.indexOf('\n', it.end);
+            lineEnd = Math.min(lineEnd === -1 ? text.length : lineEnd, it.end + 48);
+            const context = `${lineStart > 0 && text[lineStart - 1] !== '\n' ? '…' : ''}${escapeHtml(text.slice(lineStart, it.start))}<mark>${escapeHtml(original) || '&nbsp;'}</mark>${escapeHtml(text.slice(it.end, lineEnd))}${lineEnd < text.length && text[lineEnd] !== '\n' ? '…' : ''}`;
+            const change = fix === null ? `<span class="gram-old">${escapeHtml(original.trim() || original)}</span>`
+                : fix === '' ? `<span class="gram-old">${escapeHtml(original.trim())}</span><span class="gram-arrow" aria-hidden="true">→</span><span class="gram-new gram-remove">remove</span>`
+                : `<span class="gram-old">${escapeHtml(original.trim() || '·')}</span><span class="gram-arrow" aria-hidden="true">→</span><span class="gram-new">${escapeHtml(fix.trim() || fix)}</span>`;
+            return `<li class="gram-item gram-${it.category}" data-i="${i}">
+                <div class="gram-item-top"><span class="phrase-pop-kind gram-${it.category}">${escapeHtml(CATS[it.category] || it.category)}</span><span class="gram-change">${change}</span></div>
+                <p class="gram-why">${escapeHtml(it.message)}</p>
+                <p class="gram-context">${context}</p>
+                <div class="gram-item-actions">
+                    ${fix !== null ? `<button class="btn btn-secondary btn-sm" type="button" data-act="accept">Accept</button>` : ''}
+                    <button class="btn btn-ghost btn-sm" type="button" data-act="ignore">Ignore</button>
+                    <button class="btn btn-ghost btn-sm" type="button" data-act="show">Show in text</button>
+                </div>
+            </li>`;
+        }).join('');
+        document.getElementById('gramListMeta').textContent = issues.length > LIST_MAX
+            ? `First ${LIST_MAX} of ${issues.length}` : `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}`;
+    }
+    list.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-act]');
+        const item = e.target.closest('.gram-item');
+        if (!btn || !item) return;
+        const i = Number(item.dataset.i);
+        if (btn.dataset.act === 'accept' && issues[i] && issues[i].suggestions.length) replaceAt(i, issues[i].suggestions[0]);
+        else if (btn.dataset.act === 'ignore') ignoreAt(i);
+        else if (btn.dataset.act === 'show') {
+            const mark = output.querySelector(`mark.phrase[data-i="${i}"]`);
+            if (mark) {
+                mark.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                setTimeout(() => openPop(mark), 250);
+            }
+        }
+    });
+    function ignoreAt(i) {
+        if (!issues[i]) return;
+        ignored.add(issueKey(checkedText, issues[i]));
+        issues.splice(i, 1);
+        render();
     }
 
     // Change the text at one issue and move the others along, without checking again
@@ -281,10 +355,7 @@ i think a short sentence is better then a long one.Good writing doesnt need fanc
         if (sug && openIndex !== null) replaceAt(openIndex, issues[openIndex].suggestions[Number(sug.dataset.k)]);
     });
     document.getElementById('gramPopIgnore').addEventListener('click', () => {
-        if (openIndex === null) return;
-        ignored.add(issueKey(checkedText, issues[openIndex]));
-        issues.splice(openIndex, 1);
-        render();
+        if (openIndex !== null) ignoreAt(openIndex);
     });
     document.getElementById('gramPopDict').addEventListener('click', async () => {
         if (openIndex === null) return;

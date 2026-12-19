@@ -3,8 +3,14 @@
 {% set active_page = 'contact' %}
 
 {% block title %}Contact Us · {{ site_name }}{% endblock %}
-{% block description %}How to reach {{ business_name }} about your account, API plans, payments and refunds.{% endblock %}
+{% block description %}How to reach {{ business_name }} about your account, API plans, payments and refunds: email, the support inbox, phone and reply times.{% endblock %}
 {% block body_class %}app{% endblock %}
+
+{% block head %}
+{{ seo.ld(seo.web_page(site_url, '/contact', 'Contact ' ~ business_name,
+                       'How to reach ' ~ business_name ~ ' about accounts, API plans, payments and refunds.', kind='ContactPage'),
+          seo.breadcrumbs(site_url, ('Contact', '/contact'))) }}
+{% endblock %}
 
 {% block body %}
 {% include '_nav.html' %}

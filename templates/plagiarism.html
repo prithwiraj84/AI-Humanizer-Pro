@@ -3,18 +3,9 @@
 {% set active_page = 'plagiarism' %}
 {% set signed_in = session.get('user_id') is not none %}
 
-{% block title %}Plagiarism Checker: compare with your sources and 3M+ research papers · {{ site_name }}{% endblock %}
-{% block description %}Check a text against your own sources, documents checked on this site and millions of arXiv paper abstracts. Copied wording and close paraphrases are highlighted, with authors and links. Runs on our own server.{% endblock %}
+{% block title %}Plagiarism Checker: 3M+ arXiv Abstracts · {{ site_name }}{% endblock %}
+{% block description %}Compare a text with your sources, past checks on this site and 3M+ arXiv abstracts. Copied and reworded passages are highlighted with links.{% endblock %}
 {% block body_class %}app{% endblock %}
-
-{% block head %}
-<script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "WebApplication", "name": "Plagiarism Checker", "applicationCategory": "UtilitiesApplication",
- "operatingSystem": "Any", "url": "{{ site_url }}/plagiarism-checker", "isAccessibleForFree": true,
- "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
- "description": "Compares a text with the user's sources, documents checked on the site and arXiv paper abstracts, highlighting copied and paraphrased passages."}
-</script>
-{% endblock %}
 
 {% block body %}
 {% include '_nav.html' %}
@@ -119,24 +110,43 @@
     </section>
     {% endif %}
 
-    <section class="tool-notes">
-        <div class="note">
-            <div class="note-title">{{ icon('search') }}What it compares with</div>
-            <p><strong>Your sources</strong>, word for word and sentence by sentence (reworded sentences too{% if not meaning_check %}, when nearly the same words are used{% endif %}). <strong>Documents checked on this site</strong>, by fingerprint; matches show only a date, never whose it was or its text. {% if index %}<strong>{{ '{:,}'.format(index.docs) }} arXiv paper abstracts</strong> (physics, maths, computer science, biology, economics and more), with title, authors, year and a link.{% else %}The built-in research-paper index isn't installed on this server yet.{% endif %}</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('check') }}How well it finds copies</div>
-            <p>In our test, passages planted in unrelated text were all found when the original was given as one of your sources{% if meaning_check %}: copied word for word ({{ measured.yours.verbatim }}% of the passage highlighted), lightly edited ({{ measured.yours.edited }}%) or reworded by our humanizer ({{ measured.yours.humanized }}%){% endif %}. In the arXiv index it found {{ measured.index_whole[0] }} of {{ measured.index_whole[1] }} whole copied abstracts, {{ measured.index_slice[0] }} of {{ measured.index_slice[1] }} copied stretches of about 50 words, {{ measured.index_edited[0] }} of {{ measured.index_edited[1] }} lightly edited and {{ measured.index_humanized[0] }} of {{ measured.index_humanized[1] }} reworded copies. None of {{ measured.clean_texts }} clean texts matched anything. If you have the original, add it as a source.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('alert') }}What it can't see</div>
-            <p>It doesn't search the open web, books, paywalled journals or the full text of papers (only arXiv abstracts are indexed), and it never sends your text to another service. A low score isn't proof that a text is original; a high one isn't proof of cheating. Look at the matches yourself.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('shield') }}Your text</div>
-            <p>Reports (with the text) stay in your history for {{ history_days }} days and you can delete them sooner. Fingerprints are one-way hashes that can't be turned back into text; they're kept {{ (site_days / 365) | round(0) | int }} years, or until you delete your account. Untick "Save fingerprints" to keep none.</p>
+    <section class="tool-about" aria-labelledby="aboutHeading">
+        <h2 class="sr-only" id="aboutHeading">About the plagiarism checker</h2>
+        <div class="tool-notes">
+            <div class="note">
+                <h3 class="note-title">{{ icon('search') }}What it compares with</h3>
+                <p><strong>Your sources</strong>, word for word and sentence by sentence (reworded sentences too{% if not meaning_check %}, when nearly the same words are used{% endif %}). <strong>Documents checked on this site</strong>, by fingerprint; matches show only a date, never whose it was or its text. {% if index %}<strong>{{ '{:,}'.format(index.docs) }} arXiv paper abstracts</strong> (physics, maths, computer science, biology, economics and more), with title, authors, year and a link.{% else %}The built-in research-paper index isn't installed on this server yet.{% endif %}</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('check') }}How well it finds copies</h3>
+                <p>In our test, passages planted in unrelated text were all found when the original was given as one of your sources{% if meaning_check %}: copied word for word ({{ measured.yours.verbatim }}% of the passage highlighted), lightly edited ({{ measured.yours.edited }}%) or reworded by our humanizer ({{ measured.yours.humanized }}%){% endif %}. In the arXiv index it found {{ measured.index_whole[0] }} of {{ measured.index_whole[1] }} whole copied abstracts, {{ measured.index_slice[0] }} of {{ measured.index_slice[1] }} copied stretches of about 50 words, {{ measured.index_edited[0] }} of {{ measured.index_edited[1] }} lightly edited and {{ measured.index_humanized[0] }} of {{ measured.index_humanized[1] }} reworded copies. None of {{ measured.clean_texts }} clean texts matched anything. If you have the original, add it as a source.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('alert') }}What it can't see</h3>
+                <p>It doesn't search the open web, books, paywalled journals or the full text of papers (only arXiv abstracts are indexed), and it never sends your text to another service. A low score isn't proof that a text is original; a high one isn't proof of cheating. Look at the matches yourself.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('shield') }}Your text</h3>
+                <p>Reports (with the text) stay in your history for {{ history_days }} days and you can delete them sooner. Fingerprints are one-way hashes that can't be turned back into text; they're kept {{ (site_days / 365) | round(0) | int }} years, or until you delete your account. Untick "Save fingerprints" to keep none.</p>
+            </div>
         </div>
     </section>
+
+    {% with tool = {'name': 'Plagiarism Checker', 'short': 'plagiarism checker', 'path': '/plagiarism-checker',
+    'description': 'Compares a text with your sources, documents checked on the site and arXiv paper abstracts, and highlights copied and reworded passages.',
+    'features': ['Compares with up to ' ~ max_sources ~ ' of your own sources', 'arXiv paper abstract index', 'Finds reworded sentences', 'PDF report']},
+  faqs = [
+    {'q': 'What does it compare my text with?',
+     'a': 'Sources you add (up to ' ~ max_sources ~ '), documents checked on this site' ~ ((', and ' ~ '{:,}'.format(index.docs) ~ ' arXiv paper abstracts') if index else '') ~ '. It does not search the open web, books or paywalled journals.'},
+    {'q': 'Does it find reworded copying?',
+     'a': 'Often, when the original is one of your sources: in our test it found every planted passage that way, including ones reworded by our humanizer. In the arXiv index it found ' ~ measured.index_edited[0] ~ ' of ' ~ measured.index_edited[1] ~ ' lightly edited and ' ~ measured.index_humanized[0] ~ ' of ' ~ measured.index_humanized[1] ~ ' reworded copies, so add the original as a source when you have it.'},
+    {'q': 'Is a high score proof of plagiarism?',
+     'a': 'No. Quotations, references and common phrases can match. Look at each highlighted passage and its source before drawing a conclusion.'},
+    {'q': 'Do I need an account?',
+     'a': 'Yes, a free one. It checks up to ' ~ '{:,}'.format(limits.free_words) ~ ' words, ' ~ limits.free_daily ~ ' times a day; Editor Pro and the student plan allow ' ~ '{:,}'.format(limits.pro_words) ~ ' words and ' ~ limits.pro_daily ~ ' checks a day.'},
+    {'q': 'What happens to my text?',
+     'a': 'The report, with your text, stays in your history for ' ~ history_days ~ ' days, and you can delete it sooner. Unless you untick "Save fingerprints", one-way fingerprints are kept so later checks on this site can find copies; they cannot be turned back into text.'},
+  ] %}{% include '_tool_faq.html' %}{% endwith %}
 </main>
 
 {% include '_footer.html' %}

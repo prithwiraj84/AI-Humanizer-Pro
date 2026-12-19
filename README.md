@@ -13,7 +13,7 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
 
 ## Features
 
-**Editor**
+**AI Humanizer** (the rewriting page, `/editor`)
 - Five tones: standard, professional, casual, academic and mixed, and one switch, Ultimate Humanized
   Mode, for the strongest rewrite: Chaos Mode, Maximum change and, where the models are installed, Deep
   Rewrite together (all described below). It runs in the background and shows its progress, up to
@@ -86,7 +86,7 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
 - Install as an app (a progressive web app): "Install app" in the account menu and the phone menu. Chrome,
   Edge and Samsung Internet install in one click; on iPhone and iPad (Safari's Share, then Add to Home
   Screen), Firefox and Safari on a Mac it shows the steps for that browser. Browsers install only from an
-  `https://` address, so the server needs HTTPS. Includes maskable icons for Android, app shortcuts (Editor,
+  `https://` address, so the server needs HTTPS. Includes maskable icons for Android, app shortcuts (AI Humanizer,
   phrase checker, word counter, dashboard), an offline page with a small word counter, and cached styles and
   scripts.
 - AI phrase checker (`/ai-phrase-checker`, free, no account): highlights stock openers, filler,
@@ -103,27 +103,42 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
 - AI detector (`/ai-detector`): a RoBERTa classifier
   ([fakespot-ai/roberta-base-ai-text-detection-v1](https://huggingface.co/fakespot-ai/roberta-base-ai-text-detection-v1),
   Apache 2.0, 8-bit, about 130 MB) scores the text and each paragraph and gives one of three bands:
-  "Likely AI" (99% or more), "Unclear" and "Likely human" (under 20%), with two supporting signals (how
-  much sentence length varies, and AI-typical phrases). The thresholds were set on half of a labelled
-  set of human answers, encyclopedia-style answers, pre-2020 arXiv abstracts, ChatGPT answers and AI
-  drafts. On the other half, 2.7% of 519 human-written texts were wrongly called "Likely AI" (38.5%
-  "Unclear"), 98.1% of 480 AI-written texts were caught, and all 180 texts rewritten by our own
-  humanizer were still called "Likely AI". The page says so, and that a score is not proof and
-  shouldn't be the only reason to accuse anyone. Texts need at least 50 words. Limits: 500 words a
+  "Likely AI" (48% or more), "Unclear" and "Likely human" (under 21%); texts under 100 words, which
+  score less steadily, need 59% and under 12%. Two supporting signals go with it (how much sentence
+  length varies, and AI-typical phrases). The model's final layer is our own refit
+  (`data/detector_head.json`, CC BY-SA 4.0, 9 KB, deployed by `git pull`): the original layer called
+  only 79.7% of real ChatGPT answers "Likely AI" and left most of the rest "Unclear". The new layer was
+  fitted on the model's own features for 4,435 labelled texts: DACTYL (human texts and texts by
+  Claude 3.5, GPT-4o, Gemini 1.5, Llama 3, Mistral and DeepSeek-V3), HC3 (human and ChatGPT answers)
+  and pre-2020 arXiv abstracts, kept close to the original layer. The thresholds were set on half of a
+  separate labelled set; on the other half, 2.9% of 819 human-written texts were wrongly called
+  "Likely AI" (10.6% "Unclear", 86.4% "Likely human"), 97.3% of 810 AI-written texts were caught
+  (94.5% of the 330 by 2024–25 models), and all 180 texts rewritten by our own humanizer were still
+  called "Likely AI". On 300 real ChatGPT answers (GPT-3.5 and GPT-4, from WildChat) that played no
+  part in fitting or tuning, 93.7% were called "Likely AI" and 2.3% "Likely human" (GPT-4 alone:
+  89.3%). The page shows these figures, and says that a score is not proof and shouldn't be the only
+  reason to accuse anyone. English only; texts need at least 50 words. Limits: 500 words a
   check and 10 checks a day without an account, 2,000 words and 20 a day for free accounts, 10,000 and
   200 for Editor Pro and students. Longer texts run in the background.
 - Grammar checker (`/grammar-checker`): spelling against the SCOWL size-60 word list (US and UK, with
   inflected forms; names, acronyms, addresses and code are skipped, and each account has its own
   dictionary), rules for a/an, repeated words, confusable words (its/it's, your/you're, their/there,
   then/than, "could of", lose/loose, affect/effect), subject-verb agreement, capitals, punctuation and
-  mixed US/UK spelling, and optional style hints (long sentences, passive voice, wordy phrases). An
-  optional deep check (signed in) adds a small T5 correction model
+  mixed US/UK spelling, and optional style hints (long sentences, passive voice, wordy phrases). Usage
+  rules (`grammar_usage.py`) cover the mistakes learners make most: verb forms ("have went", "I seen",
+  "can able to", "want to went"), tense with time words ("have seen it yesterday", "since I joined"),
+  agreement ("everyone have", "people is", "there is many"), countable and uncountable nouns
+  ("informations", "a advice", "less people"), missing articles ("bought car", "he is engineer"),
+  prepositions ("discuss about", "explain me", "between you and I"), and capitals for days, months,
+  countries and languages. Every issue says what is wrong and why, and the page lists them under the
+  text with the fix. A deep check (on by default, also for guests) adds a small T5 correction model
   ([visheratin/t5-efficient-mini-grammar-correction](https://huggingface.co/visheratin/t5-efficient-mini-grammar-correction),
-  MIT, about 33 MB). Its edits are kept only when small, and never when they touch names, numbers or
-  what a content word means. On text held out from development, the rules raised 4.0 needless
-  suggestions per 1,000 words of clean human text (mostly rare words) and caught 255 of 261 planted
-  mistakes of the kinds they check (98%); the deep check adds about 1.2 needless suggestions per 1,000
-  words, so it is off by default. Underlines by category, click to accept or ignore, and "Accept all".
+  MIT, about 33 MB); only its edits that a rule can explain are kept, and never ones that touch names,
+  numbers or what a content word means. On 60 learner sentences written apart from development and
+  scored once before any rule was fitted to them, it found 54 mistakes. On 42,788 words of clean, edited
+  text it raised 3.2 needless suggestions per 1,000 words (mostly rare words flagged as spelling) and
+  caught 271 of 276 planted mistakes (98%); the deep check adds about 0.1 more needless suggestions per
+  1,000 words. Underlines by category, click to accept or ignore, and "Accept all".
   Up to 1,000 words a check without an account, 5,000 signed in, 20,000 for Editor Pro and students.
 - Plagiarism checker (`/plagiarism-checker`, signed in): compares a text (pasted, or a .txt, .docx or
   .pdf file) with three things:
@@ -394,6 +409,11 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
   working, auto-renewal cancelled) and reinstate it, or delete it: an account with payments is
   anonymized so its invoices stay on record; one without is removed. The Ratings tab shows result
   ratings, and the Email tab shows whether email is set up, the last send or error, and sends a test.
+  Its "Inbox or spam?" check looks up the sender domain's SPF, DKIM and DMARC records (over DNS) and says
+  what to fix: mail from a free address such as gmail.com sent through Brevo fails DMARC and lands in spam,
+  so send from an address at your own domain, authenticated for the service that sends it. Every email has
+  the Date and Message-ID headers spam filters expect, automatic ones are marked `Auto-Submitted`, and the
+  footer carries the business address from the Site settings.
   The Support tab answers messages; Plans sets Editor Pro's prices; Students lists student plans, revokes
   them and keeps the allowed and blocked school domains. The Site tab holds the site settings (below).
 - Delete account (dashboard, Account tab): the password, or an emailed code for accounts that sign in
@@ -410,11 +430,11 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
 
 **Site**
 - Landing, pricing, docs, terms, privacy, refund, contact and support pages.
-- Pricing in two tabs, Editor (Free and Editor Pro) and API (Starter, Pro and Pay as you go), with the
+- Pricing in two tabs, AI Humanizer (Free and Editor Pro) and API (Starter, Pro and Pay as you go), with the
   30-day / yearly switch, auto-renewal and a "student? unlimited, free" banner under both.
-- On the editor, dashboard, support and tool pages, a left sidebar on desktop (Editor, Dashboard and the
-  tools; it folds to an icon rail, and is always the rail between 861 and 1,099 px) and, on phones, a bottom
-  bar with the editor, three tools and More, which opens the menu.
+- On the AI Humanizer, dashboard, support and tool pages, a left sidebar on desktop (AI Humanizer, Dashboard
+  and the tools; it folds to an icon rail, and is always the rail between 861 and 1,099 px) and, on phones, a
+  bottom bar with the Humanizer, three tools and More, which opens the menu.
 - Site settings on the admin page (Site tab): the site name, short name and tag, tagline, description,
   accent and theme colours; the logo, the app icon (one upload of at least 512 px makes the favicon, the
   Apple touch icon and the normal and maskable app icons) and the social share image (PNG, JPEG or WebP up
@@ -429,7 +449,18 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
   imports again (with a preview). Passwords and API keys stay in the environment: the tab only shows
   whether each is set, along with the database, the email provider, Razorpay's test or live mode, the
   models installed and the free disk space.
-- SEO: canonical links, sitemap, robots.txt, structured data and social preview images.
+- Search engines and AI assistants (`seo.py`): titles of 60 characters or fewer and descriptions on every
+  page, canonical links, the sitemap and social preview images; schema.org data (JSON-LD) for the
+  organization and site on every page, and per page the app, breadcrumbs, a contact page and FAQs. Each
+  tool page has a short FAQ built from its live limits and measured accuracy, and its FAQ data is the
+  visible text word for word (the landing and pricing FAQs too). robots.txt names the AI assistants'
+  crawlers (GPTBot, ClaudeBot, PerplexityBot, Google-Extended and others) with the same private paths, and
+  `/llms.txt` gives them a plain map of the site and its honest limits. A Site setting, "Let AI assistants
+  read the site", turns both off. `twitter:site` comes from the X link in the social links.
+- Speed and phones: fonts served from the site (Geist, Geist Mono and Instrument Serif, SIL Open Font
+  License, in `static/fonts/`; no request to Google), text answers gzipped (a page about 4 times smaller;
+  static files compressed once and kept in memory), 16 px form fields on phones so iOS doesn't zoom in, and
+  footer links at least 32 px tall.
 
 ## Tech stack
 
@@ -466,7 +497,8 @@ templates/           Pages, partials and email templates
 static/              CSS, JavaScript and images
 data/                Lexicon and phrase table (lexicon10.json, phrases10.json), synonym, word-pair,
                      action-noun, noun-kind and person-noun tables, spelling word lists, university
-                     domains, and their licences (GeoIP, the models and the plagiarism index are
+                     domains, the AI detector's refitted final layer (detector_head.json), and their
+                     licences (GeoIP, the models and the plagiarism index are
                      downloaded or uploaded separately)
 scripts/             build_synonyms.py (also builds the noun kinds), build_collocations.py,
                      build_nominalizations.py, build_person_nouns.py, build_spelling_extra.py,
@@ -524,7 +556,7 @@ Secrets (`SECRET_KEY`, `DATABASE_URL`, the Razorpay, email, sign-in and Turnstil
 | `SITE_URL` | Public address, e.g. `https://your-domain.com`, for links, the sitemap and emails. |
 | `SENDER_EMAIL`, `SENDER_PASSWORD` | SMTP account for emails (for Gmail, an app password). |
 | `SMTP_SERVER`, `SMTP_PORT` | SMTP host and port (default `smtp.gmail.com` and 587 with STARTTLS; port 465 uses SSL). |
-| `BREVO_API_KEY` | Sends email through Brevo's HTTPS API instead of SMTP (with `SENDER_EMAIL` as a verified sender). Use it when the host blocks outgoing SMTP ports. |
+| `BREVO_API_KEY` | Sends email through Brevo's HTTPS API instead of SMTP (with `SENDER_EMAIL` as a verified sender). Use it when the host blocks outgoing SMTP ports. Authenticate your own domain in Brevo and send from an address at it: a gmail.com (or other free-mail) sender through Brevo fails DMARC, so the codes land in spam. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay API keys. Payments stay off without them. |
@@ -770,7 +802,13 @@ examples in several languages, is at `/docs` on the running site, and an OpenAPI
 - Meaning check model: [cross-encoder/nli-MiniLM2-L6-H768](https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768)
   by the sentence-transformers project (Apache 2.0); converted to CTranslate2 8-bit, otherwise unchanged.
 - AI detector model: [fakespot-ai/roberta-base-ai-text-detection-v1](https://huggingface.co/fakespot-ai/roberta-base-ai-text-detection-v1)
-  by Fakespot, Apache 2.0; converted to CTranslate2 8-bit, otherwise unchanged.
+  by Fakespot, Apache 2.0; converted to CTranslate2 8-bit. Its final layer is replaced at load time by
+  `data/detector_head.json`, our refit, which we release under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It was fitted using
+  [DACTYL](https://huggingface.co/datasets/ShantanuT01/DACTYL) (MIT),
+  [HC3](https://huggingface.co/datasets/Hello-SimpleAI/HC3) (Guo et al., 2023, CC BY-SA 4.0) and arXiv
+  abstract metadata (CC0); it was tested on [WildChat-1M](https://huggingface.co/datasets/allenai/WildChat-1M)
+  (ODC-BY) conversations as well.
 - Grammar model: [visheratin/t5-efficient-mini-grammar-correction](https://huggingface.co/visheratin/t5-efficient-mini-grammar-correction)
   by visheratin (MIT), trained on Google's C4_200M synthetic data (CC BY 4.0); converted to
   CTranslate2 8-bit, otherwise unchanged.

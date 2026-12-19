@@ -251,7 +251,10 @@ def spelling_issues(text, spans, extra=frozenset(), sentence_starts=frozenset(),
         options = seen[word]
         if word[0].isupper() and not options:
             continue          # a sentence-initial name we don't know
-        issues.append(_issue(m.start(), m.end(), 'spelling', 'spelling', 'Possible spelling mistake.', options))
+        issues.append(_issue(m.start(), m.end(), 'spelling', 'spelling',
+                             f'"{word}" may be misspelled: did you mean "{options[0]}"?' if options else
+                             f'"{word}" isn\'t in the dictionary. If it is a name or a special word, add it to '
+                             'your dictionary.', options))
     return issues
 
 # ==========================================
@@ -609,6 +612,18 @@ COLLECTIVE = {'police', 'people', 'staff', 'team', 'family', 'government', 'data
               'council', 'crowd', 'faculty', 'personnel', 'clergy', 'youth', 'none', 'half', 'bulk', 'variety', 'range'}
 
 
+SUBJUNCTIVE = {'suggest', 'insist', 'recommend', 'demand', 'require', 'ask', 'propose', 'request', 'urge', 'important',
+               'essential', 'vital', 'necessary', 'crucial', 'imperative', 'advise', 'order', 'let', 'make', 'help'}
+
+
+def _subjunctive(doc, subj):
+    """"We suggest that the student work ...", "Let the child play": the plain verb is right there."""
+    start = subj.left_edge.i
+    before = [t for t in doc[max(0, start - 3):start]]
+    return any(t.lemma_.lower() in SUBJUNCTIVE for t in before) or (before and before[-1].lower_ == 'that' and
+                                                                      any(t.lemma_.lower() in SUBJUNCTIVE for t in doc[max(0, start - 6):start]))
+
+
 def agreement_issues(text, doc, spans):
     if doc is None:
         return []
@@ -643,7 +658,7 @@ def agreement_issues(text, doc, spans):
         if s in THIRD or (subj.tag_ == 'NN' and subj.lower_ not in COLLECTIVE and not any(c.dep_ in ('det',) and c.lower_ in ('both', 'all', 'many', 'few', 'several') for c in subj.children)):
             if lw in AUX_FIX_3SG:
                 wanted = AUX_FIX_3SG[lw]
-            elif not auxes and finite.tag_ == 'VBP' and s in THIRD:
+            elif not auxes and finite.tag_ == 'VBP' and (s in THIRD or (subj.tag_ == 'NN' and not _subjunctive(doc, subj))):
                 wanted = getInflection(finite.lemma_, tag='VBZ')
                 wanted = wanted[0] if wanted else None
             if lw == 'were':
@@ -665,8 +680,10 @@ def agreement_issues(text, doc, spans):
             elif not auxes and finite.tag_ == 'VBZ' and lw not in ('is', 'has', 'does', 'was'):
                 wanted = finite.lemma_ if finite.lemma_ != lw else None
         if wanted and wanted.lower() != lw and not _inside(spans, finite.idx, finite.idx + len(word)):
+            number = 'singular' if s in THIRD or subj.tag_ == 'NN' else 'plural'
+            who = f'"{subj.text}"' if s in THIRD | NOT_THIRD else f'"{subj.text}" is {number}, so it'
             issues.append(_issue(finite.idx, finite.idx + len(word), 'grammar', 'agreement',
-                                 f'The verb doesn\'t agree with "{subj.text}".', [_match_case(word, wanted)]))
+                                 f'{who} takes "{wanted}", not "{word}".', [_match_case(word, wanted)]))
     return issues
 
 # ==========================================
@@ -701,8 +718,115 @@ def _lemma(word):
     return found
 
 
+CONFUSED = {}
+for _words, _message in [
+    (('accept', 'except'), '"accept" means to take or agree to; "except" means "apart from".'),
+    (('lose', 'loose'), '"lose" is the verb (to lose a game); "loose" means "not tight".'),
+    (('to', 'too'), '"too" means "also" or "more than enough"; "to" goes before a verb or a place.'),
+    (('then', 'than'), 'Use "than" in comparisons and "then" for time ("first this, then that").'),
+    (('their', 'there'), '"their" means "belonging to them"; "there" is a place or starts "there is".'),
+    (("they're", 'their'), '"they\'re" means "they are"; "their" means "belonging to them".'),
+    (("they're", 'there'), '"they\'re" means "they are"; "there" is a place.'),
+    (('your', "you're"), '"you\'re" means "you are"; "your" means "belonging to you".'),
+    (('its', "it's"), '"it\'s" means "it is"; "its" means "belonging to it".'),
+    (('whose', "who's"), '"who\'s" means "who is"; "whose" asks who something belongs to.'),
+    (('good', 'well'), 'Use "well" to say how something is done ("plays well"); "good" describes a thing.'),
+    (('less', 'fewer'), 'Use "fewer" with things you can count ("fewer people"); "less" with amounts.'),
+    (('much', 'many'), 'Use "many" with things you can count; "much" with amounts.'),
+    (('little', 'few'), 'Use "few" with things you can count; "little" with amounts.'),
+    (('quiet', 'quite'), '"quite" means "fairly"; "quiet" means "not loud".'),
+    (('advice', 'advise'), '"advice" is the noun; "advise" is the verb.'),
+    (('were', 'where'), '"where" asks about a place; "were" is a form of "be".'),
+    (('weather', 'whether'), '"whether" means "if"; "weather" is rain and sun.'),
+    (('breath', 'breathe'), '"breathe" is the verb; "breath" is the noun.'),
+    (('of', 'have'), 'After could / would / should, write "have", not "of".'),
+    (('no', 'any'), 'Two negatives cancel each other out: use "any" after "not".'),
+    (('nothing', 'anything'), 'Two negatives cancel each other out: use "anything" after "not".'),
+    (('nobody', 'anybody'), 'Two negatives cancel each other out: use "anybody" after "not".'),
+    (('nowhere', 'anywhere'), 'Two negatives cancel each other out: use "anywhere" after "not".'),
+    (('went', 'been'), 'After "have", use "been" for a visit ("have been to London") or "gone".'),
+    (('gone', 'been'), '"been" means you went and came back; "gone" means you are still there.'),
+    (('said', 'told'), '"tell" needs a person after it ("told me"); "say" doesn\'t ("said that").'),
+    (('say', 'tell'), '"tell" needs a person after it ("tell me"); "say" doesn\'t ("say that").'),
+    (('says', 'tells'), '"tells" needs a person after it ("tells me"); "says" doesn\'t ("says that").'),
+]:
+    CONFUSED[frozenset(_words)] = _message
+PRONOUN_CASE_MESSAGE = ('Use "I", "he", "she", "we", "they", "who" as the subject, and "me", "him", "her", "us", "them", '
+                        '"whom" after a verb or a word like "between", "for", "with".')
+HAVE_WORDS = {'have', 'has', 'had', "'ve", '’ve', "haven't", "hasn't", "hadn't", 'haven’t', 'hasn’t', 'hadn’t'}
+BASE_WORDS = {'do', 'does', 'did', "don't", "doesn't", "didn't", 'don’t', 'doesn’t', 'didn’t', 'can', 'could', 'will',
+              'would', 'shall', 'should', 'may', 'might', 'must', "can't", 'cannot', "couldn't", "won't", "wouldn't",
+              "shouldn't", 'can’t', 'couldn’t', 'won’t', 'wouldn’t', 'shouldn’t', 'to'}
+BE_WORDS = {'am', 'is', 'are', 'was', 'were'}
+DROPPABLE = {('discuss', 'about'), ('marry', 'with'), ('return', 'back'), ('revert', 'back'), ('cope', 'up'), ('reach', 'to'),
+             ('emphasize', 'on'), ('emphasise', 'on'), ('comprise', 'of'), ('mention', 'about'), ('explain', 'about'),
+             ('describe', 'about'), ('lack', 'of'), ('contact', 'to'), ('contact', 'with'), ('order', 'for'), ('resemble', 'to'),
+             ('go', 'to'), ('come', 'to'), ('get', 'to')}
+COUNT_NOUNS = set('''car house book phone job dog cat computer laptop ticket pen bag bike room friend letter apartment flat gift
+present cake picture photo camera watch bottle cup chair table bed shirt dress jacket coat umbrella key wallet idea question
+problem mistake decision plan reason answer story song movie film game meeting party trip holiday vacation house garden
+dream doctor teacher student lawyer nurse engineer driver chance lot child baby boyfriend girlfriend husband wife sister
+brother cousin neighbour neighbor guitar piano bicycle motorcycle scooter boat apple orange banana sandwich pizza burger
+email message call gun knife horse cow bird shop store restaurant hotel hospital school university college office
+company bank account card visa passport license licence window door box map clock radio television tv tablet'''.split())
+TIME_DONE = re.compile(r"\b(?:yesterday|ago|last\s+(?:week|month|year|night|summer|winter|weekend|monday|tuesday|wednesday|"
+                       r"thursday|friday|saturday|sunday)|in\s+(?:19|20)\d\d)\b", re.I)
+UNCOUNTABLE = {'information', 'advice', 'furniture', 'equipment', 'luggage', 'baggage', 'homework', 'feedback',
+               'knowledge', 'news', 'evidence', 'research', 'progress', 'software', 'traffic', 'weather', 'money'}
+TO_VERBS = {'want', 'need', 'decide', 'plan', 'hope', 'try', 'like', 'love', 'learn', 'agree', 'refuse', 'promise',
+            'manage', 'forget', 'seem', 'expect', 'wish', 'prefer', 'start', 'begin'}
+
+
+def _readings_of(word):
+    try:
+        from lemminflect import getAllLemmas
+    except ImportError:
+        return {}
+    return getAllLemmas(word.lower())
+
+
+def _forms(lemma, tag):
+    try:
+        from lemminflect import getInflection
+    except ImportError:
+        return []
+    return [f.lower() for f in getInflection(lemma, tag=tag)]
+
+
+def nxt_word(words, i):
+    return words[i + 1] if i + 1 < len(words) else ''
+
+
+def _verb_form_message(old, new, before):
+    """Why the model changed one word into another form of the same verb, or None when it is not a change we trust
+    (singular/plural nouns, plain tense or agreement changes: the model gets those wrong in formal writing)."""
+    o, n, b = old.lower(), new.lower(), (before or '').lower()
+    verbs = _readings_of(n).get('VERB', ()) + _readings_of(n).get('AUX', ())
+    for lemma in verbs:
+        participles, pasts = _forms(lemma, 'VBN'), _forms(lemma, 'VBD')
+        if b in HAVE_WORDS and n in participles and o not in participles:
+            return f'After "{before}", use the past participle "{new}", not "{old}".'
+        if b in BE_WORDS | {'be', 'been', 'being'} and n in participles and o == lemma:
+            return f'After "{before}", use the past participle "{new}" ("{before} {new}").'
+        if b in BASE_WORDS - {'to'} and n == lemma and o != lemma:      # "to" is often a preposition ("applied to stimulated ...")
+            return f'After "{before}", use the base form "{new}", not "{old}".'
+        if b in ('i', 'you', 'he', 'she', 'we', 'they') and o in participles and o not in pasts and n in pasts:
+            return f'"{old}" needs "have" before it ("have {old}"); on its own, use the past tense "{new}".'
+    if o.endswith('ing') and n.endswith('ed') and b in BE_WORDS | {"'m", '’m', "'re", '’re', 'feel', 'felt', 'get', 'got'}:
+        return f'Use "{new}" for how someone feels; "{old}" describes what causes the feeling.'
+    return None
+
+
+def _noun_like(word):
+    found = _readings_of(word)
+    return bool(found.get('NOUN') or found.get('ADJ')) and word.lower() not in FUNCTION_WORDS
+
+
 def model_edits(sentence, corrected, offset, extra=frozenset(), first_word_ok=True):
-    """The model's small, safe edits of one sentence, as issues (offsets into the whole text)."""
+    """The model's small, safe edits of one sentence, as issues with an explanation (offsets into the whole text).
+    Kept: a wrong form of the same word, a word swapped for the one it is often confused with, pronoun case, a/an,
+    spelling, a missing "a"/"to"/"is" or an extra preposition, "am"/"more" that doesn't belong. Dropped: anything
+    that changes what is said (new content words, other prepositions, "the", punctuation)."""
     a, b = _tokens(sentence), _tokens(corrected)
     words_a, words_b = [t[0] for t in a], [t[0] for t in b]
     ops = [op for op in difflib.SequenceMatcher(a=words_a, b=words_b, autojunk=False).get_opcodes() if op[0] != 'equal']
@@ -713,54 +837,97 @@ def model_edits(sentence, corrected, offset, extra=frozenset(), first_word_ok=Tr
         old, new = words_a[i1:i2], words_b[j1:j2]
         if len(old) > 3 or len(new) > 3:
             return []
-        if any(any(c.isdigit() for c in w) for w in old + new):
-            continue
+        if any(any(c.isdigit() for c in w) for w in old + new) or any('⁇' in w for w in new):
+            continue                           # numbers; a character the model can't write
         if any(w[:1].isupper() and (k + i1 > 0) for k, w in enumerate(old)):
             continue                           # a name
-        if any('⁇' in w for w in new):
-            continue                           # a character the model can't write
-        if tag != 'replace' or len(old) != 1 or len(new) != 1 or not old[0].isalpha() or not new[0].isalpha():
-            continue                           # insertions, deletions, punctuation: mostly style, often wrong
-        if {old[0].lower(), new[0].lower()} == {'a', 'an'}:
-            pass                               # a/an: the rules check it too
-        elif {old[0].lower(), new[0].lower()} in PRONOUN_CASE:
-            pass                               # "my brother and me went" -> "I"
-        elif old[0].lower() in FUNCTION_WORDS and new[0].lower() in FUNCTION_WORDS:
-            if not (_lemma(old[0]) & _lemma(new[0])):
-                continue                       # of -> in, the -> a: changes what is said
-        content_old = [w for w in old if w.isalpha() and w.lower() not in FUNCTION_WORDS]
-        content_new = [w for w in new if w.isalpha() and w.lower() not in FUNCTION_WORDS]
-        if tag == 'replace' and (content_old or content_new):
-            if len(content_old) != len(content_new):
-                continue
-            ok = True
-            for o, n in zip(content_old, content_new):
-                same_word = _lemma(o) & _lemma(n)
-                spelling_fix = not known(o, extra) and known(n, extra)
-                if not (same_word or spelling_fix or o.lower() == n.lower()):
-                    ok = False
-            if not ok:
-                continue
-        elif tag == 'delete' and content_old and not (len(old) == 1 and i1 > 0 and words_a[i1 - 1].lower() == old[0].lower()):
+        if not all(w.replace("'", '').replace('’', '').isalpha() for w in old + new):
+            continue                           # punctuation: mostly style, often wrong
+        lo, ln = [w.lower() for w in old], [w.lower() for w in new]
+        before = words_a[i1 - 1] if i1 > 0 else ''
+        after = words_a[i2] if i2 < len(words_a) else ''
+        message = None
+        category = 'grammar'
+        if tag == 'replace' and len(old) == 1 and len(new) == 1:
+            o, n = lo[0], ln[0]
+            if {o, n} == {'a', 'an'}:
+                message = f'Use "{n}" before "{after}": it starts with a {"vowel" if n == "an" else "consonant"} sound.'
+            elif {o, n} in PRONOUN_CASE:
+                message = PRONOUN_CASE_MESSAGE
+            elif frozenset((o, n)) in CONFUSED:
+                message = CONFUSED[frozenset((o, n))]
+            elif not known(old[0], extra) and known(new[0], extra):
+                message, category = f'"{old[0]}" looks misspelled: did you mean "{new[0]}"?', 'spelling'
+            elif _lemma(old[0]) & _lemma(new[0]) and o != n:
+                message = _verb_form_message(old[0], new[0], before)
+        elif tag == 'replace' and len(old) == 2 and len(new) == 1 and lo[0] in HAVE_WORDS and TIME_DONE.search(sentence) and \
+                (_lemma(old[1]) & _lemma(new[0]) or (lo[1] == 'been' and ln[0] in ('went', 'was', 'were'))):
+            message = f'With a finished time, use the past simple "{new[0]}", not "{old[0]} {old[1]}".'
+        elif tag == 'replace' and len(old) == 1 and len(new) == 2 and ln[0] in ('have', 'has') and \
+                re.search(r'\bsince\b', sentence, re.I) and _lemma(old[0]) & _lemma(new[1]):
+            message = f'With "since", use "{new[0]} {new[1]}" (it started in the past and still goes on).'
+        elif tag == 'replace' and len(old) == 1 and len(new) == 2 and (lo[0], tuple(ln)) in (
+                ('their', ('they', 'are')), ('your', ('you', 'are')), ('its', ('it', 'is')), ('whose', ('who', 'is')),
+                ('there', ('they', 'are'))):
+            message = CONFUSED.get(frozenset((lo[0], {'their': "they're", 'your': "you're", 'its': "it's",
+                                                       'whose': "who's", 'there': "they're"}[lo[0]])))
+        elif tag == 'replace' and ''.join(lo) == ''.join(ln) and len(old) != len(new) and \
+                not all(known(w, extra) for w in old):
+            message, category = (f'Write "{" ".join(new)}" as {"two words" if len(new) > 1 else "one word"}.', 'spelling')
+        elif tag == 'insert' and len(new) == 1 and i1 > 0:
+            w = ln[0]
+            nxt2 = words_a[i2 + 1] if i2 + 1 < len(words_a) else ''
+            nxt3 = words_a[i2 + 2] if i2 + 2 < len(words_a) else ''
+            if w in ('a', 'an') and _readings_of(after).get('ADJ') and not _readings_of(after).get('NOUN') and \
+                    nxt2.lower() in COUNT_NOUNS and nxt2.islower() and \
+                    not (_noun_like(nxt3) and not _readings_of(nxt3).get('ADV')) and \
+                    (_readings_of(before).get('VERB') or before.lower() in ('in', 'on', 'at', 'for', 'with', 'from', 'into')):
+                message = f'"{nxt2}" is a singular noun you can count, so it needs "a", "an" or "the" in front of it.'
+            elif w in ('a', 'an') and after.lower() in COUNT_NOUNS and after.islower() and \
+                    not (_noun_like(nxt2) and not _readings_of(nxt2).get('ADV')) and nxt2 not in ('-', "'s", '’s') and \
+                    (_readings_of(before).get('VERB') or before.lower() in ('in', 'on', 'at', 'for', 'with', 'from', 'into')):
+                message = f'"{after}" is a singular noun you can count, so it needs "a", "an" or "the" in front of it.'
+            elif w == 'to' and _lemma(before) & TO_VERBS and _readings_of(after).get('VERB') and \
+                    not _readings_of(after).get('NOUN'):
+                message = f'"{before}" takes "to" before the next verb: "{before} to {after}".'
+            elif w in BE_WORDS and before.lower() in ('i', 'you', 'he', 'she', 'it', 'we', 'they') and \
+                    after.lower().endswith('ing') and _readings_of(after).get('VERB'):
+                message = f'"{after}" needs a form of "be" before it ("{before} {w} {after}").'
+        elif tag == 'delete' and len(old) == 1:
+            w = lo[0]
+            if i1 > 0 and words_a[i1 - 1].lower() == w:
+                message = f'"{old[0]}" is repeated.'
+            elif any((lemma, w) in DROPPABLE for lemma in _lemma(before)) and not (w == 'to' and after.lower() != 'home'):
+                message = f'"{before}" doesn\'t take "{old[0]}" here.'
+            elif w in BE_WORDS and before.lower() in ('i', 'you', 'he', 'she', 'it', 'we', 'they') and \
+                    _readings_of(after).get('VERB') and not after.lower().endswith(('ing', 'ed')) and \
+                    not _readings_of(after).get('ADJ') and not _readings_of(after).get('NOUN'):
+                message = f'"{after}" is a verb, so it doesn\'t need "{old[0]}" before it.'
+            elif w in ('more', 'most') and after.lower().endswith(('er', 'est')) and not _noun_like(nxt_word(words_a, i2)):
+                message = f'"{after}" already means "{w} …", so drop "{old[0]}".'
+            elif w in ('a', 'an') and after.lower() in UNCOUNTABLE:
+                message = f'"{after}" can\'t be counted, so it doesn\'t take "{old[0]}".'
+        if message is None:
             continue
-        elif tag == 'insert' and content_new:
-            continue
-        if tag == 'insert':
-            if i1 == 0:
-                continue
+        if tag == 'insert' and i1 < len(a):
+            anchor = a[i1]
+            start, end = offset + anchor[1], offset + anchor[2]
+            replacement = _join(new + [anchor[0]])
+        elif tag == 'insert':
             anchor = a[i1 - 1]
             start, end = offset + anchor[1], offset + anchor[2]
             replacement = _join([anchor[0]] + new)
+        elif tag == 'delete':
+            start, end = offset + a[i1][1], offset + a[i2 - 1][2]
+            while start - offset > 0 and sentence[start - offset - 1] == ' ':
+                start -= 1             # take the space before, so deleting leaves one space
+            replacement = ''
         else:
             start, end = offset + a[i1][1], offset + a[i2 - 1][2]
             replacement = _join(new)
-        if all(not w.isalnum() for w in old + new):
-            category = 'punctuation'
-        elif tag == 'replace' and len(old) == 1 and len(new) == 1 and not known(old[0], extra):
-            category = 'spelling'
-        else:
-            category = 'grammar'
-        issues.append(_issue(start, end, category, 'model', 'Suggested correction.', [replacement]))
+        if i1 == 0 and replacement and old and old[0][:1].isupper():
+            replacement = replacement[0].upper() + replacement[1:]
+        issues.append(_issue(start, end, category, 'model', message, [replacement]))
     return issues
 
 # ==========================================
@@ -798,6 +965,8 @@ def check(text, extra_words=(), style=False, correct=None, progress=None):
     issues += capital_issues(text, spans, sentences)
     issues += punctuation_issues(text, spans)
     issues += consistency_issues(text, spans)
+    import grammar_usage           # imports this module, so loaded here
+    issues += grammar_usage.issues(text, doc, spans)
     if style:
         issues += style_issues(text, spans, doc)
     if progress:

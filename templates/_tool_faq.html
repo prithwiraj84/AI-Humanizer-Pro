@@ -1,0 +1,17 @@
+{# A tool page's questions, shown on the page and given to search engines and AI assistants as FAQPage data with
+   exactly the same text. Include inside {% with faqs=[{'q', 'a', 'link'?: (label, href)}], tool={'name', 'short',
+   'path', 'description', 'features'} %}. #}
+<section class="tool-faq" id="faq" aria-labelledby="faqHeading">
+    <h2 class="section-title" id="faqHeading">Questions about the {{ tool.short }}</h2>
+    <div class="faq">
+        {% for item in faqs %}
+        <details>
+            <summary>{{ item.q }}<span class="faq-icon" aria-hidden="true"></span></summary>
+            <div class="faq-body">{{ item.a }}{% if item.link %} <a href="{{ item.link[1] }}">{{ item.link[0] }}</a>{% endif %}</div>
+        </details>
+        {% endfor %}
+    </div>
+</section>
+{{ seo.ld(seo.web_application(site_url, tool.path, tool.name, tool.description, features=tool.features),
+          seo.breadcrumbs(site_url, (tool.name, tool.path)),
+          seo.faq_page(site_url, tool.path, faqs)) }}

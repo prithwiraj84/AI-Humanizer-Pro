@@ -3,8 +3,8 @@
 {% set active_page = 'docs' %}
 {% set base_url = request.url_root %}
 
-{% block title %}Humanizer API Documentation: Endpoints, Examples &amp; Limits · {{ site_name }}{% endblock %}
-{% block description %}REST API for humanizing AI text: Ultimate mode, background jobs, batches, quota, share links, free tools, errors, limits, code examples and an OpenAPI file.{% endblock %}
+{% block title %}Humanizer API Docs: Endpoints and Examples · {{ site_name }}{% endblock %}
+{% block description %}REST API to humanize AI text and run the AI detector, grammar and plagiarism checks: endpoints, limits, errors, code examples and OpenAPI.{% endblock %}
 {% block body_class %}app{% endblock %}
 
 {% block head %}
@@ -73,7 +73,7 @@
         <section id="introduction" class="doc-section docs-hero reveal">
             <span class="eyebrow">API reference</span>
             <h1 class="display" style="margin-top: 14px;">Humanizer <em>API</em></h1>
-            <p class="lede">Rewrite text from your own app with the same engine as the editor, including Ultimate Humanized Mode{% if checks and api_check_tools %}, and check it with the {{ api_check_tools }} checkers{% endif %}. JSON in, JSON out, with an OpenAPI file for Postman and code generators.</p>
+            <p class="lede">Rewrite text from your own app with the same engine as the AI Humanizer on the site, including Ultimate Humanized Mode{% if checks and api_check_tools %}, and check it with the {{ api_check_tools }} checkers{% endif %}. JSON in, JSON out, with an OpenAPI file for Postman and code generators.</p>
             <div class="docs-hero-actions">
                 <div class="base-url">
                     <span class="label-sm">Base URL</span>
@@ -106,7 +106,7 @@
                 </div>
             </div>
 
-            <h3>Endpoints at a glance</h3>
+            <h2>Endpoints at a glance</h2>
             <div class="card">
                 <div class="table-wrap">
                     <table class="table endpoint-table">
@@ -182,7 +182,7 @@
 X-Quota-Remaining: 28451
 X-Credits-Remaining: 2000</pre>
             </div>
-            <p>When the plan's requests and pay-as-you-go requests are both used up, the API answers with <code class="inline">402 Payment Required</code>, the code <code class="inline">plan_required</code> and a link to the pricing page. The web editor never uses API requests: it has its own {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day, unlimited with a paid plan{% else %}free, unlimited words{% endif %}.</p>
+            <p>When the plan's requests and pay-as-you-go requests are both used up, the API answers with <code class="inline">402 Payment Required</code>, the code <code class="inline">plan_required</code> and a link to the pricing page. The AI Humanizer never uses API requests: it has its own {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day, unlimited with a paid plan{% else %}free, unlimited words{% endif %}.</p>
         </section>
 
         <section id="endpoint" class="doc-section">
@@ -224,7 +224,7 @@ X-Credits-Remaining: 2000</pre>
                             </tr>
                             <tr>
                                 <td><span class="param">ultimate</span><br><span class="type">boolean</span><br><span class="badge-new">New</span></td>
-                                <td>Ultimate Humanized Mode, the editor's strongest setting in one switch: <code class="inline">deep_mode</code> and <code class="inline">max_change</code>, plus <code class="inline">deep_rewrite</code> where it is installed{% if deep_rewrite_available %} (then up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters){% endif %}. It overrides those three. It changes the most wording, and sometimes what a sentence says (about 4 sentences in 10 in a blind review with Deep Rewrite), so read the result before you use it. With Deep Rewrite it can take a few minutes: send it with <code class="inline">background</code>. Default: false.</td>
+                                <td>Ultimate Humanized Mode, the AI Humanizer's strongest setting in one switch: <code class="inline">deep_mode</code> and <code class="inline">max_change</code>, plus <code class="inline">deep_rewrite</code> where it is installed{% if deep_rewrite_available %} (then up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters){% endif %}. It overrides those three. It changes the most wording, and sometimes what a sentence says (about 4 sentences in 10 in a blind review with Deep Rewrite), so read the result before you use it. With Deep Rewrite it can take a few minutes: send it with <code class="inline">background</code>. Default: false.</td>
                                 <td><span class="req req-optional">Optional</span></td>
                             </tr>
                             <tr>
@@ -396,22 +396,23 @@ X-Credits-Remaining: 2000</pre>
             <div class="code">
                 <div class="code-head"><span class="code-lang">200 OK (a 160-word, two-paragraph text; calibration cut short)</span></div>
                 <pre data-lang="json">{
-  "score": 0.9999, "percent": 100.0, "band": "ai", "label": "Likely AI",
+  "score": 0.999, "percent": 99.9, "band": "ai", "label": "Likely AI",
   "words": 160, "tokens": 191,
   "paragraphs": [
-    {"start": 0, "end": 486, "score": 0.9999, "band": "ai"},
-    {"start": 488, "end": 1203, "score": 0.9999, "band": "ai"}
+    {"start": 0, "end": 486, "score": 0.999, "band": "ai"},
+    {"start": 488, "end": 1203, "score": 0.999, "band": "ai"}
   ],
   "signals": {
     "sentence_variation": {"sentences": 9, "average_words": 17.8, "spread": 0.25, "label": "Very even"},
     "ai_phrases": {"count": 13, "per_100_words": 8.1, "level": "high"}
   },
-  "thresholds": {"ai": 0.99, "human": 0.2},
+  "thresholds": {"ai": 0.48, "human": 0.21},
   "calibration": {"model": "fakespot-ai/roberta-base-ai-text-detection-v1", "license": "Apache 2.0",
-                  "ai_texts": 480, "ai_caught": 98.1, "human_texts": 519, "human_flagged": 2.7, …}
+                  "ai_texts": 810, "ai_caught": 97.3, "human_texts": 819, "human_flagged": 2.9,
+                  "chat_texts": 300, "chat_caught": 93.7, …}
 }</pre>
             </div>
-            <p><span class="param">band</span> is <code class="inline">ai</code> at {{ '{:g}'.format(checks_thresholds.ai * 100) }}% or more, <code class="inline">human</code> below {{ '{:g}'.format(checks_thresholds.human * 100) }}% and <code class="inline">unclear</code> in between. <span class="param">start</span> and <span class="param">end</span> are character offsets in your text. <span class="param">signals</span> are supporting figures, not a verdict, and <span class="param">calibration</span> says how the model scored on held-out texts.</p>
+            <p><span class="param">band</span> is <code class="inline">ai</code> at {{ '{:g}'.format(checks_thresholds.ai * 100) }}% or more, <code class="inline">human</code> below {{ '{:g}'.format(checks_thresholds.human * 100) }}% and <code class="inline">unclear</code> in between. Texts under {{ checks_thresholds.short_words }} words score less steadily, so they need {{ '{:g}'.format(checks_thresholds.short_ai * 100) }}% and under {{ '{:g}'.format(checks_thresholds.short_human * 100) }}%; <span class="param">thresholds</span> gives the pair used for your text. <span class="param">start</span> and <span class="param">end</span> are character offsets in your text. <span class="param">signals</span> are supporting figures, not a verdict, and <span class="param">calibration</span> says how the model scored on held-out texts.</p>
         </section>
         {% endif %}
 
@@ -427,27 +428,30 @@ X-Credits-Remaining: 2000</pre>
                         <tbody>
                             <tr><td><span class="param">text</span><br><span class="type">string</span></td><td>Up to {{ '{:,}'.format(checks.grammar.max_words) }} words.</td><td><span class="req req-required">Required</span></td></tr>
                             <tr><td><span class="param">style</span><br><span class="type">boolean</span></td><td>Also flag style: wordy phrases, passive voice and very long sentences. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
-                            <tr><td><span class="param">deep</span><br><span class="type">boolean</span></td><td>Also run the grammar model on each sentence: slower, and catches more{% if not checks.grammar.deep_available %} (not installed on this server at the moment, so it is ignored){% endif %}. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">deep</span><br><span class="type">boolean</span></td><td>Also run the correction model on each sentence: slower, and catches a few more mistakes; only its edits that a rule can explain are kept{% if not checks.grammar.deep_available %} (not installed on this server at the moment, so it is ignored){% endif %}. Default: false (the website ticks it).</td><td><span class="req req-optional">Optional</span></td></tr>
                             <tr><td><span class="param">background</span><br><span class="type">boolean</span></td><td>Answer at once with a job. Over {{ '{:,}'.format(checks.grammar.sync_words) }} words (800 with <span class="param">deep</span>) it always runs in the background. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
             <div class="code">
-                <div class="code-head"><span class="code-lang">200 OK · for "She dont like the the libary."</span></div>
+                <div class="code-head"><span class="code-lang">200 OK · for "She dont like the the libary. I have went there yesterday."</span></div>
                 <pre data-lang="json">{
   "issues": [
     {"start": 4, "end": 6, "category": "grammar", "rule": "agreement",
-     "message": "The verb doesn't agree with \"She\".", "suggestions": ["does"]},
+     "message": "\"She\" takes \"does\", not \"do\".", "suggestions": ["does"]},
     {"start": 17, "end": 21, "category": "grammar", "rule": "repeated_word",
      "message": "\"the\" is repeated.", "suggestions": [""]},
     {"start": 22, "end": 28, "category": "spelling", "rule": "spelling",
-     "message": "Possible spelling mistake.", "suggestions": ["library"]}
+     "message": "\"libary\" may be misspelled: did you mean \"library\"?", "suggestions": ["library"]},
+    {"start": 32, "end": 41, "category": "grammar", "rule": "tense_finished",
+     "message": "With a finished time like \"yesterday\", use the past simple: \"went\", not \"have went\".",
+     "suggestions": ["went"]}
   ],
-  "counts": {"spelling": 1, "grammar": 2},
+  "counts": {"spelling": 1, "grammar": 3},
   "categories": {"spelling": "Spelling", "grammar": "Grammar", "punctuation": "Punctuation",
                  "capitalization": "Capitals", "consistency": "Consistency", "style": "Style"},
-  "words": 6, "model_used": false, "spelling_capped": false
+  "words": 11, "model_used": false, "spelling_capped": false
 }</pre>
             </div>
             <p>Issues come in text order; <span class="param">start</span> and <span class="param">end</span> are character offsets, and the first suggestion is the likeliest, and an empty one means delete the span. <span class="param">spelling_capped</span> is true when a text has so many unknown words that only the first ones are listed.</p>
@@ -541,12 +545,12 @@ X-Credits-Remaining: 2000</pre>
   }
 }</pre>
             </div>
-            <p><span class="param">requests_available</span> is what your next requests can use: the active plan's requests plus pay-as-you-go <span class="param">credits</span>. <span class="param">plan</span> is <code class="inline">null</code> without one, and <span class="param">period_end</span> is in UTC. <span class="param">editor</span> is the same account's words in the web editor, which the API never uses. {{ limits.account_api[0] }} checks a minute per key.</p>
+            <p><span class="param">requests_available</span> is what your next requests can use: the active plan's requests plus pay-as-you-go <span class="param">credits</span>. <span class="param">plan</span> is <code class="inline">null</code> without one, and <span class="param">period_end</span> is in UTC. <span class="param">editor</span> is the same account's words in the AI Humanizer on the site, which the API never uses. {{ limits.account_api[0] }} checks a minute per key.</p>
         </section>
 
         <section id="shares" class="doc-section">
             <h2>Share links</h2>
-            <p>Publish a before-and-after page for a result, like the editor's Share button: a public page showing the original and the rewrite with the changes highlighted, kept for {{ share_days }} days or until you delete it. Search engines are asked not to index it. Up to {{ max_shares }} live links per account; free.</p>
+            <p>Publish a before-and-after page for a result, like the Share button in the AI Humanizer: a public page showing the original and the rewrite with the changes highlighted, kept for {{ share_days }} days or until you delete it. Search engines are asked not to index it. Up to {{ max_shares }} live links per account; free.</p>
             <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/shares</span></div>
             <div class="card">
                 <div class="table-wrap">

@@ -26,6 +26,7 @@
     <meta name="twitter:title" content="{{ self.title() }}">
     <meta name="twitter:description" content="{{ self.description() }}">
     <meta name="twitter:image" content="{{ share_image }}">
+    {% if site.x_handle %}<meta name="twitter:site" content="@{{ site.x_handle }}">{% endif %}
 
     <!-- Icons: made from the app icon uploaded on the admin page, or the built-in ones -->
     {% if site_image('icon') %}
@@ -48,10 +49,13 @@
     {% if site.accent_css %}<style>{{ site.accent_css }}</style>{% endif %}
     <script>try { if (localStorage.getItem('sidebar') === 'rail') document.documentElement.classList.add('sidebar-rail'); } catch (e) {}</script>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+    <!-- Fonts are served from this site (static/fonts, SIL Open Font License): no third-party requests -->
+    <link rel="preload" href="{{ url_for('static', filename='fonts/geist-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ asset('css/main.css') }}">
+    {{ seo.ld(seo.organization(site_url, site_name, logo=site_url ~ (site_image('icon-512') or asset('img/icon-512.png')),
+                               email=contact_email, phone=contact_phone, legal_name=business_name,
+                               same_as=site.social | map(attribute='url') | list, description=site.meta_description),
+              seo.website(site_url, site_name, site.tagline)) }}
     {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}{% if active_page is defined and active_page in sidebar_pages %} has-sidebar{% endif %}">

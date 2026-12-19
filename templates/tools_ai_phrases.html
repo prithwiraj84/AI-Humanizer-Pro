@@ -2,18 +2,9 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'ai-phrases' %}
 
-{% block title %}Free AI Phrase Checker: find words that sound machine-written · {{ site_name }}{% endblock %}
-{% block description %}Paste any text and see which phrases sound AI-written: stock openers, filler, overused words and em dashes, each with plainer alternatives. Free, no sign-up.{% endblock %}
+{% block title %}Free AI Phrase Checker: Spot AI Wording · {{ site_name }}{% endblock %}
+{% block description %}See which phrases sound AI-written: stock openers, filler, overused words and em dashes, each with plainer alternatives. Free, no sign-up.{% endblock %}
 {% block body_class %}app{% endblock %}
-
-{% block head %}
-<script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "WebApplication", "name": "AI Phrase Checker", "applicationCategory": "UtilitiesApplication",
- "operatingSystem": "Any", "url": "{{ site_url }}/ai-phrase-checker", "isAccessibleForFree": true,
- "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
- "description": "Highlights phrases that are common in AI-written drafts and suggests plainer alternatives."}
-</script>
-{% endblock %}
 
 {% block body %}
 {% include '_nav.html' %}
@@ -75,20 +66,37 @@
         </div>
     </section>
 
-    <section class="tool-notes">
-        <div class="note">
-            <div class="note-title">{{ icon('info') }}What this checks</div>
-            <p>Patterns that show up far more in AI drafts than in human writing: openers like "Moreover," and "In conclusion,", filler such as "it is important to note that", words like "delve" and "leverage", "not just X, but Y" contrasts, and heavy use of em dashes.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('shield') }}What it isn't</div>
-            <p>It isn't an AI detector and gives no verdict on who wrote the text. People use these phrases too; fewer of them simply reads more naturally. Your text is checked and then discarded; it isn't stored.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('sparkle') }}Want it rewritten?</div>
-            <p>“Fix with humanizer” opens your text in the editor, which rewrites whole sentences in the tone you pick and shows every change. {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} words a day are free.{% endif %}</p>
+    <section class="tool-about" aria-labelledby="aboutHeading">
+        <h2 class="sr-only" id="aboutHeading">About the AI phrase checker</h2>
+        <div class="tool-notes">
+            <div class="note">
+                <h3 class="note-title">{{ icon('info') }}What this checks</h3>
+                <p>Patterns that show up far more in AI drafts than in human writing: openers like "Moreover," and "In conclusion,", filler such as "it is important to note that", words like "delve" and "leverage", "not just X, but Y" contrasts, and heavy use of em dashes.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('shield') }}What it isn't</h3>
+                <p>It isn't an AI detector and gives no verdict on who wrote the text. People use these phrases too; fewer of them simply reads more naturally. Your text is checked and then discarded; it isn't stored.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('sparkle') }}Want it rewritten?</h3>
+                <p>“Fix with humanizer” opens your text in the AI Humanizer, which rewrites whole sentences in the tone you pick and shows every change. {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} words a day are free.{% endif %}</p>
+            </div>
         </div>
     </section>
+
+    {% with tool = {'name': 'AI Phrase Checker', 'short': 'AI phrase checker', 'path': '/ai-phrase-checker',
+    'description': 'Highlights phrases that are common in AI-written drafts and suggests plainer alternatives.',
+    'features': ['Stock openers and filler', 'Overused AI words', 'Em dash count', 'Plainer alternatives for each phrase']},
+  faqs = [
+    {'q': 'What counts as an AI phrase?',
+     'a': 'Wording that shows up far more in AI drafts than in human writing: openers like "Moreover," and "In conclusion,", filler such as "it is important to note that", words like "delve" and "leverage", "not just X, but Y" contrasts, and heavy use of em dashes.'},
+    {'q': 'Does it tell me whether AI wrote the text?',
+     'a': 'No. It gives no verdict on who wrote a text; people use these phrases too. For an estimate of that, use the AI detector.', 'link': ('Open the AI detector', '/ai-detector')},
+    {'q': 'How do I fix the phrases it finds?',
+     'a': 'Click a highlight to see plainer alternatives. "Fix with humanizer" opens your text in the AI Humanizer, which rewrites whole sentences and shows every change.'},
+    {'q': 'Is it free, and is my text kept?',
+     'a': 'It is free with no sign-up. Your text is checked and then discarded; it is not stored.'},
+  ] %}{% include '_tool_faq.html' %}{% endwith %}
 </main>
 
 <div class="phrase-pop" id="phrasePop" role="dialog" aria-labelledby="popTitle" hidden>

@@ -1,43 +1,11 @@
-{# schema.org data for the landing page: the site, the app and the FAQ (built from the same `faqs` list as the page) #}
-{% set ns = namespace(questions=[]) %}
-{% for item in faqs %}
-    {% set ns.questions = ns.questions + [{'@type': 'Question', 'name': item.q,
-                                           'acceptedAnswer': {'@type': 'Answer', 'text': item.a}}] %}
-{% endfor %}
-{% set schema = {
-    '@context': 'https://schema.org',
-    '@graph': [
-        {
-            '@type': 'WebSite',
-            '@id': site_url ~ '/#website',
-            'url': site_url ~ '/',
-            'name': site_name,
-            'description': 'Rewrite AI-generated drafts in a natural, human voice.',
-            'inLanguage': 'en'
-        },
-        {
-            '@type': 'SoftwareApplication',
-            '@id': site_url ~ '/#app',
-            'name': site_name,
-            'url': site_url ~ '/',
-            'applicationCategory': 'UtilitiesApplication',
-            'operatingSystem': 'Web',
-            'description': 'Free AI humanizer that rewrites stiff, AI-generated text in a natural voice, with five writing tones, highlighted changes and a developer API.',
-            'offers': {'@type': 'Offer', 'price': '0', 'priceCurrency': 'USD'},
-            'featureList': [
-                'Five writing tones: standard, professional, casual, academic and mixed',
-                'Highlights every rewritten word',
-                'Keeps names, dates, numbers and technical terms intact',
-                'REST API with hashed API keys'
-            ],
-            'creator': {'@type': 'Person', 'name': 'Prithwiraj Das'},
-            'isPartOf': {'@id': site_url ~ '/#website'}
-        },
-        {
-            '@type': 'FAQPage',
-            '@id': site_url ~ '/#faq',
-            'mainEntity': ns.questions
-        }
-    ]
-} %}
-<script type="application/ld+json">{{ schema | tojson }}</script>
+{# schema.org data for the landing page: the AI Humanizer app and the FAQ (the same `faqs` list as the page). The site
+   and the organization come from base.html. #}
+{{ seo.ld(seo.web_application(site_url, '/editor', site_name,
+                              'Free AI humanizer that rewrites stiff, AI-generated text in a natural voice, with five writing tones, highlighted changes, free writing tools and a developer API.',
+                              features=['Five writing tones: standard, professional, casual, academic and mixed',
+                                        'Ultimate Humanized Mode for the biggest change',
+                                        'Highlights every rewritten word',
+                                        'Keeps names, dates, numbers and technical terms intact',
+                                        'Free AI detector, grammar checker, plagiarism checker, AI phrase checker and word counter',
+                                        'REST API']),
+          seo.faq_page(site_url, '/', faqs)) }}

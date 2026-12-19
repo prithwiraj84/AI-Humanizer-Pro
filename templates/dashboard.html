@@ -16,7 +16,7 @@
             <h1 class="display">Dashboard</h1>
             <p class="lede">Your writing at a glance: words humanized, time saved, invites and share links, your plans, API keys and billing, and your account.</p>
         </div>
-        <a class="btn btn-primary reveal" style="--d: 1" href="/editor">{{ icon('pen') }}<span>Open editor</span></a>
+        <a class="btn btn-primary reveal" style="--d: 1" href="/editor">{{ icon('pen') }}<span>Open AI Humanizer</span></a>
     </header>
 
     <div class="dash-tabs reveal" style="--d: 2">
@@ -67,7 +67,7 @@
                             <span class="empty-art">{{ icon('pen', 'icon-lg') }}</span>
                             <div class="empty-title">Nothing humanized yet</div>
                             <div class="empty-desc">Your words per day show up here after your first rewrite.</div>
-                            <a class="btn btn-secondary btn-sm" href="/editor">{{ icon('pen') }}<span>Open the editor</span></a>
+                            <a class="btn btn-secondary btn-sm" href="/editor">{{ icon('pen') }}<span>Open AI Humanizer</span></a>
                         </div>
                     </div>
                 </section>
@@ -319,7 +319,7 @@
             <div class="dash-main">
                 <section class="card" id="editorPlanCard">
                     <div class="card-head">
-                        <div class="card-title">{{ icon('pen') }}Editor plan</div>
+                        <div class="card-title">{{ icon('pen') }}AI Humanizer plan</div>
                         <a class="btn btn-secondary btn-sm" href="/pricing#editor">{{ icon('tag') }}<span>Plans</span></a>
                     </div>
                     <div class="card-body" id="editorPlanBody"><div class="skeleton-line" style="width: 60%"></div></div>
@@ -569,7 +569,7 @@
         document.getElementById('kTone').textContent = st.top_tone || '—';
         const runs = st.tones.reduce((n, t) => n + t.runs, 0);
         document.getElementById('kToneFoot').textContent = st.top_tone
-            ? `${Math.round(st.tones[0].runs / runs * 100)}% of your rewrites` : 'Try them all in the editor';
+            ? `${Math.round(st.tones[0].runs / runs * 100)}% of your rewrites` : 'Try them all in the AI Humanizer';
         document.getElementById('streak').textContent = st.streak_days > 1 ? `${st.streak_days}-day streak` : '';
         drawWordChart(st.chart);
         renderQuotaCard(st.quota);
@@ -599,7 +599,7 @@
         if (!q) { card.innerHTML = ''; return; }
         if (q.unlimited) {
             const why = { student: 'Your free student plan', pro: 'Editor Pro', api: 'Your API plan', admin: 'Your admin account' }[q.plan] || 'Your plan';
-            card.innerHTML = `<div class="quota-big">Unlimited</div><p class="side-desc">${why} includes unlimited words in the editor.</p>`;
+            card.innerHTML = `<div class="quota-big">Unlimited</div><p class="side-desc">${why} includes unlimited words in the AI Humanizer.</p>`;
             return;
         }
         const hours = Math.floor(q.resets_in / 3600), minutes = Math.floor(q.resets_in % 3600 / 60);
@@ -633,7 +633,7 @@
                 <div class="empty">
                     <span class="empty-art">${icon('share', 'icon-lg')}</span>
                     <div class="empty-title">No share links</div>
-                    <div class="empty-desc">Use Share in the editor to get a link that shows the before and after.</div>
+                    <div class="empty-desc">Use Share in the AI Humanizer to get a link that shows the before and after.</div>
                 </div>`;
             return;
         }
@@ -782,7 +782,7 @@
             container.innerHTML = `
                 <div class="empty" style="padding: 20px 0;">
                     <div class="empty-title">No API plan yet</div>
-                    <div class="empty-desc">The REST API needs a plan or pay-as-you-go requests. The web editor stays free.</div>
+                    <div class="empty-desc">The REST API needs a plan or pay-as-you-go requests. The AI Humanizer stays free.</div>
                     <a class="btn btn-primary btn-sm" href="/pricing#api">See plans</a>
                 </div>`;
             return;
@@ -833,7 +833,7 @@
         if (!ep || (!ep.active && !ep.autopay)) {
             box.innerHTML = `
                 <div class="usage-top"><span class="usage-name">Free <span class="pill pill-neutral">{{ '{:,}'.format(free_daily_words) }} words a day</span></span></div>
-                <p class="side-desc">Editor Pro gives you unlimited editor words and higher limits in the AI detector, grammar and plagiarism checkers. Students get it free.</p>
+                <p class="side-desc">Editor Pro gives you unlimited AI Humanizer words and higher limits in the AI detector, grammar and plagiarism checkers. Students get it free.</p>
                 <div class="btn-row"><a class="btn btn-primary btn-sm" href="/pricing#editor">${icon('zap')}<span>See Editor Pro</span></a></div>`;
             return;
         }
@@ -848,7 +848,7 @@
                     <span class="usage-name">${name}${ep.cycle === 'yearly' ? ' <span class="pill pill-neutral">Yearly</span>' : ''} <span class="pill ${ep.active ? 'pill-success' : 'pill-danger'}">${ep.active ? 'Active' : 'Ended'}</span></span>
                     <span class="hint">${escapeHtml(line)}</span>
                 </div>
-                <p class="side-desc">Unlimited editor words and higher checker limits.${via ? ` ${escapeHtml(via)}.` : ''}</p>
+                <p class="side-desc">Unlimited AI Humanizer words and higher checker limits.${via ? ` ${escapeHtml(via)}.` : ''}</p>
                 ${ep.autopay ? `<div class="plan-line"><span class="plan-line-icon">${icon('rotate')}</span>
                     <span>Auto-renews: <strong>${escapeHtml(ep.autopay.name)}</strong> · ${escapeHtml(ep.autopay.price)}${ep.autopay.status === 'halted' ? ' <span class="pill pill-danger">Payment failed</span>' : ''}</span>
                     ${auto ? `<button class="btn btn-ghost btn-sm" type="button" onclick="openModal('editorAutopayModal')">Turn off</button>` : ''}</div>` : ''}
@@ -878,7 +878,7 @@
         const head = st.active
             ? `<div class="usage-top"><span class="usage-name">Verified <span class="pill pill-success">Active</span></span><span class="hint">Until ${escapeHtml(end)}</span></div>
                <p class="side-desc">Unlimited words with ${escapeHtml(st.school_email)}. ${st.can_confirm ? 'Confirm your school email again to add another year.' : 'You can confirm it again in the last 30 days, to add another year.'}</p>`
-            : `<p class="side-desc">Studying at a school, college or university? Verify your school email address and get <strong>unlimited editor words and Editor Pro's checker limits, free for a year</strong>. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list.</p>`;
+            : `<p class="side-desc">Studying at a school, college or university? Verify your school email address and get <strong>unlimited AI Humanizer words and Editor Pro's checker limits, free for a year</strong>. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list.</p>`;
         if (st.active && !st.can_confirm) { box.innerHTML = head; return; }
         if (st.open === false) {
             box.innerHTML = st.active ? head : '<p class="side-desc">The free student plan isn\'t taking new verifications right now.</p>';

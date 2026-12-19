@@ -2,7 +2,7 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'editor' %}
 
-{% block title %}Editor · {{ site_name }}{% endblock %}
+{% block title %}AI Humanizer{% if site_name != 'AI Humanizer' %} · {{ site_name }}{% endif %}{% endblock %}
 {% block robots %}noindex, nofollow{% endblock %}
 {% block body_class %}app{% endblock %}
 
@@ -750,7 +750,7 @@
             sessionStorage.removeItem('humanizer:prefill');
             if (!inputEl.value.trim()) {
                 inputEl.value = handed;
-                toast('Your text is in the editor. Pick a tone and press Humanize.');
+                toast('Your text is in the AI Humanizer. Pick a tone and press Humanize.');
             }
         }
     } catch {}

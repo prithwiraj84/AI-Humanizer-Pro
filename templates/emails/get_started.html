@@ -1,14 +1,14 @@
 {% extends 'emails/_layout.html' %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Your first rewrite takes 10 seconds</h1>
-<p>Hi {{ username }}, your account is ready but you haven't tried the editor yet. Here's the quickest way in:</p>
+<p>Hi {{ username }}, your account is ready but you haven't tried the AI Humanizer yet. Here's the quickest way in:</p>
 <ol style="padding-left:20px;margin:0 0 8px;">
     <li style="margin-bottom:6px;">Paste a paragraph you wrote with an AI tool.</li>
     <li style="margin-bottom:6px;">Pick a tone: Standard, Professional, Casual, Academic or Mixed.</li>
     <li style="margin-bottom:6px;">Read the result side by side with your text and copy what you like.</li>
 </ol>
 {% if daily_words and daily_words != '0' %}<p>You get {{ daily_words }} free words every day.</p>{% endif %}
-{% with url = editor_url, label = 'Open the editor' %}{% include 'emails/_button.html' %}{% endwith %}
+{% with url = editor_url, label = 'Open AI Humanizer' %}{% include 'emails/_button.html' %}{% endwith %}
 <p style="font-size:13px;">Not ready to rewrite? The free <a href="{{ checker_url }}" style="color:#16171B;">AI phrase checker</a> shows which phrases sound machine-written, no rewrite needed.</p>
 {% endblock %}
 {% block footer %}We only send this once. You're getting it because you created an account on {{ business_name }}.{% endblock %}

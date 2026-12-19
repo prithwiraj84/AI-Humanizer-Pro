@@ -18,7 +18,7 @@
         <a href="/" class="brand">{{ logo() }}<span>{{ site_name }}</span>{% if site.brand_tag %}<span class="brand-tag">{{ site.brand_tag }}</span>{% endif %}</a>
         <nav class="nav-links" aria-label="Main">
             {% if not app_shell %}
-            <a href="/editor" class="nav-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}<span>Editor</span></a>
+            <a href="/editor" class="nav-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}<span>AI Humanizer</span></a>
             {% if session.get('user_id') %}
             <a href="/dashboard" class="nav-link {{ 'active' if active_page == 'dashboard' }}">{{ icon('dashboard') }}<span>Dashboard</span></a>
             {% endif %}
@@ -60,7 +60,7 @@
                         <strong>{{ session.get('username') }}</strong>
                         <small data-words-left>Words left today: …</small>
                     </div>
-                    <a href="/editor" class="menu-item menu-item-compact">{{ icon('pen') }}Editor</a>
+                    <a href="/editor" class="menu-item menu-item-compact">{{ icon('pen') }}AI Humanizer</a>
                     <a href="/dashboard" class="menu-item menu-item-compact">{{ icon('dashboard') }}Dashboard</a>
                     <a href="/dashboard?tab=api" class="menu-item menu-item-compact">{{ icon('key') }}API keys</a>
                     {% if site_flag('invites') %}<a href="/dashboard#invite" class="menu-item menu-item-compact">{{ icon('gift') }}Invite friends</a>{% endif %}
@@ -79,7 +79,7 @@
     </div>
     <div class="nav-sheet" id="navSheet" hidden>
         <div class="container nav-sheet-inner">
-            <a href="/editor" class="sheet-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}Editor</a>
+            <a href="/editor" class="sheet-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}AI Humanizer</a>
             {% if session.get('user_id') %}<a href="/dashboard" class="sheet-link {{ 'active' if active_page == 'dashboard' }}">{{ icon('dashboard') }}Dashboard</a>{% endif %}
             {% if nav_tools %}
             <div class="sheet-label">Tools</div>
@@ -106,9 +106,9 @@
 </header>
 
 {% if app_shell %}
-<aside class="app-sidebar" id="appSidebar" aria-label="Editor and tools">
+<aside class="app-sidebar" id="appSidebar" aria-label="AI Humanizer and tools">
     <nav class="side-nav">
-        <a href="/editor" class="side-link {{ 'active' if active_page == 'editor' }}" title="Editor"{% if active_page == 'editor' %} aria-current="page"{% endif %}>{{ icon('pen') }}<span>Editor</span></a>
+        <a href="/editor" class="side-link {{ 'active' if active_page == 'editor' }}" title="AI Humanizer"{% if active_page == 'editor' %} aria-current="page"{% endif %}>{{ icon('pen') }}<span>AI Humanizer</span></a>
         {% if session.get('user_id') %}
         <a href="/dashboard" class="side-link {{ 'active' if active_page == 'dashboard' }}" title="Dashboard"{% if active_page == 'dashboard' %} aria-current="page"{% endif %}>{{ icon('dashboard') }}<span>Dashboard</span></a>
         {% endif %}
@@ -129,8 +129,8 @@
 </aside>
 {% endif %}
 
-<nav class="bottom-bar" aria-label="Editor and tools">
-    <a href="/editor" class="bottom-link {{ 'active' if active_page == 'editor' }}"{% if active_page == 'editor' %} aria-current="page"{% endif %}>{{ icon('pen') }}<span>Editor</span></a>
+<nav class="bottom-bar" aria-label="AI Humanizer and tools">
+    <a href="/editor" class="bottom-link {{ 'active' if active_page == 'editor' }}"{% if active_page == 'editor' %} aria-current="page"{% endif %}>{{ icon('pen') }}<span>Humanizer</span></a>
     {% for tool in nav_tools[:3] %}
     <a href="{{ tool.href }}" class="bottom-link {{ 'active' if active_page == tool.id }}"{% if active_page == tool.id %} aria-current="page"{% endif %}>{{ icon(tool.icon) }}<span>{{ tool.short }}</span></a>
     {% endfor %}

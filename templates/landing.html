@@ -16,14 +16,14 @@
     {'q': 'What is Ultimate Humanized Mode?',
      'a': 'The strongest setting, for drafts that need the biggest change. One switch turns on every rewriting layer at full strength: more word swaps, restructured and split sentences and, where the server has the models, whole sentences reworded. It can change what a sentence says, so review the highlights before you copy.'},
     {'q': 'How much text can I submit?',
-     'a': 'Up to 20,000 characters per request, in the editor and through the API.'},
+     'a': 'Up to 20,000 characters per request, in the AI Humanizer and through the API.'},
     {'q': 'Can I use it from my own app?',
      'a': 'Yes. The REST API is a paid add-on with affordable 30-day plans priced for your region, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to /humanize. The API docs have examples in cURL, Python, Node.js and PHP.',
      'html': 'Yes. The REST API is a paid add-on with affordable 30-day plans <a href="/pricing" style="color: var(--accent-ink); font-weight: 500;">priced for your region</a>, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to <code class="inline">/humanize</code>. The <a href="/docs" style="color: var(--accent-ink); font-weight: 500;">API docs</a> have examples in cURL, Python, Node.js and PHP.'},
-    {'q': 'Is the web editor free?',
-     'a': ('Yes. Every account gets ' ~ '{:,}'.format(free_daily_words) ~ ' free words a day in the editor, plus ' ~
-           '{:,}'.format(referrer_bonus_words) ~ ' bonus words for each friend you invite who confirms their email. An API plan makes the editor unlimited.')
-          if free_daily_words else 'Yes. Rewriting text in the editor is free with an account. Only the REST API, for use from your own apps, needs a plan.'},
+    {'q': 'Is the AI Humanizer free?',
+     'a': ('Yes. Every account gets ' ~ '{:,}'.format(free_daily_words) ~ ' free words a day in the AI Humanizer, plus ' ~
+           '{:,}'.format(referrer_bonus_words) ~ ' bonus words for each friend you invite who confirms their email. An API plan makes it unlimited.')
+          if free_daily_words else 'Yes. Rewriting text in the AI Humanizer is free with an account. Only the REST API, for use from your own apps, needs a plan.'},
     {'q': 'Are there free tools without an account?',
      'a': 'Yes. The AI phrase checker highlights phrases that sound machine-written and suggests plainer ones, and the word counter shows words, characters, reading and speaking time, readability and keyword density. Both are free and need no sign-up.'},
 ] %}
@@ -52,7 +52,7 @@
         <div class="nav-right">
             {% if logged_in %}
             <a href="/dashboard" class="btn btn-ghost btn-sm">Dashboard</a>
-            <a href="/editor" class="btn btn-primary btn-sm">Open editor {{ icon('arrow-right') }}</a>
+            <a href="/editor" class="btn btn-primary btn-sm">Open AI Humanizer {{ icon('arrow-right') }}</a>
             {% else %}
             <a href="/login" class="btn btn-ghost btn-sm">Sign in</a>
             <a href="/signup" class="btn btn-primary btn-sm">Get started</a>
@@ -70,7 +70,7 @@
             <p class="lede reveal" style="--d: 2">{% if site.landing_subheadline %}{{ site.landing_subheadline }}{% else %}{{ site_name }} rewrites stiff, machine-sounding text in the tone you choose, then highlights every change so you stay in control of the final words.{% endif %}</p>
             <div class="hero-ctas reveal" style="--d: 3">
                 {% if logged_in %}
-                <a href="/editor" class="btn btn-primary btn-lg">Open the editor {{ icon('arrow-right') }}</a>
+                <a href="/editor" class="btn btn-primary btn-lg">Open AI Humanizer {{ icon('arrow-right') }}</a>
                 {% else %}
                 <a href="/signup" class="btn btn-primary btn-lg">Start for free {{ icon('arrow-right') }}</a>
                 {% endif %}
@@ -133,7 +133,7 @@
             <div class="fact"><div class="fact-num"><span data-count="20">0</span><small>K</small></div><div class="fact-label">Characters per request</div></div>
             <div class="fact"><div class="fact-num"><span data-count="130">0</span><small>+</small></div><div class="fact-label">AI-style words and phrases rewritten</div></div>
             {% if free_daily_words >= 1000 %}
-            <div class="fact"><div class="fact-num"><span data-count="{{ free_daily_words // 1000 }}">0</span><small>K</small></div><div class="fact-label">Free words every day in the editor</div></div>
+            <div class="fact"><div class="fact-num"><span data-count="{{ free_daily_words // 1000 }}">0</span><small>K</small></div><div class="fact-label">Free AI Humanizer words every day</div></div>
             {% else %}
             <div class="fact"><div class="fact-num"><span data-count="2">0</span></div><div class="fact-label">Free writing tools, no sign-up needed</div></div>
             {% endif %}
@@ -391,7 +391,7 @@
             <div class="lp-head sr">
                 <span class="eyebrow">Pricing</span>
                 <h2 class="lp-title">Plans that <em>fit your budget</em>.</h2>
-                <p class="lede">The editor is free, Editor Pro makes it unlimited, and students get it free. Developers can call the API from their own apps, with plans priced for where you are.</p>
+                <p class="lede">The AI Humanizer is free, Editor Pro makes it unlimited, and students get it free. Developers can call the API from their own apps, with plans priced for where you are.</p>
             </div>
             <div class="sr">
                 {% include '_pricing_cards.html' %}
@@ -425,7 +425,7 @@
             <p>Create a free account and humanize your first draft in under a minute.</p>
             <div class="hero-ctas">
                 {% if logged_in %}
-                <a href="/editor" class="btn btn-primary btn-lg">Open the editor {{ icon('arrow-right') }}</a>
+                <a href="/editor" class="btn btn-primary btn-lg">Open AI Humanizer {{ icon('arrow-right') }}</a>
                 {% else %}
                 <a href="/signup" class="btn btn-primary btn-lg">Create free account {{ icon('arrow-right') }}</a>
                 <a href="/login" class="btn btn-secondary btn-lg">Sign in</a>
@@ -443,9 +443,9 @@
                 <p>Rewrite AI-generated drafts in a natural, human voice, with every change visible.</p>
             </div>
             <div>
-                <h4>Product</h4>
+                <h3>Product</h3>
                 <ul>
-                    <li><a href="/editor">Editor</a></li>
+                    <li><a href="/editor">AI Humanizer</a></li>
                     {% for tool in nav_tools %}<li><a href="{{ tool.href }}">{{ tool.name }}</a></li>
                     {% endfor %}
                     <li><a href="/pricing">Pricing</a></li>
@@ -454,7 +454,7 @@
                 </ul>
             </div>
             <div>
-                <h4>Developers</h4>
+                <h3>Developers</h3>
                 <ul>
                     <li><a href="/docs">API docs</a></li>
                     <li><a href="/docs#examples">Code examples</a></li>
@@ -462,7 +462,7 @@
                 </ul>
             </div>
             <div>
-                <h4>Legal</h4>
+                <h3>Legal</h3>
                 <ul>
                     <li><a href="/terms">Terms</a></li>
                     <li><a href="/refunds">Refunds</a></li>

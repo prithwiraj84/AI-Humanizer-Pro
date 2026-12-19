@@ -73,16 +73,25 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 HISTORY_DAYS = 30
 DICTIONARY_MAX = 1000
 
-# The AI detector's bands (measured on the 8-bit model; see the README)
+# The AI detector's bands, for the 8-bit model with the refitted final layer (data/detector_head.json; see the README).
+# Thresholds were chosen on one half of the labelled texts ("Likely AI": at most 3% of human texts; "Likely human":
+# at most 2% of AI texts); texts under SHORT_WORDS words get their own, as short texts score less steadily.
 DETECT_MIN_WORDS = 50
-AI_AT = 0.99
-HUMAN_BELOW = 0.20
-# Rates on the held-out half of the labelled texts (the other half set the two thresholds): human-written answers,
-# encyclopedia-style answers and pre-2020 arXiv abstracts; ChatGPT answers and AI drafts; our humanizer's outputs
+AI_AT = 0.48
+HUMAN_BELOW = 0.21
+SHORT_WORDS = 100
+SHORT_AI_AT = 0.59
+SHORT_HUMAN_BELOW = 0.12
+# Rates on the other half (19 Dec 2026): human texts (news, essays, reviews, stories, abstracts, answers to questions);
+# AI texts by ChatGPT and by 2024-25 models (Claude 3.5, GPT-4o, Gemini 1.5, Llama 3, Mistral, DeepSeek-V3); our
+# humanizer's outputs. Chat: 300 real ChatGPT answers (GPT-3.5 and GPT-4, from WildChat) the detector never saw.
 CALIBRATION = {
-    'human_texts': 519, 'human_flagged': 2.7, 'human_unclear': 38.5, 'human_cleared': 58.8,
-    'ai_texts': 480, 'ai_caught': 98.1, 'humanized_texts': 180, 'humanized_flagged': 100.0,
+    'human_texts': 819, 'human_flagged': 2.9, 'human_unclear': 10.6, 'human_cleared': 86.4,
+    'ai_texts': 810, 'ai_caught': 97.3, 'ai_cleared': 1.0, 'modern_texts': 330, 'modern_caught': 94.5,
+    'chat_texts': 300, 'chat_caught': 93.7, 'chat_cleared': 2.3, 'chat_caught_before': 79.7,
+    'humanized_texts': 180, 'humanized_flagged': 100.0,
     'model': 'fakespot-ai/roberta-base-ai-text-detection-v1', 'license': 'Apache 2.0',
+    'head_license': 'CC BY-SA 4.0',
 }
 # Planted-passage test (19 Dec 2026): 150 arXiv abstracts or ~50-word stretches of them, put into unrelated text
 # copied, lightly edited (about 1 word in 8 dropped, neighbours swapped) or rewritten by our humanizer; 100 clean texts
@@ -93,8 +102,10 @@ PLAGIARISM_MEASURED = {
 }
 # Held out from development: false alarms on 20,823 words of clean human text (Wikipedia, arXiv abstracts, our own
 # samples), and 261 sentences from arXiv abstracts with one planted error each
-GRAMMAR_MEASURED = {'false_alarms_per_1000': 4.0, 'planted': 261, 'caught': 255, 'caught_pct': 98,
-                    'model_extra_alarms_per_1000': 1.2}
+# Measured 2026-12-19 on 42,788 words of clean, edited text (essays, arXiv abstracts, Wikipedia) with 276 planted
+# mistakes; learner sentences: 60 written apart from development, scored once before any rule was fitted to them
+GRAMMAR_MEASURED = {'false_alarms_per_1000': 3.2, 'planted': 276, 'caught': 271, 'caught_pct': 98,
+                    'model_extra_alarms_per_1000': 0.1, 'learner_sentences': 60, 'learner_caught': 54}
 
 _deps = {}
 
@@ -437,8 +448,16 @@ def check_job(key):
 #   AI DETECTOR
 # ==========================================
 
-def band_of(score):
-    return 'ai' if score >= AI_AT else 'human' if score < HUMAN_BELOW else 'unclear'
+def thresholds_for(words=None):
+    """(Likely AI at or above, Likely human below) for a text of this many words."""
+    if words is not None and words < SHORT_WORDS:
+        return SHORT_AI_AT, SHORT_HUMAN_BELOW
+    return AI_AT, HUMAN_BELOW
+
+
+def band_of(score, words=None):
+    ai_at, human_below = thresholds_for(words)
+    return 'ai' if score >= ai_at else 'human' if score < human_below else 'unclear'
 
 
 BAND_LABELS = {'ai': 'Likely AI', 'unclear': 'Unclear', 'human': 'Likely human'}
@@ -464,13 +483,15 @@ def signals(text):
 
 def detector_result(text, reading):
     score = reading['score']
-    band = band_of(score)
+    words = engage.count_words(text)
+    band = band_of(score, words)
+    ai_at, human_below = thresholds_for(words)
     return {
         'score': round(score, 4), 'percent': round(score * 100, 1), 'band': band, 'label': BAND_LABELS[band],
-        'words': engage.count_words(text), 'tokens': reading['tokens'],
-        'paragraphs': [{'start': p['start'], 'end': p['end'], 'score': round(p['score'], 4), 'band': band_of(p['score'])}
-                       for p in reading['paragraphs']],
-        'signals': signals(text), 'thresholds': {'ai': AI_AT, 'human': HUMAN_BELOW}, 'calibration': CALIBRATION,
+        'words': words, 'tokens': reading['tokens'],
+        'paragraphs': [{'start': p['start'], 'end': p['end'], 'score': round(p['score'], 4),
+                        'band': band_of(p['score'], words)} for p in reading['paragraphs']],
+        'signals': signals(text), 'thresholds': {'ai': ai_at, 'human': human_below}, 'calibration': CALIBRATION,
     }
 
 
@@ -550,7 +571,8 @@ def ai_detector_page():
     user, level = _account()
     return render_template('ai_detector.html', available=toolmodels.detector.available(), limits=limits_for('detect', level),
                            all_limits=LIMITS['detect'], cal=CALIBRATION, min_words=DETECT_MIN_WORDS,
-                           ai_at=AI_AT, human_below=HUMAN_BELOW, max_chars=MAX_CHARS)
+                           ai_at=AI_AT, human_below=HUMAN_BELOW, short_words=SHORT_WORDS, short_ai_at=SHORT_AI_AT,
+                           short_human_below=SHORT_HUMAN_BELOW, max_chars=MAX_CHARS)
 
 
 @bp.route('/api/tools/ai-detect', methods=['POST'])
@@ -694,7 +716,7 @@ def grammar_api():
     if error:
         return error
     style = data.get('style') is True
-    deep = data.get('deep') is True and user is not None and toolmodels.grammar.available()
+    deep = data.get('deep') is True and toolmodels.grammar.available()
     extra = _user_words(user['id']) if user else []
     if user is not None and (words > SYNC_WORDS['grammar'] or (deep and words > 800)):
         started = _start_job(user['id'], _grammar_job, text, extra, style, deep)

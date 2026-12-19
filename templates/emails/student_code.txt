@@ -1,6 +1,6 @@
 Your student plan code: {{ code }}
 
 Hi {{ username }}, enter this code on your {{ business_name }} dashboard to start your free student plan
-(unlimited editor words for a year). It expires in {{ minutes }} minutes.
+(unlimited AI Humanizer words for a year). It expires in {{ minutes }} minutes.
 
 If you didn't ask for this, ignore this email; nothing changes.

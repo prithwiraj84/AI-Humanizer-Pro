@@ -451,6 +451,13 @@ def mail():
     return jsonify(mail_status())
 
 
+@bp.route('/api/mail/check')
+@admin_required
+def mail_check():
+    """Why emails may land in spam: the sender address and its domain's DNS records (looked up when asked)."""
+    return jsonify(mailer.deliverability())
+
+
 @bp.route('/api/mail/test', methods=['POST'])
 @admin_required
 def mail_test():

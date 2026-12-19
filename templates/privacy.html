@@ -37,7 +37,7 @@
         <header class="docs-hero reveal">
             <span class="eyebrow">Legal</span>
             <h1 class="display">Privacy policy</h1>
-            <p class="lede">Last updated 19 December 2026. This policy explains what personal data {{ business_name }} collects when you use {{ site_url.split('://')[-1] }}, the editor and the API, why we collect it, and the choices and rights you have.</p>
+            <p class="lede">Last updated 19 December 2026. This policy explains what personal data {{ business_name }} collects when you use {{ site_url.split('://')[-1] }}, the AI Humanizer and the API, why we collect it, and the choices and rights you have.</p>
 
             <div class="card legal-summary">
                 <strong>The short version</strong>
@@ -82,11 +82,11 @@
                 <li><strong>API keys:</strong> a one-way hash of each key and its first 12 characters (so you can tell keys apart), its name, creation date and whether it is active or revoked.</li>
                 <li><strong>API usage records:</strong> for each API request, the time, endpoint, status, processing time and, for failures, the type of error. These records never contain the text you sent.</li>
                 <li><strong>Email confirmation:</strong> whether you have confirmed your email address. We email a 6-digit code (stored only as a one-way hash, valid for 15 minutes, deleted once used) and a signed link, which isn’t stored and is set to expire after 3 days.</li>
-                <li><strong>Editor usage:</strong> for each rewrite in the editor, the time, the number of words, the tone, whether Ultimate mode was on, how much changed and how long it took, never the text itself. We use this for your free daily words and the stats on your dashboard (words this week, time saved, most-used tone). We also keep your bonus-word balance.</li>
+                <li><strong>AI Humanizer usage:</strong> for each rewrite in the AI Humanizer, the time, the number of words, the tone, whether Ultimate mode was on, how much changed and how long it took, never the text itself. We use this for your free daily words and the stats on your dashboard (words this week, time saved, most-used tone). We also keep your bonus-word balance.</li>
                 <li><strong>Ratings:</strong> if you rate a result, your rating, the reasons you pick, any comment, the tone and word count. The original and rewritten text are included only if you tick the box to send them.</li>
                 <li><strong>Share links:</strong> if you create one, the original and rewritten text, the tone, and how many times the link was opened.</li>
                 <li><strong>Account status:</strong> if we suspend an account for breaking our terms, the date and the reason.</li>
-                <li><strong>Editor plan:</strong> whether you have Editor Pro or the student plan, how you got it (paid, student or given by us), its billing period and end date, and whether we've sent a renewal reminder.</li>
+                <li><strong>AI Humanizer plan:</strong> whether you have Editor Pro or the student plan, how you got it (paid, student or given by us), its billing period and end date, and whether we've sent a renewal reminder.</li>
                 <li><strong>Checker usage:</strong> how many AI-detector and plagiarism checks you ran each day (counts only), for the daily limits.</li>
                 <li><strong>Plagiarism check history:</strong> each plagiarism check you run is kept for 30 days so you can reopen its report and download the PDF: the text you checked, the report, the options you chose and the names of the sources you added (not the sources' text). You can delete a check sooner from the checker page.</li>
                 <li><strong>Plagiarism fingerprints:</strong> unless you untick “Save fingerprints of this text”, we keep a list of one-way hashes of short word sequences from the text you checked, with the date, the word count and your account ID. They can't be turned back into your text. Later checks by other people are compared with them; a match tells them only that a document checked here on a certain date had similar wording, never whose it was or any of its text.</li>
@@ -107,13 +107,13 @@
 
         <section id="your-text" class="doc-section">
             <h2>3. The text you rewrite</h2>
-            <p>Text you send to the editor or the API is processed in our server’s memory to produce the result and is discarded as soon as the response is sent. It isn’t written to our database or logs, never used to train any model, and never shared with anyone, with two exceptions that only happen when you choose them:</p>
+            <p>Text you send to the AI Humanizer or the API is processed in our server’s memory to produce the result and is discarded as soon as the response is sent. It isn’t written to our database or logs, never used to train any model, and never shared with anyone, with two exceptions that only happen when you choose them:</p>
             <ul>
                 <li><strong>Share links.</strong> When you click Share, we store the original and the rewrite so that anyone with the link can see them. The link stops working and the text is deleted after 30 days, or straight away when you delete the link from your dashboard. Share pages ask search engines not to index them.</li>
                 <li><strong>Ratings with text.</strong> When you rate a result you can tick a box to send the text with your rating, so we can see what went wrong. Only our staff can read it; it is used to improve the rewriting and is removed after 180 days (the rating itself stays).</li>
             </ul>
             <p>The AI detector, the grammar checker and the free AI phrase checker work the same way: your text is checked in memory on our own server and discarded. Long checks run as a background job, kept in memory only until you collect the result (at most a few minutes). The plagiarism checker is different only in what you choose: its reports are kept in your history for 30 days and, unless you untick it, fingerprints of the text are kept (see section 2). Sources you add to a plagiarism check are compared in memory and never stored. Uploaded files (.docx, .pdf, .txt) are read in memory and not saved. The word counter runs entirely in your browser; its text never reaches our server. If something fails while processing, our error logs record only the type of error and where in our code it happened, not its message, because messages could quote your text.</p>
-            <p>To let you reopen recent work, the editor saves your six most recent results (the original and rewritten text) in your own browser’s local storage, separately for each account, so other people who sign in on the same browser don’t see them. This stays on your device, and you can delete it with “Clear history” in the editor or through your browser settings.</p>
+            <p>To let you reopen recent work, the AI Humanizer saves your six most recent results (the original and rewritten text) in your own browser’s local storage, separately for each account, so other people who sign in on the same browser don’t see them. This stays on your device, and you can delete it with “Clear history” in the AI Humanizer or through your browser settings.</p>
         </section>
 
         <section id="how-we-use" class="doc-section">
@@ -125,7 +125,7 @@
                         <thead><tr><th>Purpose</th><th>Information used</th><th>Legal basis (GDPR)</th></tr></thead>
                         <tbody>
                             <tr><td>Create your account and sign you in</td><td>Account details, Google/GitHub sign-in data, session cookie</td><td>Contract</td></tr>
-                            <tr><td>Provide the editor and the API</td><td>Your text (in memory only), API keys, plan and usage</td><td>Contract</td></tr>
+                            <tr><td>Provide the AI Humanizer and the API</td><td>Your text (in memory only), API keys, plan and usage</td><td>Contract</td></tr>
                             <tr><td>Sell API plans, pay-as-you-go requests and Editor Pro, renew plans you set to renew, apply coupons and keep payment records</td><td>Payment records, email, name</td><td>Contract; legal obligation (tax and accounting)</td></tr>
                             <tr><td>Issue invoices and receipts</td><td>Invoices, billing details, email, name</td><td>Contract; legal obligation (GST and accounting)</td></tr>
                             <tr><td>Run the AI detector, grammar and plagiarism checkers, keep your plagiarism reports and your dictionary, and apply daily limits</td><td>Your text (in memory, or in your history for plagiarism checks), checker counts, your dictionary</td><td>Contract</td></tr>
@@ -154,9 +154,9 @@
                         <thead><tr><th>Name</th><th>Type</th><th>Purpose</th><th>Kept for</th></tr></thead>
                         <tbody>
                             <tr><td><span class="param">session</span></td><td>Essential cookie</td><td>Keeps you signed in, and holds short-lived sign-in and checkout state. Signed so it can’t be tampered with, and not readable by scripts.</td><td>Until you sign out or close your browser</td></tr>
-                            <tr><td><span class="param">ai_humanizer_history:</span><wbr><span class="param">&lt;account number&gt;</span></td><td>Local storage</td><td>Your last six editor results, on your device only, kept separately for each account</td><td>Until you clear it</td></tr>
-                            <tr><td><span class="param">humanizer:tour-done</span></td><td>Local storage</td><td>Remembers that you have seen the editor’s short tour</td><td>Until you clear it</td></tr>
-                            <tr><td><span class="param">humanizer:prefill</span></td><td>Session storage</td><td>Carries your text from a free tool to the editor when you click “Fix with humanizer”; removed as soon as the editor opens</td><td>Until the editor opens or the tab closes</td></tr>
+                            <tr><td><span class="param">ai_humanizer_history:</span><wbr><span class="param">&lt;account number&gt;</span></td><td>Local storage</td><td>Your last six AI Humanizer results, on your device only, kept separately for each account</td><td>Until you clear it</td></tr>
+                            <tr><td><span class="param">humanizer:tour-done</span></td><td>Local storage</td><td>Remembers that you have seen the AI Humanizer’s short tour</td><td>Until you clear it</td></tr>
+                            <tr><td><span class="param">humanizer:prefill</span></td><td>Session storage</td><td>Carries your text from a free tool to the AI Humanizer when you click “Fix with humanizer”; removed as soon as the AI Humanizer opens</td><td>Until the AI Humanizer opens or the tab closes</td></tr>
                             <tr><td>App cache (service worker)</td><td>Cache storage</td><td>Keeps the site’s own styles, script, icons and offline page so it can install as an app and show a page when you’re offline. It never stores your text or account pages.</td><td>Until the site updates or you clear site data</td></tr>
                             <tr><td>Razorpay cookies</td><td>Third-party, essential</td><td>Set by Razorpay only when you open the checkout, to process the payment and prevent fraud</td><td>As set by Razorpay</td></tr>
                         </tbody>
@@ -175,7 +175,7 @@
                         <tbody>
                             <tr><td>Our cloud hosting provider (currently Render) and our database provider</td><td>Run our servers and store our database</td><td>The information described in this policy, stored on our behalf</td></tr>
                             <tr><td>Razorpay Software Private Limited</td><td>Processes payments</td><td>Your name, email, the amount, and the payment details you enter in the checkout</td></tr>
-                            <tr><td>Google, or Brevo (Sendinblue SAS)</td><td>Sign-in with Google (if you choose it), delivering our emails (through Gmail or Brevo, whichever our server is set up with) and serving web fonts (Google Fonts)</td><td>Sign-in data; your email address and the content of our emails to you (such as reset codes, receipts and invoices); your IP address when fonts load</td></tr>
+                            <tr><td>Google, or Brevo (Sendinblue SAS)</td><td>Sign-in with Google (if you choose it) and delivering our emails (through Gmail or Brevo, whichever our server is set up with)</td><td>Sign-in data; your email address and the content of our emails to you (such as reset codes, receipts and invoices)</td></tr>
                             <tr><td>Cloudflare, Inc.</td><td>Checks that sign-ups come from people, not bots (Turnstile), without tracking cookies or puzzles</td><td>Technical signals from your browser and your IP address while you fill in the sign-up form</td></tr>
                             <tr><td>GitHub</td><td>Sign-in (if you choose it)</td><td>Sign-in data</td></tr>
                         </tbody>
@@ -208,7 +208,7 @@
                             <tr><td>School email and student plan</td><td>Until the plan ends and your account is deleted</td></tr>
                             <tr><td>Daily checker counters</td><td>Deleted after 7 days</td></tr>
                             <tr><td>Codes for account deletion and the student plan</td><td>Valid for 15 minutes; deleted after use or shortly after expiring</td></tr>
-                            <tr><td>Editor usage records (numbers only) and bonus words</td><td>Until your account is deleted; daily word counters are deleted after 7 days</td></tr>
+                            <tr><td>AI Humanizer usage records (numbers only) and bonus words</td><td>Until your account is deleted; daily word counters are deleted after 7 days</td></tr>
                             <tr><td>Email confirmation codes</td><td>Valid for 15 minutes; deleted after use or shortly after expiring</td></tr>
                             <tr><td>Account details, API keys (including revoked keys), plan, pay-as-you-go balance, usage, referral records and billing details</td><td>Until your account is deleted</td></tr>
                             <tr><td>Payment records and invoices</td><td>As long as tax and accounting laws require; in India, generally up to 8 years</td></tr>
@@ -217,7 +217,7 @@
                             <tr><td>Failed sign-in records</td><td>Deleted automatically shortly after 15 minutes</td></tr>
                             <tr><td>Password-reset codes</td><td>Valid for 10 minutes; deleted after use or shortly after expiring</td></tr>
                             <tr><td>Server logs</td><td>Kept by our hosting provider for a limited period</td></tr>
-                            <tr><td>Editor history in your browser</td><td>Until you clear it</td></tr>
+                            <tr><td>AI Humanizer history in your browser</td><td>Until you clear it</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -251,7 +251,7 @@
                 <li><strong>Grievance redressal:</strong> raise a complaint with our Grievance Officer, and escalate it to the Data Protection Board of India, or to your local data protection authority in the EU or UK.</li>
                 <li><strong>California residents:</strong> the rights to know, delete and correct, and not to be discriminated against for using them. We do not sell or share personal information as those terms are defined in California law.</li>
             </ul>
-            <p>To use any of these rights, {% if contact_email %}email <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}contact us through the <a href="/contact">contact page</a>{% endif %} from the email address on your account, so we can confirm it is you. It is free, and we reply within 30 days, or sooner where the law requires. You can also do much of this yourself: download your data and delete your account from the Account tab of your dashboard, revoke API keys, delete plagiarism checks, and clear your editor history in the editor.</p>
+            <p>To use any of these rights, {% if contact_email %}email <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}contact us through the <a href="/contact">contact page</a>{% endif %} from the email address on your account, so we can confirm it is you. It is free, and we reply within 30 days, or sooner where the law requires. You can also do much of this yourself: download your data and delete your account from the Account tab of your dashboard, revoke API keys, delete plagiarism checks, and clear your AI Humanizer history on its page.</p>
         </section>
 
         <section id="children" class="doc-section">

@@ -2,18 +2,9 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'word-counter' %}
 
-{% block title %}Free Word Counter: words, characters, reading and speaking time · {{ site_name }}{% endblock %}
-{% block description %}Count words, characters, sentences and paragraphs as you type. See reading and speaking time, readability, keyword density and length limits for posts and meta tags. Free and private.{% endblock %}
+{% block title %}Free Word Counter with Reading Time · {{ site_name }}{% endblock %}
+{% block description %}Count words, characters and sentences as you type, with reading and speaking time, readability, keyword density and post limits. Free.{% endblock %}
 {% block body_class %}app{% endblock %}
-
-{% block head %}
-<script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "WebApplication", "name": "Word Counter", "applicationCategory": "UtilitiesApplication",
- "operatingSystem": "Any", "url": "{{ site_url }}/word-counter", "isAccessibleForFree": true,
- "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
- "description": "Counts words, characters, sentences and paragraphs, with reading time, speaking time, readability and keyword density."}
-</script>
-{% endblock %}
 
 {% block body %}
 {% include '_nav.html' %}
@@ -90,6 +81,20 @@
             <div class="card-body limits" id="limits"></div>
         </div>
     </section>
+
+    {% with tool = {'name': 'Word Counter', 'short': 'word counter', 'path': '/word-counter',
+    'description': 'Counts words, characters, sentences and paragraphs as you type, with reading time, speaking time, readability and keyword density.',
+    'features': ['Words, characters, sentences and paragraphs', 'Reading and speaking time', 'Flesch reading ease and grade', 'Keyword density', 'Social post length limits']},
+  faqs = [
+    {'q': 'How is reading time worked out?',
+     'a': 'From the word count, at 238 words a minute, a typical adult silent reading speed. Speaking time uses 150 words a minute.'},
+    {'q': 'What does the readability score mean?',
+     'a': 'It is the Flesch reading ease score, from 0 to 100: higher is easier. 65 and above reads easily; below 30 reads like an academic paper. The grade is the US school grade (Flesch–Kincaid) a reader needs to follow the text.'},
+    {'q': 'Is my text sent anywhere?',
+     'a': 'No. Everything is counted in your browser, and your text never leaves this page.'},
+    {'q': 'Can it check length limits for social posts?',
+     'a': 'Yes. The length limits card shows how your text fits common post and description limits, counted in characters.'},
+  ] %}{% include '_tool_faq.html' %}{% endwith %}
 </main>
 
 {% include '_footer.html' %}

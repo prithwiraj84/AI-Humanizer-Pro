@@ -2,12 +2,12 @@
 {% block content %}
 {% if student %}
 <h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Your student plan ends on {{ end_date }}</h1>
-<p>Hi {{ username }}, your free student plan (unlimited editor words) ends on {{ end_date }}. To keep it for another year, confirm your school email{% if school_email %} ({{ school_email }}){% endif %} again from your dashboard. It takes a minute: we email you a code.</p>
+<p>Hi {{ username }}, your free student plan (unlimited AI Humanizer words) ends on {{ end_date }}. To keep it for another year, confirm your school email{% if school_email %} ({{ school_email }}){% endif %} again from your dashboard. It takes a minute: we email you a code.</p>
 <p>If you've left school, nothing else happens: your account goes back to the free daily words.</p>
 {% with url = dashboard_url, label = 'Renew my student plan' %}{% include 'emails/_button.html' %}{% endwith %}
 {% else %}
 <h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Your Editor Pro plan ends on {{ end_date }}</h1>
-<p>Hi {{ username }}, your Editor Pro plan (unlimited editor words and higher checker limits) ends on {{ end_date }}. After that your account goes back to the free daily words.</p>
+<p>Hi {{ username }}, your Editor Pro plan (unlimited AI Humanizer words and higher checker limits) ends on {{ end_date }}. After that your account goes back to the free daily words.</p>
 <p>Renewing before then adds to your remaining days.</p>
 {% with url = pricing_url, label = 'Renew Editor Pro' %}{% include 'emails/_button.html' %}{% endwith %}
 {% endif %}

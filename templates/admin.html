@@ -35,7 +35,7 @@
             <div class="kpi-foot" id="kRevenueFoot">After refunds</div>
         </div>
         <div class="card kpi reveal" style="--d: 4">
-            <div class="kpi-head">Editor words today<span class="kpi-icon">{{ icon('activity') }}</span></div>
+            <div class="kpi-head">AI Humanizer words today<span class="kpi-icon">{{ icon('activity') }}</span></div>
             <div class="kpi-value" id="kEditor">—</div>
             <div class="kpi-foot" id="kEditorFoot">&nbsp;</div>
         </div>
@@ -126,7 +126,7 @@
         <div class="card">
             <div class="card-head"><div class="card-title">{{ icon('pen') }}Editor Pro prices</div><span class="hint" id="plansHint"></span></div>
             <div class="card-body">
-                <p class="side-desc">Unlimited editor words and higher checker limits, sold separately from API plans. Set a monthly price for each region; yearly costs 10 months. Leave a region empty to not sell Editor Pro there. Students get it free either way.</p>
+                <p class="side-desc">Unlimited AI Humanizer words and higher checker limits, sold separately from API plans. Set a monthly price for each region; yearly costs 10 months. Leave a region empty to not sell Editor Pro there. Students get it free either way.</p>
             </div>
             <div id="planPrices"></div>
         </div>
@@ -216,6 +216,17 @@
             <div class="card-foot">
                 <span class="hint">Sends a short test email to your own address.</span>
                 <button class="btn btn-secondary btn-sm" type="button" id="mailTestBtn">Send a test email</button>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-head"><div class="card-title">{{ icon('shield') }}Inbox or spam?</div></div>
+            <div class="card-body">
+                <p class="side-desc">Whether mail lands in the inbox depends mostly on the sender address and its domain's SPF, DKIM and DMARC records. This looks them up (over DNS) and says what to fix.</p>
+                <div id="mailCheck"></div>
+            </div>
+            <div class="card-foot">
+                <span class="hint">Changes to DNS records can take a few hours to show.</span>
+                <button class="btn btn-secondary btn-sm" type="button" id="mailCheckBtn">Check the sender</button>
             </div>
         </div>
     </section>
@@ -453,7 +464,7 @@
                     <dt>Referral code</dt><dd class="mono">${escapeHtml(u.referral_code || '—')}</dd>
                     <dt>Referred by</dt><dd>${u.referred_by ? `<a href="#" onclick="openUser(${u.referred_by.id}); return false;">${escapeHtml(u.referred_by.email)}</a>` : '—'}</dd>
                     <dt>Billing details</dt><dd>${d.billing_profile ? escapeHtml([d.billing_profile.business_name, d.billing_profile.gstin, d.billing_profile.state_code].filter(Boolean).join(' · ') || '—') : '—'}</dd>
-                    <dt>Editor</dt><dd>${ed.words.toLocaleString()} words in ${ed.runs.toLocaleString()} rewrites · last ${escapeHtml(fmtDate(ed.last_used))}</dd>
+                    <dt>AI Humanizer</dt><dd>${ed.words.toLocaleString()} words in ${ed.runs.toLocaleString()} rewrites · last ${escapeHtml(fmtDate(ed.last_used))}</dd>
                     <dt>Words left</dt><dd>${q.unlimited ? 'Unlimited' : `${q.daily_left.toLocaleString()} today + ${q.bonus.toLocaleString()} bonus`}${ed.live_shares ? ` · ${ed.live_shares} share link${ed.live_shares === 1 ? '' : 's'}` : ''}</dd>
                     <dt>Status</dt><dd>${u.suspended ? `<span class="pill pill-danger">Suspended</span> <span class="muted">${escapeHtml(fmtTime(u.suspended_at))}${u.suspended_reason ? ' · ' + escapeHtml(u.suspended_reason) : ''}</span>` : '<span class="pill pill-success">Active</span>'}</dd>
                 </dl>
@@ -481,7 +492,7 @@
                         </div>
                     </div>
                     <div class="admin-action">
-                        <label class="label" for="grantWords">Add editor bonus words</label>
+                        <label class="label" for="grantWords">Add AI Humanizer bonus words</label>
                         <div class="admin-action-row">
                             <input class="input input-sm" type="number" id="grantWords" min="1" placeholder="e.g. 10000">
                             <button class="btn btn-secondary btn-sm" type="button" onclick="grantWords(${u.id}, this)">Add</button>
@@ -719,7 +730,7 @@
                     <td class="cell-actions">${f.input ? `<button class="btn btn-ghost btn-sm" type="button" onclick="toggleRatingText(this)">Text</button>` : ''}</td>
                 </tr>
                 ${f.input ? `<tr class="rating-text" hidden><td colspan="6"><div class="rating-pair"><div><div class="detail-title">Their text</div><p>${escapeHtml(f.input)}</p></div><div><div class="detail-title">Result</div><p>${escapeHtml(f.output || '')}</p></div></div></td></tr>` : ''}`),
-                'No ratings yet. They appear when people rate a result in the editor.');
+                'No ratings yet. They appear when people rate a result in the AI Humanizer.');
         } catch (e) { toast(e.message, 'error'); }
     }
     function toggleRatingText(button) {
@@ -731,7 +742,7 @@
     function renderMail(m) {
         const rows = [
             ['Status', m.configured ? `<span class="pill pill-success">Set up</span> ${escapeHtml(m.description || '')}` : '<span class="pill pill-danger">Not set up</span>'],
-            ['Email verification', m.verification_required ? 'Required: new accounts enter a 6-digit code before using the editor' : 'Off: new accounts aren\'t asked for a code'],
+            ['Email verification', m.verification_required ? 'Required: new accounts enter a 6-digit code before using the AI Humanizer' : 'Off: new accounts aren\'t asked for a code'],
             ['Last sent', escapeHtml(m.last_sent_at ? fmtTime(m.last_sent_at) : 'Nothing since the server started')],
             ['Last error', m.last_error ? `<span class="text-danger">${escapeHtml(m.last_error)}</span> <span class="muted">${escapeHtml(fmtTime(m.last_error_at))}</span>` : 'None'],
         ];
@@ -741,6 +752,18 @@
     async function loadMail() {
         try { renderMail(await api('/admin/api/mail')); } catch (e) { toast(e.message, 'error'); }
     }
+    document.getElementById('mailCheckBtn').addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+            const r = await api('/admin/api/mail/check');
+            const pill = { ok: 'pill-success', warn: 'pill-accent', bad: 'pill-danger', unknown: 'pill-neutral' };
+            const word = { ok: 'OK', warn: 'Could be better', bad: 'Fix this', unknown: 'Not checked' };
+            document.getElementById('mailCheck').innerHTML = `<dl class="dl">${r.checks.map(c => `<dt>${escapeHtml(c.name)}</dt>
+                <dd><span class="pill ${pill[c.status] || 'pill-neutral'}">${word[c.status] || escapeHtml(c.status)}</span> ${escapeHtml(c.detail)}
+                ${c.fix ? `<div class="hint-text">${escapeHtml(c.fix)}</div>` : ''}</dd>`).join('')}</dl>`;
+        } catch (error) { toast(error.message, 'error'); } finally { button.disabled = false; }
+    });
     document.getElementById('mailTestBtn').addEventListener('click', async (e) => {
         const button = e.currentTarget;
         button.disabled = true;

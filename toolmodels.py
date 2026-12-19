@@ -2,7 +2,9 @@
 The models behind the AI detector and the grammar checker, run on this server (no outside service):
 - data/detector/ (or DETECTOR_DIR): fakespot-ai/roberta-base-ai-text-detection-v1, a RoBERTa-base classifier of
   human-written vs AI-generated English (Apache 2.0), in CTranslate2's 8-bit format: about 130 MB on disk and
-  150 MB of memory while loaded.
+  150 MB of memory while loaded. Its final layer is replaced by data/detector_head.json (DETECTOR_HEAD), refitted in
+  round 20 on texts by 2024-25 models and ChatGPT answers: the original layer let a fifth of real ChatGPT answers
+  through as "Unclear". checks.py's thresholds are set for this layer, so the detector won't load without it.
 - data/grammar/ (or GRAMMAR_DIR): visheratin/t5-efficient-mini-grammar-correction (MIT), a small T5 that returns a
   sentence with its grammar and spelling corrected: about 33 MB on disk and 60 MB of memory.
 Both are built by scripts/build_paraphraser.py --detector --grammar and uploaded as data/detector.zip and
@@ -26,6 +28,7 @@ logger = logging.getLogger(__name__)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DETECTOR_DIR = os.environ.get('DETECTOR_DIR') or os.path.join(BASE_DIR, 'data', 'detector')
 GRAMMAR_DIR = os.environ.get('GRAMMAR_DIR') or os.path.join(BASE_DIR, 'data', 'grammar')
+DETECTOR_HEAD = os.environ.get('DETECTOR_HEAD') or os.path.join(BASE_DIR, 'data', 'detector_head.json')
 IDLE_SECONDS = paraphraser.env_number('TOOL_MODEL_IDLE_SECONDS', 600, minimum=0)
 HEAVY_WAIT = paraphraser.env_number('TOOL_QUEUE_SECONDS', 120, minimum=1)
 THREADS = paraphraser.THREADS
@@ -51,6 +54,22 @@ class Detector:
         self.ai = int(self.info['ai'])
         self.max_tokens = int(self.info.get('max_tokens', 510))
         self.numpy = numpy
+        self.use_refit(DETECTOR_HEAD)
+
+    def use_refit(self, path):
+        """Swap in the refitted final layer: P(AI) = sigmoid(weight . h + bias), as two softmax rows (+/- half)."""
+        np = self.numpy
+        with open(path, encoding='utf-8') as f:
+            refit = json.load(f)
+        weight = np.asarray(refit['weight'], dtype=np.float32)
+        hidden = self.head['dense_weight'].shape[0]
+        if weight.shape != (hidden,) or not np.isfinite(weight).all() or not np.isfinite(refit['bias']):
+            raise ValueError(f'{path} does not fit this model ({weight.shape} for {hidden} units)')
+        out_weight = np.zeros((2, hidden), dtype=np.float32)
+        out_bias = np.zeros(2, dtype=np.float32)
+        out_weight[self.ai], out_weight[1 - self.ai] = weight / 2, -weight / 2
+        out_bias[self.ai], out_bias[1 - self.ai] = refit['bias'] / 2, -refit['bias'] / 2
+        self.head['out_weight'], self.head['out_bias'] = out_weight, out_bias
 
     @staticmethod
     def clean(text):

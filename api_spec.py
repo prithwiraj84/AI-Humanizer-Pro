@@ -76,7 +76,7 @@ def build(base_url, *, tones, max_text, max_batch_items, max_batch_chars, deep_r
             'properties': {
                 'text': {'type': 'string', 'maxLength': max_text, 'description': 'The text to rewrite.'},
                 'tone': {'type': 'string', 'enum': tones, 'default': 'standard'},
-                'ultimate': _boolean('Ultimate Humanized Mode, as in the editor: deep_mode and max_change, plus '
+                'ultimate': _boolean('Ultimate Humanized Mode, as in the AI Humanizer on the site: deep_mode and max_change, plus '
                                      'deep_rewrite where it is installed (then up to '
                                      f'{deep_rewrite_max:,} characters). Overrides those three. It can change '
                                      'what a sentence says, so read the result.'),
@@ -157,7 +157,7 @@ def build(base_url, *, tones, max_text, max_batch_items, max_batch_chars, deep_r
                     'credits': {'type': 'integer', 'description': 'Pay-as-you-go requests.'},
                     'requests_available': {'type': 'integer', 'description': 'What the next requests can use: '
                                                                              'the active plan\'s requests plus credits.'}}},
-                'editor': {'type': 'object', 'description': "The web editor's words (not used by the API).",
+                'editor': {'type': 'object', 'description': "The AI Humanizer's words on the website (not used by the API).",
                            'properties': {
                                'unlimited': {'type': 'boolean'}, 'daily_limit': {'type': 'integer'},
                                'used_today': {'type': 'integer'}, 'daily_left': {'type': 'integer'},
@@ -281,7 +281,7 @@ def build(base_url, *, tones, max_text, max_batch_items, max_batch_chars, deep_r
         }},
         '/api/quota': {'get': {
             'operationId': 'getQuota', 'summary': "What's left", 'tags': ['Account'],
-            'description': f'Plan requests, pay-as-you-go requests and the editor\'s words. Free; '
+            'description': f'Plan requests, pay-as-you-go requests and the AI Humanizer\'s words. Free; '
                            f'{rate_limits["account_api"][0]} a minute.',
             'responses': dict({'200': dict(_json(_ref('Quota')), description='The account\'s quota.')}, **common_errors),
         }},
@@ -361,7 +361,7 @@ def build(base_url, *, tones, max_text, max_batch_items, max_batch_chars, deep_r
         'info': {
             'title': f'{site_name} API',
             'version': '2026-12-20',
-            'description': 'Rewrite text with the same engine as the editor, check it (AI detector, grammar, '
+            'description': 'Rewrite text with the same engine as the AI Humanizer on the site, check it (AI detector, grammar, '
                            'plagiarism), plus share links, ratings and two free tools. Full guide: '
                            f'{base_url}/docs',
         },
@@ -421,7 +421,9 @@ def _check_paths(checks, common_errors, job_lifetime):
                 'band': {'enum': ['ai', 'unclear', 'human']}}}},
             'signals': {'type': 'object', 'description': 'Supporting signals, not a verdict: sentence_variation and '
                                                          'ai_phrases (either can be null).'},
-            'thresholds': {'type': 'object', 'properties': {'ai': {'type': 'number'}, 'human': {'type': 'number'}}},
+            'thresholds': {'type': 'object', 'description': 'The band limits used for this text (short texts get '
+                                                            'stricter ones; see the docs).',
+                           'properties': {'ai': {'type': 'number'}, 'human': {'type': 'number'}}},
             'calibration': {'type': 'object', 'description': 'How the detector scored on held-out texts.'}}}
         paths['/api/tools/ai-detect'] = {'post': {
             'operationId': 'detectAi', 'summary': 'Estimate whether a text was written by AI', 'tags': ['AI detector'],

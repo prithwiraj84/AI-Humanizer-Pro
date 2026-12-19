@@ -1,6 +1,6 @@
 Your first rewrite takes 10 seconds
 
-Hi {{ username }}, your account is ready but you haven't tried the editor yet.
+Hi {{ username }}, your account is ready but you haven't tried the AI Humanizer yet.
 
 1. Paste a paragraph you wrote with an AI tool.
 2. Pick a tone: Standard, Professional, Casual, Academic or Mixed.
@@ -8,7 +8,7 @@ Hi {{ username }}, your account is ready but you haven't tried the editor yet.
 {% if daily_words and daily_words != '0' %}
 You get {{ daily_words }} free words every day.
 {% endif %}
-Open the editor: {{ editor_url }}
+Open AI Humanizer: {{ editor_url }}
 
 Not ready to rewrite? The free AI phrase checker shows which phrases sound machine-written: {{ checker_url }}
 

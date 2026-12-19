@@ -2,18 +2,9 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'ai-detector' %}
 
-{% block title %}Free AI Detector: how likely is a text to be AI-written? · {{ site_name }}{% endblock %}
-{% block description %}Paste a text to see how likely it is to be AI-written, paragraph by paragraph. Runs on our own server; measured accuracy shown on the page. Free, no sign-up for short texts.{% endblock %}
+{% block title %}Free AI Detector: Check if Text Is AI-Written · {{ site_name }}{% endblock %}
+{% block description %}See how likely a text is to be AI-written, paragraph by paragraph, with the accuracy we measured shown on the page. Free for short texts.{% endblock %}
 {% block body_class %}app{% endblock %}
-
-{% block head %}
-<script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "WebApplication", "name": "AI Detector", "applicationCategory": "UtilitiesApplication",
- "operatingSystem": "Any", "url": "{{ site_url }}/ai-detector", "isAccessibleForFree": true,
- "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
- "description": "Estimates how likely a text is to be AI-written, paragraph by paragraph, with its measured accuracy."}
-</script>
-{% endblock %}
 
 {% block body %}
 {% include '_nav.html' %}
@@ -88,31 +79,51 @@
         <div class="accuracy-head">
             <div>
                 <div class="note-title">{{ icon('gauge') }}How often it's wrong (our tests)</div>
-                <p class="muted">Measured on texts whose author we knew and which weren't used to set the thresholds. "Likely AI" means a score of {{ (ai_at * 100) | round(0) | int }}% or more, "Likely human" under {{ (human_below * 100) | round(0) | int }}%.</p>
+                <p class="muted">Measured on texts whose author we knew and which weren't used to set the thresholds. "Likely AI" means a score of {{ (ai_at * 100) | round(0) | int }}% or more, "Likely human" under {{ (human_below * 100) | round(0) | int }}% (for texts under {{ short_words }} words, which score less steadily: {{ (short_ai_at * 100) | round(0) | int }}% and {{ (short_human_below * 100) | round(0) | int }}%).</p>
             </div>
         </div>
-        <div class="accuracy-grid">
+        <div class="accuracy-grid is-four">
+            <div class="accuracy-item"><strong>{{ cal.chat_caught }}%</strong><span>of {{ cal.chat_texts }} real ChatGPT answers were called "Likely AI" ({{ cal.chat_cleared }}% "Likely human")</span></div>
+            <div class="accuracy-item"><strong>{{ cal.ai_caught }}%</strong><span>of {{ '{:,}'.format(cal.ai_texts) }} AI-written texts were called "Likely AI" ({{ cal.modern_caught }}% of those by 2024–25 models)</span></div>
             <div class="accuracy-item"><strong>{{ cal.human_flagged }}%</strong><span>of {{ '{:,}'.format(cal.human_texts) }} human-written texts were wrongly called "Likely AI" ({{ cal.human_unclear }}% "Unclear")</span></div>
-            <div class="accuracy-item"><strong>{{ cal.ai_caught }}%</strong><span>of {{ '{:,}'.format(cal.ai_texts) }} AI-written texts were called "Likely AI"</span></div>
             <div class="accuracy-item"><strong>{{ cal.humanized_flagged | round(0) | int }}%</strong><span>of {{ cal.humanized_texts }} texts rewritten by our own humanizer were still called "Likely AI"</span></div>
         </div>
-        <p class="hint">The AI texts are mostly ChatGPT answers; some may overlap with what the model learned from, so real-world catch rates for other AI tools can be lower. Texts under {{ min_words }} words aren't checked.</p>
+        <p class="hint">The ChatGPT answers are real conversations (GPT-3.5 and GPT-4, from the WildChat collection) that played no part in building or tuning the detector; before our December 2026 update it caught {{ cal.chat_caught_before }}% of them. The other AI texts come from ChatGPT, Claude 3.5, GPT-4o, Gemini 1.5, Llama 3, Mistral and DeepSeek-V3. Newer models, heavily edited AI text and very short answers can still slip through. English only; texts under {{ min_words }} words aren't checked.</p>
     </section>
 
-    <section class="tool-notes">
-        <div class="note">
-            <div class="note-title">{{ icon('shield') }}Not proof</div>
-            <p>No detector can prove who wrote a text. Don't use this, or any detector, as the only reason to accuse someone. Formal, formulaic or heavily edited human writing can score high.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('info') }}How it works</div>
-            <p>A RoBERTa model trained to tell human from AI text ({{ cal.model }}, {{ cal.license }} licence) runs on our own server. Your text isn't sent anywhere else, and it isn't stored after the check.</p>
-        </div>
-        <div class="note">
-            <div class="note-title">{{ icon('sparkle') }}Rewritten text</div>
-            <p>Paraphrased or humanized text is often still flagged, including our own humanizer's output (see above). We don't tune this detector to favour our tools.</p>
+    <section class="tool-about" aria-labelledby="aboutHeading">
+        <h2 class="sr-only" id="aboutHeading">About the AI detector</h2>
+        <div class="tool-notes">
+            <div class="note">
+                <h3 class="note-title">{{ icon('shield') }}Not proof</h3>
+                <p>No detector can prove who wrote a text. Don't use this, or any detector, as the only reason to accuse someone. Formal, formulaic or heavily edited human writing can score high.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('info') }}How it works</h3>
+                <p>A RoBERTa model trained to tell human from AI text ({{ cal.model }}, {{ cal.license }} licence), with a final layer we refitted on texts by newer AI models and ChatGPT answers, runs on our own server. Your text isn't sent anywhere else, and it isn't stored after the check.</p>
+            </div>
+            <div class="note">
+                <h3 class="note-title">{{ icon('sparkle') }}Rewritten text</h3>
+                <p>Paraphrased or humanized text is often still flagged, including our own humanizer's output (see above). We don't tune this detector to favour our tools.</p>
+            </div>
         </div>
     </section>
+
+    {% with tool = {'name': 'AI Detector', 'short': 'AI detector', 'path': '/ai-detector',
+    'description': 'Estimates how likely a text is to be AI-written, paragraph by paragraph, with its measured accuracy shown on the page.',
+    'features': ['Probability that a text is AI-written', 'Paragraph-by-paragraph highlights', 'Measured accuracy shown on the page', 'Runs on our own server; text is not stored']},
+  faqs = [
+    {'q': 'Can it tell if ChatGPT wrote a text?',
+     'a': 'It estimates how likely it is that a text was written by an AI model such as ChatGPT, Claude or Gemini. In our test it marked ' ~ cal.chat_caught ~ '% of ' ~ cal.chat_texts ~ ' real ChatGPT answers it had never seen as likely AI, and ' ~ cal.ai_caught ~ '% of AI-written texts overall, while wrongly flagging ' ~ cal.human_flagged ~ '% of human-written ones. It can be wrong, so treat the result as a signal, not proof.'},
+    {'q': 'How many words does it need?',
+     'a': 'At least ' ~ min_words ~ ' words; longer texts give steadier results. You can check up to ' ~ '{:,}'.format(limits.guest_words) ~ ' words at a time without an account, ' ~ '{:,}'.format(limits.free_words) ~ ' with a free account and ' ~ '{:,}'.format(limits.pro_words) ~ ' with Editor Pro or the student plan.'},
+    {'q': 'Can I use it to prove that someone cheated?',
+     'a': 'No. No detector can prove who wrote a text. Formal, formulaic or heavily edited human writing can score high, and edited AI text can score low. Use the result as a reason to look closer and talk to the writer, never as the only evidence.'},
+    {'q': 'Is my text stored?',
+     'a': 'No. The model runs on our own server, the text is not sent to any other service, and it is discarded after the check.'},
+    {'q': 'Is there an API?',
+     'a': 'Yes. Send the text to POST /api/tools/ai-detect with an API key; each check uses one API request.', 'link': ('Read the API docs', '/docs#checks')},
+  ] %}{% include '_tool_faq.html' %}{% endwith %}
 </main>
 
 {% include '_footer.html' %}

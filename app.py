@@ -7,6 +7,7 @@ import json
 import logging
 import secrets
 import hashlib
+import gzip
 import threading
 import traceback
 from collections import defaultdict, deque
@@ -35,6 +36,7 @@ import checks
 import students
 import support
 import sitesettings
+import seo
 import humanizer
 import paraphraser
 from humanizer import TONES, perform_nuclear_chaos, calculate_diff_metrics
@@ -790,8 +792,8 @@ AVATAR_HOSTS = ('*.googleusercontent.com', 'avatars.githubusercontent.com')
 CONTENT_SECURITY_POLICY = '; '.join([
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' https://*.razorpay.com https://challenges.cloudflare.com",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' data: https://*.razorpay.com " + ' '.join(f'https://{host}' for host in AVATAR_HOSTS),
     "frame-src https://*.razorpay.com https://challenges.cloudflare.com",
     "connect-src 'self' https://*.razorpay.com",
@@ -821,6 +823,56 @@ def add_security_headers(response):
     elif response.mimetype == 'text/html' and 'Cache-Control' not in headers:
         headers['Cache-Control'] = 'no-cache'
     return response
+
+# Text answers (pages, CSS, JS, JSON, SVG) are sent gzipped when the browser accepts it: a page is about 5 times
+# smaller, which matters most on phones. Static files are compressed once and kept in memory (they change only on a
+# deploy, and are small); anything streamed, partial (Range) or already compressed is left alone.
+GZIP_TYPES = ('text/html', 'text/css', 'text/plain', 'text/xml', 'text/markdown', 'text/javascript',
+              'application/javascript', 'application/json', 'application/xml', 'application/manifest+json',
+              'application/schema+json', 'image/svg+xml', 'image/x-icon')
+GZIP_MIN_BYTES = 600
+_gzip_static = {}
+_gzip_static_lock = threading.Lock()
+
+
+@app.after_request
+def compress_response(response):
+    if (request.method == 'HEAD' or response.status_code != 200 or response.mimetype not in GZIP_TYPES
+            or 'Content-Encoding' in response.headers or 'Content-Range' in response.headers):
+        return response
+    response.vary.add('Accept-Encoding')
+    if 'gzip' not in request.headers.get('Accept-Encoding', '').lower():
+        return response
+    if response.direct_passthrough:
+        # send_file: compress the file once, keyed by path and ETag (the ETag changes with the file)
+        key = (request.path, response.headers.get('ETag'))
+        data = _gzip_static.get(key)
+        response.direct_passthrough = False
+        if data is None:
+            data = gzip.compress(response.get_data(), 6)
+            with _gzip_static_lock:
+                if len(_gzip_static) > 500:
+                    _gzip_static.clear()
+                _gzip_static[key] = data
+        else:
+            close = getattr(response.response, 'close', None)
+            if close:
+                close()           # the file send_file opened
+    elif response.is_streamed:
+        return response
+    else:
+        raw = response.get_data()
+        if len(raw) < GZIP_MIN_BYTES:
+            return response
+        data = gzip.compress(raw, 6)
+    response.set_data(data)
+    response.headers['Content-Encoding'] = 'gzip'
+    response.headers['Content-Length'] = str(len(data))
+    etag = response.headers.get('ETag')
+    if etag and not etag.startswith('W/'):
+        response.headers['ETag'] = 'W/' + etag       # a different encoding is a different representation
+    return response
+
 
 @app.errorhandler(404)
 def not_found(e):
@@ -859,7 +911,7 @@ def public_base_url():
     return SITE_URL or request.url_root.rstrip('/')
 
 # Imported macros (the logo) can't see the request context, so these are global
-app.jinja_env.globals.update(site=sitesettings.view, site_image=sitesettings.asset_url)
+app.jinja_env.globals.update(site=sitesettings.view, site_image=sitesettings.asset_url, seo=seo)
 
 # Pages with the sidebar (desktop) of the editor and tools; the phone's bottom bar is on every page with the nav
 SIDEBAR_PAGES = ('editor', 'dashboard', 'support') + tuple(sitesettings.TOOL_IDS)
@@ -980,8 +1032,42 @@ def robots_txt():
         # Site settings: search engines may not list the site
         return Response('User-agent: *\nDisallow: /\n', mimetype='text/plain')
     lines = ['User-agent: *', 'Allow: /'] + [f'Disallow: {path}' for path in PRIVATE_PATHS]
+    lines += seo.robots_lines(PRIVATE_PATHS, sitesettings.flag('allow_ai_crawlers'))
     lines += ['', f'Sitemap: {public_base_url()}/sitemap.xml']
     return Response('\n'.join(lines) + '\n', mimetype='text/plain')
+
+@app.route('/llms.txt')
+def llms_txt():
+    """A plain map of the site for AI assistants (llmstxt.org), from the same settings and numbers as the pages."""
+    if not (sitesettings.flag('allow_indexing') and sitesettings.flag('allow_ai_crawlers')):
+        abort(404)
+    get = sitesettings.get
+    base = public_base_url()
+    free_words = engage.free_daily_words()
+    facts = [
+        f"{get('site_name')} rewrites AI-generated drafts in a natural voice (five tones, every change highlighted), "
+        "and has free checkers: an AI detector, a grammar checker, a plagiarism checker, an AI phrase checker and a "
+        "word counter. Everything runs on its own server, with no outside AI service, and text sent for rewriting is "
+        "not stored.",
+        '',
+        '- The AI Humanizer is free with an account' + (f', up to {free_words:,} words a day' if free_words else '') +
+        '; Editor Pro makes it unlimited, and it is free for students with a school email.',
+        '- It does not promise that text will pass AI detectors: it rewrites wording and shows every change for review.',
+        '- The AI detector gives a probability, not proof; each tool page shows the accuracy we measured for it.',
+        '- Developers can use the REST API (POST /humanize and the checker endpoints) with an API key; see the docs.',
+    ]
+    pages = [
+        ('Plans and API', [('Pricing', '/pricing', 'Free, Editor Pro, the student plan and API plans, priced by region'),
+                           ('API documentation', '/docs', 'Endpoints, parameters, limits, errors and code examples'),
+                           ('OpenAPI specification', '/openapi.json', 'Machine-readable API description')]),
+        ('Policies', [('Privacy policy', '/privacy', 'What is collected and what is never stored'),
+                      ('Terms', '/terms', 'Terms of use'), ('Refunds', '/refunds', 'Refunds, cancellation and delivery')]),
+    ]
+    text = seo.llms_txt(site_url=base, name=get('site_name'), summary=get('meta_description') or get('tagline'),
+                        tools=sitesettings.tools(), pages=pages, facts=facts, contact_email=get('contact_email'))
+    response = Response(text, mimetype='text/plain')
+    response.headers['Cache-Control'] = 'public, max-age=3600'
+    return response
 
 @app.route('/sitemap.xml')
 def sitemap_xml():
@@ -1026,7 +1112,8 @@ def web_manifest():
     """What lets browsers install the site as an app (with the service worker, engage.service_worker)."""
     get = sitesettings.get
     small = {'src': icon_src('icon-192'), 'sizes': '192x192', 'type': 'image/png'}
-    shortcuts = [{'name': 'Editor', 'short_name': 'Editor', 'description': 'Humanize a text', 'url': '/editor', 'icons': [small]}]
+    shortcuts = [{'name': 'AI Humanizer', 'short_name': 'Humanizer', 'description': 'Humanize a text', 'url': '/editor',
+                  'icons': [small]}]
     shortcuts += [{'name': tool['name'], 'short_name': tool['short'] if len(tool['name']) > 12 else tool['name'],
                    'url': tool['href'], 'icons': [small]} for tool in sitesettings.tools()]
     shortcuts.append({'name': 'Dashboard', 'short_name': 'Dashboard', 'url': '/dashboard', 'icons': [small]})
@@ -1340,7 +1427,9 @@ def docs():
                            feedback_reasons=engage.FEEDBACK_REASONS, max_batch_items=MAX_BATCH_ITEMS,
                            max_batch_chars=MAX_BATCH_CHARS, max_text=MAX_TEXT_LENGTH, checks=checks.api_info(),
                            check_per_minute=checks.API_PER_MINUTE,
-                           checks_thresholds={'ai': checks.AI_AT, 'human': checks.HUMAN_BELOW},
+                           checks_thresholds={'ai': checks.AI_AT, 'human': checks.HUMAN_BELOW,
+                                              'short_words': checks.SHORT_WORDS, 'short_ai': checks.SHORT_AI_AT,
+                                              'short_human': checks.SHORT_HUMAN_BELOW},
                            meaning_check=paraphraser.entailment_available())
 
 @app.route('/privacy')

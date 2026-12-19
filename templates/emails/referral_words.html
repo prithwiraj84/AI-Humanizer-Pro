@@ -1,8 +1,8 @@
 {% extends 'emails/_layout.html' %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">A friend joined: {{ words }} bonus words for you</h1>
-<p>Hi {{ username }}, someone you invited just confirmed their account, so we've added {{ words }} words to your editor balance. You now have {{ balance }} bonus words. They're used after your free daily words and never expire.</p>
-{% with url = editor_url, label = 'Use them in the editor' %}{% include 'emails/_button.html' %}{% endwith %}
+<p>Hi {{ username }}, someone you invited just confirmed their account, so we've added {{ words }} words to your AI Humanizer balance. You now have {{ balance }} bonus words. They're used after your free daily words and never expire.</p>
+{% with url = editor_url, label = 'Use them in the AI Humanizer' %}{% include 'emails/_button.html' %}{% endwith %}
 <p style="font-size:13px;">Your invite link is on your <a href="{{ dashboard_url }}" style="color:#16171B;">dashboard</a>.</p>
 {% endblock %}
 {% block footer %}Thanks for spreading the word.{% endblock %}

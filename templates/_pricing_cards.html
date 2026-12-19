@@ -11,7 +11,7 @@
 
 <div class="pricing-controls">
     <div class="segmented segmented-tabs" id="pricingTabs" role="radiogroup" aria-label="Show plans for">
-        <input type="radio" name="pricingTab" id="tab-editor" value="editor" checked><label for="tab-editor">{{ icon('pen') }}Editor</label>
+        <input type="radio" name="pricingTab" id="tab-editor" value="editor" checked><label for="tab-editor">{{ icon('pen') }}AI Humanizer</label>
         <input type="radio" name="pricingTab" id="tab-api" value="api"><label for="tab-api">{{ icon('code') }}API</label>
         <span class="segmented-thumb" aria-hidden="true"></span>
     </div>
@@ -35,18 +35,18 @@
     {% endif %}
 </div>
 
-<section class="pricing-panel" id="editor" data-panel="editor" aria-label="Editor plans">
-    <p class="pricing-panel-lede">For writing in the browser: the editor and every checker.</p>
+<section class="pricing-panel" id="editor" data-panel="editor" aria-label="AI Humanizer plans">
+    <p class="pricing-panel-lede">For writing in the browser: the AI Humanizer and every checker.</p>
     <div class="pricing-grid {{ 'is-two' if pricing.editor else 'is-one' }}">
         <article class="card plan plan-editor">
             <h3 class="plan-name">Free</h3>
             <p class="plan-blurb">For everyday writing.</p>
             <div class="plan-price"><span class="amount">{{ zero }}</span><span class="period">forever</span></div>
             <p class="plan-unit">No card needed</p>
-            {% if signed_in %}<a class="btn btn-secondary btn-lg btn-block" href="/editor">Open the editor</a>
+            {% if signed_in %}<a class="btn btn-secondary btn-lg btn-block" href="/editor">Open AI Humanizer</a>
             {% else %}<a class="btn btn-secondary btn-lg btn-block" href="/signup?next=/editor">Sign up free</a>{% endif %}
             <ul class="plan-features">
-                <li>{{ icon('check') }}<span><strong>{{ '{:,}'.format(free_daily_words) }}</strong> editor words a day</span></li>
+                <li>{{ icon('check') }}<span><strong>{{ '{:,}'.format(free_daily_words) }}</strong> AI Humanizer words a day</span></li>
                 {% if tool_enabled('ai-detector') %}<li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.free_words) }} words per check, {{ cl.detect.free_daily }} a day</span></li>{% endif %}
                 {% if tool_enabled('grammar') %}<li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.free_words) }} words per check</span></li>{% endif %}
                 {% if tool_enabled('plagiarism') %}<li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.free_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.free_words) }} words each</span></li>{% endif %}
@@ -72,7 +72,7 @@
             <a class="btn btn-primary btn-lg btn-block" href="/signup?next=/pricing%23editor">Get {{ pricing.editor.name }}</a>
             {% endif %}
             <ul class="plan-features">
-                <li>{{ icon('check') }}<span><strong>Unlimited</strong> editor words, Ultimate mode included</span></li>
+                <li>{{ icon('check') }}<span><strong>Unlimited</strong> AI Humanizer words, Ultimate mode included</span></li>
                 {% if tool_enabled('ai-detector') %}<li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.pro_words) }} words per check, {{ cl.detect.pro_daily }} a day</span></li>{% endif %}
                 {% if tool_enabled('grammar') %}<li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.pro_words) }} words per check</span></li>{% endif %}
                 {% if tool_enabled('plagiarism') %}<li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.pro_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.pro_words) }} words each</span></li>{% endif %}
@@ -152,7 +152,7 @@
     <span class="student-banner-icon">{{ icon('graduation', 'icon-lg') }}</span>
     <div class="student-banner-text">
         <h3>Are you a student? <em>Unlimited, free.</em></h3>
-        <p>Verify your school or university email and get {{ 'everything in ' ~ pricing.editor.name if pricing.editor else 'unlimited editor words and higher checker limits' }} free for a year. Emails ending in .edu, .edu.xx or .ac.xx count, as do listed universities.<span class="student-banner-api"> The student plan covers the web editor and checkers, not API requests.</span></p>
+        <p>Verify your school or university email and get {{ 'everything in ' ~ pricing.editor.name if pricing.editor else 'unlimited AI Humanizer words and higher checker limits' }} free for a year. Emails ending in .edu, .edu.xx or .ac.xx count, as do listed universities.<span class="student-banner-api"> The student plan covers the AI Humanizer and checkers, not API requests.</span></p>
     </div>
     {% if signed_in %}<a class="btn btn-primary" href="/dashboard#student">Verify my school email</a>
     {% else %}<a class="btn btn-primary" href="/signup?next=/dashboard%23student">Sign up as a student</a>{% endif %}
@@ -172,6 +172,6 @@
 </div>
 
 <p class="pricing-note">
-    The web editor is free up to {{ '{:,}'.format(free_daily_words) }} words a day.{% if pricing.trial_requests %} New accounts also get {{ pricing.trial_requests }} free API requests to test their integration.{% endif %}
+    The AI Humanizer is free up to {{ '{:,}'.format(free_daily_words) }} words a day.{% if pricing.trial_requests %} New accounts also get {{ pricing.trial_requests }} free API requests to test their integration.{% endif %}
     Payments are handled securely by Razorpay{% if pricing.currency == 'INR' %}, and every purchase comes with an invoice{% endif %}.
 </p>
