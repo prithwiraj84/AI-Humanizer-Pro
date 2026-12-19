@@ -2,40 +2,51 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}AI Humanizer{% endblock %}</title>
-    <meta name="description" content="{% block description %}Rewrite AI-generated drafts in a natural, human voice. Choose a tone, review every highlighted change, and use the developer API.{% endblock %}">
-    <meta name="robots" content="{% block robots %}index, follow{% endblock %}">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{% block title %}{{ site_name }}{% endblock %}</title>
+    <meta name="description" content="{% block description %}{{ site.meta_description }}{% endblock %}">
+    <meta name="robots" content="{% if site.allow_indexing %}{% block robots %}index, follow{% endblock %}{% else %}noindex, nofollow{% endif %}">
     <link rel="canonical" href="{{ canonical_url }}">
+    {% if site.google_site_verification %}<meta name="google-site-verification" content="{{ site.google_site_verification }}">{% endif %}
+    {% if site.bing_site_verification %}<meta name="msvalidate.01" content="{{ site.bing_site_verification }}">{% endif %}
 
     <!-- Social previews -->
+    {% set share_image = site_url ~ (site_image('og-image') or asset('img/og-image.png')) %}
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="AI Humanizer">
+    <meta property="og:site_name" content="{{ site_name }}">
     <meta property="og:locale" content="en_US">
     <meta property="og:title" content="{{ self.title() }}">
     <meta property="og:description" content="{{ self.description() }}">
     <meta property="og:url" content="{{ canonical_url }}">
-    <meta property="og:image" content="{{ site_url }}{{ asset('img/og-image.png') }}">
+    <meta property="og:image" content="{{ share_image }}">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="AI Humanizer: make AI drafts sound like you wrote them">
+    <meta property="og:image:alt" content="{{ site_name }}{% if site.tagline %}: {{ site.tagline }}{% endif %}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{{ self.title() }}">
     <meta name="twitter:description" content="{{ self.description() }}">
-    <meta name="twitter:image" content="{{ site_url }}{{ asset('img/og-image.png') }}">
+    <meta name="twitter:image" content="{{ share_image }}">
 
-    <!-- Icons -->
+    <!-- Icons: made from the app icon uploaded on the admin page, or the built-in ones -->
+    {% if site_image('icon') %}
+    <link rel="icon" href="{{ site_image('favicon-48') }}" sizes="48x48" type="image/png">
+    <link rel="icon" href="{{ site_image('icon-192') }}" sizes="192x192" type="image/png">
+    <link rel="apple-touch-icon" href="{{ site_image('apple-touch-icon') }}">
+    {% else %}
     <link rel="icon" href="{{ asset('img/favicon.svg') }}" type="image/svg+xml">
     <link rel="icon" href="{{ asset('img/favicon-48.png') }}" sizes="48x48" type="image/png">
     <link rel="apple-touch-icon" href="{{ asset('img/apple-touch-icon.png') }}">
+    {% endif %}
     <link rel="manifest" href="/site.webmanifest">
-    <meta name="theme-color" content="#FAF9F6">
+    <meta name="theme-color" content="{{ site.theme_color }}">
     <!-- Installed as an app: name and full-screen look on phones (iOS reads these instead of the manifest) -->
-    <meta name="application-name" content="AI Humanizer">
+    <meta name="application-name" content="{{ site_name }}">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="Humanizer">
+    <meta name="apple-mobile-web-app-title" content="{{ site.short_name or site_name }}">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    {% if site.accent_css %}<style>{{ site.accent_css }}</style>{% endif %}
+    <script>try { if (localStorage.getItem('sidebar') === 'rail') document.documentElement.classList.add('sidebar-rail'); } catch (e) {}</script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,7 +54,7 @@
     <link rel="stylesheet" href="{{ asset('css/main.css') }}">
     {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}{% if active_page is defined and active_page in sidebar_pages %} has-sidebar{% endif %}">
     {% include '_icons.html' %}
     {% block body %}{% endblock %}
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>

@@ -23,6 +23,7 @@ import billing
 import db
 import humanizer
 import mailer
+import sitesettings
 
 logger = logging.getLogger(__name__)
 
@@ -41,12 +42,36 @@ def env_int(name, default, minimum=0):
 
 # The editor: free words a day per account (0 = no limit), and bonus words that never expire, used once the day's
 # words run out. Editor Pro, the student plan, an active paid API plan (and an admin account) remove the daily limit.
-FREE_DAILY_WORDS = env_int('FREE_DAILY_WORDS', 5000)
+# Referrals: when a friend who signed up with your link verifies their email, you both get bonus words.
+# These are site settings (admin page, Site tab; the env names FREE_DAILY_WORDS, ... still work until one is saved).
+def free_daily_words():
+    return sitesettings.get('free_daily_words')
+
+
+def referrer_bonus_words():
+    return sitesettings.get('referrer_bonus_words')
+
+
+def referred_bonus_words():
+    return sitesettings.get('referred_bonus_words')
+
+
+def referral_words_limit():
+    return sitesettings.get('referral_words_limit')     # rewarded friends per account
+
+
+_SETTING_NAMES = {'FREE_DAILY_WORDS': free_daily_words, 'REFERRER_BONUS_WORDS': referrer_bonus_words,
+                  'REFERRED_BONUS_WORDS': referred_bonus_words, 'REFERRAL_WORDS_LIMIT': referral_words_limit}
+
+
+def __getattr__(name):
+    # The old constant names, read live: engage.FREE_DAILY_WORDS
+    if name in _SETTING_NAMES:
+        return _SETTING_NAMES[name]()
+    raise AttributeError(name)
+
+
 UNLIMITED_WITH_PLAN = os.environ.get('EDITOR_UNLIMITED_WITH_PLAN', '1') != '0'
-# Referrals: when a friend who signed up with your link verifies their email, you both get bonus words
-REFERRER_BONUS_WORDS = env_int('REFERRER_BONUS_WORDS', 5000)
-REFERRED_BONUS_WORDS = env_int('REFERRED_BONUS_WORDS', 2000)
-REFERRAL_WORDS_LIMIT = env_int('REFERRAL_WORDS_LIMIT', 50)     # rewarded friends per account
 SHARE_LIFETIME = timedelta(days=env_int('SHARE_DAYS', 30, 1))
 MAX_SHARES = 50                     # live share links per account
 MAX_TEXT = 20000                    # characters, like the editor
@@ -62,8 +87,8 @@ SHARE_ID = re.compile(r'^[A-Za-z0-9_-]{8,24}$')
 _deps = {}
 
 
-def setup(limiter, too_many_requests, base_url, business_name, account=None):
-    _deps.update(limiter=limiter, too_many=too_many_requests, base_url=base_url, business_name=business_name,
+def setup(limiter, too_many_requests, base_url, account=None):
+    _deps.update(limiter=limiter, too_many=too_many_requests, base_url=base_url,
                  account=account)
 
 
@@ -207,7 +232,7 @@ def day_of(now):
 def plan_of(conn, user, now):
     """Which plan sets the account's editor words: 'pro' (Editor Pro, bought or given by an admin), 'student',
     'api' (an active paid API plan), 'admin' (an admin account), 'open' (no daily limit for anyone) or 'free'."""
-    if FREE_DAILY_WORDS == 0:
+    if free_daily_words() == 0:
         return 'open'
     import admin    # (imported here: admin is loaded by the app before any request)
     if (user['email'] or '').lower() in admin.admin_emails():
@@ -238,10 +263,11 @@ def allowance(conn, user, now):
     unlimited = plan != 'free'
     row = conn.execute('SELECT words FROM editor_daily WHERE user_id = ? AND day = ?', (user['id'], day_of(now))).fetchone()
     used = row['words'] if row else 0
-    daily_left = max(0, FREE_DAILY_WORDS - used)
+    daily_limit = free_daily_words()
+    daily_left = max(0, daily_limit - used)
     bonus = user['bonus_words'] or 0
     midnight = datetime(now.year, now.month, now.day) + timedelta(days=1)
-    return {'unlimited': unlimited, 'plan': plan, 'daily_limit': FREE_DAILY_WORDS, 'used_today': used, 'daily_left': daily_left,
+    return {'unlimited': unlimited, 'plan': plan, 'daily_limit': daily_limit, 'used_today': used, 'daily_left': daily_left,
             'bonus': bonus, 'left': None if unlimited else daily_left + bonus,
             'resets_in': int((midnight - now).total_seconds())}
 
@@ -290,7 +316,7 @@ def reserve_words(user_id, words, now):
                               (from_bonus, user_id, from_bonus)).rowcount == 1
         if ok and from_daily:
             ok = conn.execute('UPDATE editor_daily SET words = words + ? WHERE user_id = ? AND day = ? AND words + ? <= ?',
-                              (from_daily, user_id, day, from_daily, FREE_DAILY_WORDS)).rowcount == 1
+                              (from_daily, user_id, day, from_daily, quota['daily_limit'])).rowcount == 1
         if not ok:      # another request took them first
             conn.rollback()
             return None, allowance(conn, user, now)
@@ -327,9 +353,10 @@ def grant_bonus_words(conn, user_id, words):
 
 def reward_referral_words(conn, user_id, now):
     """Once a referred account is verified, both accounts get bonus words (once per referral, up to
-    REFERRAL_WORDS_LIMIT rewarded friends per referrer). Returns {'referrer_id', 'words'} for the thank-you email, or
+    referral_words_limit() rewarded friends per referrer). Returns {'referrer_id', 'words'} for the thank-you email, or
     None. The caller commits."""
-    if not (REFERRER_BONUS_WORDS or REFERRED_BONUS_WORDS):
+    referrer_bonus, referred_bonus = referrer_bonus_words(), referred_bonus_words()
+    if not (referrer_bonus or referred_bonus):
         return None
     ref = conn.execute('SELECT id, referrer_id FROM referrals WHERE referred_id = ? AND words_rewarded_at IS NULL',
                        (user_id,)).fetchone()
@@ -340,10 +367,10 @@ def reward_referral_words(conn, user_id, now):
         return None
     rewarded = conn.execute('SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ? AND referrer_words > 0',
                             (ref['referrer_id'],)).fetchone()['n']
-    referrer_words = REFERRER_BONUS_WORDS if rewarded < REFERRAL_WORDS_LIMIT else 0
+    referrer_words = referrer_bonus if rewarded < referral_words_limit() else 0
     conn.execute('UPDATE referrals SET referrer_words = ?, referred_words = ? WHERE id = ?',
-                 (referrer_words, REFERRED_BONUS_WORDS, ref['id']))
-    grant_bonus_words(conn, user_id, REFERRED_BONUS_WORDS)
+                 (referrer_words, referred_bonus, ref['id']))
+    grant_bonus_words(conn, user_id, referred_bonus)
     if referrer_words:
         grant_bonus_words(conn, ref['referrer_id'], referrer_words)
         return {'referrer_id': ref['referrer_id'], 'words': referrer_words}
@@ -371,7 +398,7 @@ def referral_words_summary(conn, user_id):
                                  COALESCE(SUM(referrer_words), 0) AS words
                           FROM referrals WHERE referrer_id = ?''', (user_id,)).fetchone()
     return {'joined': row['joined'] or 0, 'verified': row['verified'] or 0, 'words_earned': row['words'] or 0,
-            'per_friend': REFERRER_BONUS_WORDS, 'friend_gets': REFERRED_BONUS_WORDS}
+            'per_friend': referrer_bonus_words(), 'friend_gets': referred_bonus_words()}
 
 
 # ==========================================
@@ -742,17 +769,17 @@ def phrase_report(text):
 
 @bp.route('/ai-phrase-checker')
 def ai_phrase_checker():
-    return render_template('tools_ai_phrases.html', max_chars=MAX_TEXT)
+    return sitesettings.tool_off('ai-phrases') or render_template('tools_ai_phrases.html', max_chars=MAX_TEXT)
 
 
 @bp.route('/word-counter')
 def word_counter():
-    return render_template('tools_word_counter.html', max_chars=MAX_STATS_TEXT)
+    return sitesettings.tool_off('word-counter') or render_template('tools_word_counter.html', max_chars=MAX_STATS_TEXT)
 
 
 @bp.route('/api/tools/ai-phrases', methods=['POST'])
 def ai_phrases_api():
-    blocked = tools_limited()
+    blocked = sitesettings.tool_off('ai-phrases') or tools_limited()
     if blocked:
         return blocked
     data = request.get_json(silent=True)
@@ -854,7 +881,7 @@ def text_stats(text):
 
 @bp.route('/api/tools/text-stats', methods=['POST'])
 def text_stats_api():
-    blocked = tools_limited()
+    blocked = sitesettings.tool_off('word-counter') or tools_limited()
     if blocked:
         return blocked
     data = request.get_json(silent=True)
@@ -910,7 +937,7 @@ def send_get_started_emails(now):
     for row in claimed:
         sent += bool(mailer.send(row['email'], "Your first rewrite takes 10 seconds", 'get_started',
                                  username=row['username'], editor_url=f'{base}/editor',
-                                 checker_url=f'{base}/ai-phrase-checker', daily_words=f'{FREE_DAILY_WORDS:,}'))
+                                 checker_url=f'{base}/ai-phrase-checker', daily_words=f'{free_daily_words():,}'))
     return sent
 
 

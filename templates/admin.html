@@ -2,7 +2,7 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'admin' %}
 
-{% block title %}Admin · AI Humanizer{% endblock %}
+{% block title %}Admin · {{ site_name }}{% endblock %}
 {% block robots %}noindex, nofollow{% endblock %}
 {% block body_class %}app{% endblock %}
 
@@ -58,6 +58,7 @@
             <input type="radio" name="tab" id="tab-coupons" value="coupons"><label for="tab-coupons">Coupons</label>
             <input type="radio" name="tab" id="tab-ratings" value="ratings"><label for="tab-ratings">Ratings</label>
             <input type="radio" name="tab" id="tab-email" value="email"><label for="tab-email">Email</label>
+            <input type="radio" name="tab" id="tab-site" value="site"><label for="tab-site">Site</label>
             <input type="radio" name="tab" id="tab-activity" value="activity"><label for="tab-activity">Activity log</label>
             <span class="segmented-thumb" aria-hidden="true"></span>
         </div>
@@ -219,6 +220,25 @@
         </div>
     </section>
 
+    <!-- SITE -->
+    <section class="admin-panel" id="panel-site" hidden>
+        <div class="card">
+            <div class="card-head"><div class="card-title">{{ icon('settings') }}Site settings</div><span class="hint" id="siteHint"></span></div>
+            <div class="card-body site-intro">
+                <p class="side-desc">The name, images, contact details, page text, links, limits and switches. Each field shows where its value comes
+                    from: <strong>Default</strong>, <strong>Environment</strong> (the server's settings) or <strong>Admin</strong> (saved here; it wins).
+                    Reset removes the value saved here. Passwords and API keys stay in the server's environment and only show as set or not set.</p>
+                <div class="site-tools">
+                    <a class="btn btn-secondary btn-sm" href="/admin/api/site/export" download>{{ icon('download') }}<span>Export settings</span></a>
+                    <label class="btn btn-secondary btn-sm" tabindex="0">{{ icon('upload') }}<span>Import settings…</span>
+                        <input type="file" id="siteImportFile" accept="application/json,.json" hidden></label>
+                </div>
+                <nav class="site-jump" id="siteJump" aria-label="Setting groups"></nav>
+            </div>
+        </div>
+        <div class="site-groups" id="siteGroups"><div class="card"><div class="card-body muted">Loading…</div></div></div>
+    </section>
+
     <!-- ACTIVITY -->
     <section class="admin-panel" id="panel-activity" hidden>
         <div class="card">
@@ -305,6 +325,37 @@
         </div>
     </div>
 </div>
+
+<!-- Site list item Modal -->
+<div id="siteItemModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="siteItemTitle">
+    <form class="modal-dialog modal-dialog-wide" id="siteItemForm" novalidate>
+        <div class="modal-head">
+            <div class="modal-icon">{{ icon('link', 'icon-lg') }}</div>
+            <div class="modal-title" id="siteItemTitle">Add</div>
+        </div>
+        <div class="modal-body" id="siteItemFields"></div>
+        <div class="modal-foot">
+            <button class="btn btn-secondary" type="button" onclick="closeModal('siteItemModal')">Cancel</button>
+            <button class="btn btn-primary" type="submit" id="siteItemSave">Save</button>
+        </div>
+    </form>
+</div>
+
+<!-- Site import Modal -->
+<div id="siteImportModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="siteImportTitle">
+    <div class="modal-dialog modal-dialog-wide">
+        <div class="modal-head">
+            <div class="modal-icon">{{ icon('upload', 'icon-lg') }}</div>
+            <div class="modal-title" id="siteImportTitle">Import settings</div>
+            <p class="modal-desc">Check what will change. Lists in the file replace the lists here, and its images replace the ones here.</p>
+        </div>
+        <div class="modal-body site-import-plan" id="siteImportPlan"></div>
+        <div class="modal-foot">
+            <button class="btn btn-secondary" type="button" onclick="closeModal('siteImportModal')">Cancel</button>
+            <button class="btn btn-primary" type="button" id="siteImportBtn">Import</button>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -333,7 +384,7 @@
     initSegmented(document.getElementById('adminTabs'), (tab) => {
         document.querySelectorAll('.admin-panel').forEach(p => { p.hidden = p.id !== `panel-${tab}`; });
         ({ users: loadUsers, payments: loadPayments, coupons: loadCoupons, ratings: loadRatings, email: loadMail,
-           activity: loadActions, support: loadSupport, plans: loadPlans, students: loadStudents })[tab]();
+           activity: loadActions, support: loadSupport, plans: loadPlans, students: loadStudents, site: loadSite })[tab]();
     });
 
     // --- OVERVIEW ---
@@ -363,7 +414,7 @@
         const q = document.getElementById('userQuery').value.trim();
         try {
             const { users } = await api(`/admin/api/users?q=${encodeURIComponent(q)}`);
-            document.getElementById('userList').innerHTML = table(['User', 'Plan', '#Top-up', 'Joined', ''], users.map(u => `
+            document.getElementById('userList').innerHTML = table(['User', 'Plan', '#Pay as you go', 'Joined', ''], users.map(u => `
                 <tr>
                     <td><span class="cell-strong">${escapeHtml(u.username)}</span><div class="muted cell-sub">${escapeHtml(u.email)} ${u.verified ? '' : '<span class="pill pill-neutral">Unverified</span>'} ${u.suspended ? '<span class="pill pill-danger">Suspended</span>' : ''}</div></td>
                     <td>${u.plan ? escapeHtml(u.plan) : '<span class="muted">—</span>'}</td>
@@ -411,7 +462,7 @@
                         <div class="plan-box-title">${s ? escapeHtml(s.plan) + (s.cycle === 'yearly' ? ' · yearly' : '') : 'No plan'}
                             ${s ? `<span class="pill ${s.active ? 'pill-success' : 'pill-neutral'}">${s.active ? 'Active' : 'Inactive'}</span>` : ''}</div>
                         ${s ? `<div class="muted">${(s.requests_limit - s.requests_used).toLocaleString()} of ${s.requests_limit.toLocaleString()} plan requests left · ends ${escapeHtml(fmtDate(s.period_end))}</div>
-                               <div class="muted">${s.credits.toLocaleString()} top-up requests</div>` : ''}
+                               <div class="muted">${s.credits.toLocaleString()} pay-as-you-go requests</div>` : ''}
                         ${d.autopay.map(a => `<div class="muted">Auto-renewal: ${escapeHtml(a.product)} · ${escapeHtml(a.status)}</div>`).join('')}
                         ${d.editor_plan ? `<div class="muted">${d.editor_plan.source === 'student' ? `Student plan (${escapeHtml(d.editor_plan.school_email || '')})` : `Editor Pro (${escapeHtml(d.editor_plan.source)})`} · ${d.editor_plan.active ? 'until' : 'ended'} ${escapeHtml(fmtDate(d.editor_plan.period_end))}</div>` : ''}
                     </div>
@@ -423,7 +474,7 @@
                         </div>
                     </div>
                     <div class="admin-action">
-                        <label class="label" for="grantCredits">Add top-up requests</label>
+                        <label class="label" for="grantCredits">Add pay-as-you-go requests</label>
                         <div class="admin-action-row">
                             <input class="input input-sm" type="number" id="grantCredits" min="1" placeholder="e.g. 1000">
                             <button class="btn btn-secondary btn-sm" type="button" onclick="grantCredits(${u.id}, this)">Add</button>
@@ -839,6 +890,374 @@
             toast(r.message);
             loadStudents();
         } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // --- SITE SETTINGS ---
+    let SITE = null;
+    const siteInitial = {};
+    let siteImportData = null;
+    let siteItemTarget = null;
+    const SOURCE_LABEL = { default: 'Default', env: 'Environment', admin: 'Admin' };
+    const LIST_FIELD_LABEL = { network: 'Network', url: 'Address', label: 'Label', new_tab: 'Open in a new tab', message: 'Message',
+        link_url: 'Link address', link_label: 'Link text', style: 'Style', starts_on: 'Starts on', ends_on: 'Ends on', enabled: 'Show it' };
+    const LIST_HELP = {
+        social: 'Shown in the footer of every page.',
+        footer: 'Extra links in the footer, such as a blog or a status page. Use a full address or a path on this site.',
+        announcements: 'A bar at the top of every page. The newest switched-on one inside its dates is shown; visitors can close it.'
+    };
+    const LIST_AFTER = { contact: ['social', 'footer'], content: ['announcements'] };
+
+    async function siteRequest(url, { method = 'GET', json, form } = {}) {
+        const init = { method, headers: {} };
+        if (form) init.body = form;
+        else if (json !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(json); }
+        const response = await fetch(url, init);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const error = new Error(data.error || 'Request failed.');
+            error.errors = data.errors || {};
+            throw error;
+        }
+        return data;
+    }
+
+    async function loadSite() {
+        try { renderSite(await siteRequest('/admin/api/site')); } catch (e) { toast(e.message, 'error'); }
+    }
+
+    function siteValue(value) { return value === true ? '1' : value === false ? '0' : String(value ?? ''); }
+
+    function siteControl(f) {
+        const id = `set-${f.key}`;
+        const value = f.value ?? '';
+        const common = `id="${escapeHtml(id)}" data-key="${escapeHtml(f.key)}"`;
+        const placeholder = escapeHtml(f.placeholder || f.default || '');
+        if (f.kind === 'textarea') {
+            return `<textarea class="input" rows="3" ${common} maxlength="${Number(f.max_len)}" placeholder="${placeholder}">${escapeHtml(value)}</textarea>`;
+        }
+        if (f.kind === 'color') {
+            return `<div class="color-input"><input type="color" value="${escapeHtml(value || f.default)}" data-color-for="${escapeHtml(id)}" aria-label="Pick ${escapeHtml(f.label)}">
+                    <input class="input mono" type="text" ${common} value="${escapeHtml(value)}" maxlength="7" placeholder="${placeholder}"></div>`;
+        }
+        if (f.kind === 'number') {
+            return `<input class="input" type="number" step="1" ${common} value="${escapeHtml(value)}" min="${Number(f.minimum ?? 0)}"${f.maximum != null ? ` max="${Number(f.maximum)}"` : ''}>`;
+        }
+        if (f.kind === 'choice') {
+            return `<select class="input" ${common}>${Object.entries(f.choices || {}).map(([k, label]) =>
+                `<option value="${escapeHtml(k)}"${k === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+        }
+        const type = { email: 'email', phone: 'tel' }[f.kind] || 'text';
+        return `<input class="input" type="${type}" ${common} value="${escapeHtml(value)}" maxlength="${Number(f.max_len)}" placeholder="${placeholder}">`;
+    }
+
+    function siteField(f) {
+        siteInitial[f.key] = siteValue(f.value);
+        const key = escapeHtml(f.key);
+        const meta = `<span class="source-badge" data-source="${escapeHtml(f.source)}"${f.env ? ` title="Environment variable: ${escapeHtml(f.env)}"` : ''}>${escapeHtml(SOURCE_LABEL[f.source] || f.source)}</span>`
+            + (f.source === 'admin' ? `<button class="link-btn" type="button" data-reset="${key}">Reset</button>` : '');
+        const error = `<div class="field-error" data-error-for="${key}" hidden></div>`;
+        if (f.kind === 'bool') {
+            return `<div class="site-field site-field-bool">
+                <label class="switch-field">
+                    <span class="switch"><input type="checkbox" id="set-${key}" data-key="${key}"${f.value ? ' checked' : ''}><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>${escapeHtml(f.label)}</strong>${f.help ? `<small>${escapeHtml(f.help)}</small>` : ''}</span>
+                </label>
+                <div class="site-field-meta">${meta}</div>${error}
+            </div>`;
+        }
+        return `<div class="site-field${f.kind === 'textarea' ? ' site-field-wide' : ''}">
+            <div class="label-row"><label class="label" for="set-${key}">${escapeHtml(f.label)}</label><span class="site-field-meta">${meta}</span></div>
+            ${siteControl(f)}
+            ${f.help ? `<span class="hint-text">${escapeHtml(f.help)}</span>` : ''}${error}
+        </div>`;
+    }
+
+    function siteGroupCard(group) {
+        const bools = group.fields.filter(f => f.kind === 'bool');
+        const others = group.fields.filter(f => f.kind !== 'bool');
+        return `<section class="card site-group" id="site-${escapeHtml(group.id)}" data-group="${escapeHtml(group.id)}">
+            <div class="card-head"><div class="card-title">${escapeHtml(group.title)}</div><span class="hint">${escapeHtml(group.desc)}</span></div>
+            <div class="card-body">
+                ${others.length ? `<div class="site-grid">${others.map(siteField).join('')}</div>` : ''}
+                ${bools.length ? `<div class="site-switches">${bools.map(siteField).join('')}</div>` : ''}
+            </div>
+            <div class="card-foot"><span class="hint" data-dirty-hint></span><button class="btn btn-primary btn-sm" type="button" data-save-group="${escapeHtml(group.id)}">Save ${escapeHtml(group.title.toLowerCase())}</button></div>
+        </section>`;
+    }
+
+    function siteImagesCard(images) {
+        return `<section class="card site-group" id="site-images">
+            <div class="card-head"><div class="card-title">${icon('image')}Images</div><span class="hint">PNG, JPEG or WebP up to 2 MB. SVG isn't accepted.</span></div>
+            <div class="card-body site-images">${Object.entries(images).map(([name, img]) => `
+                <div class="site-image">
+                    <div class="site-image-preview${name === 'og-image' ? ' is-wide' : ''}">${img.url
+                        ? `<img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.label)}" loading="lazy">`
+                        : `<span class="muted">Built-in</span>`}</div>
+                    <div class="site-image-body">
+                        <strong>${escapeHtml(img.label)}</strong>
+                        <span class="hint-text">${escapeHtml(img.help)}</span>
+                        ${img.url ? `<span class="hint-text">Uploaded · ${Number(img.width)} × ${Number(img.height)} px</span>` : ''}
+                        <div class="site-image-actions">
+                            <label class="btn btn-secondary btn-sm" tabindex="0">${icon('upload')}<span>${img.url ? 'Replace' : 'Upload'}</span>
+                                <input type="file" accept="image/png,image/jpeg,image/webp" data-upload="${escapeHtml(name)}" hidden></label>
+                            ${img.url ? `<button class="btn btn-ghost btn-sm" type="button" data-remove-image="${escapeHtml(name)}">Remove</button>` : ''}
+                        </div>
+                    </div>
+                </div>`).join('')}
+            </div>
+        </section>`;
+    }
+
+    function siteItemSummary(name, item, fields) {
+        if (name === 'social') {
+            return `<span class="cell-strong">${escapeHtml(item.label || fields.network.choices[item.network] || item.network)}</span><div class="muted cell-sub">${escapeHtml(item.url)}</div>`;
+        }
+        if (name === 'footer') {
+            return `<span class="cell-strong">${escapeHtml(item.label)}</span><div class="muted cell-sub">${escapeHtml(item.url)}${item.new_tab ? ' · new tab' : ''}</div>`;
+        }
+        const when = [item.starts_on && `from ${item.starts_on}`, item.ends_on && `until ${item.ends_on}`].filter(Boolean).join(' ') || 'No dates';
+        return `<span class="status-chip" data-state="${item.enabled ? 'done' : 'error'}">${item.enabled ? 'On' : 'Off'}</span>
+            <span class="cell-strong">${escapeHtml(item.message)}</span>
+            <div class="muted cell-sub">${escapeHtml(fields.style.choices[item.style] || item.style)} · ${escapeHtml(when)}${item.link_url ? ` · ${escapeHtml(item.link_url)}` : ''}</div>`;
+    }
+
+    function siteListCard(name, list) {
+        const n = escapeHtml(name);
+        const rows = list.items.map((item, i) => `<tr>
+            <td>${siteItemSummary(name, item, list.fields)}</td>
+            <td class="cell-actions">
+                <button class="btn btn-ghost btn-sm" type="button" data-move="${n}" data-index="${i}" data-step="-1"${i === 0 ? ' disabled' : ''} aria-label="Move up">Up</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-move="${n}" data-index="${i}" data-step="1"${i === list.items.length - 1 ? ' disabled' : ''} aria-label="Move down">Down</button>
+                <button class="btn btn-secondary btn-sm" type="button" data-edit-item="${n}" data-id="${escapeHtml(item.id)}">Edit</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-delete-item="${n}" data-id="${escapeHtml(item.id)}" aria-label="Delete">${icon('trash')}</button>
+            </td></tr>`);
+        return `<section class="card site-group" id="site-list-${n}">
+            <div class="card-head"><div class="card-title">${icon(name === 'announcements' ? 'megaphone' : 'link')}${escapeHtml(list.label)}</div>
+                <span class="hint">${list.items.length} of ${Number(list.max)}</span></div>
+            <div class="card-body"><p class="side-desc">${escapeHtml(LIST_HELP[name] || '')}</p></div>
+            ${table(['Item', ''], rows, 'Nothing here yet.')}
+            <div class="card-foot"><span></span><button class="btn btn-secondary btn-sm" type="button" data-add-item="${n}"${list.items.length >= list.max ? ' disabled' : ''}>${icon('plus')}<span>Add</span></button></div>
+        </section>`;
+    }
+
+    function siteServerCard(server) {
+        const secretRows = server.secrets.map(s => `<tr>
+            <td><span class="cell-strong">${escapeHtml(s.label)}</span>${s.note ? `<div class="muted cell-sub">${escapeHtml(s.note)}</div>` : ''}</td>
+            <td><span class="status-chip" data-state="${s.set ? 'done' : 'error'}">${s.set ? 'Set' : 'Not set'}</span></td>
+            <td class="mono cell-sub">${s.names.map(escapeHtml).join(', ')}</td></tr>`);
+        const facts = server.settings.map(s => `<div class="site-fact"><span class="muted">${escapeHtml(s.label)}</span><strong>${escapeHtml(s.value)}</strong></div>`).join('')
+            + server.models.map(m => `<div class="site-fact"><span class="muted">${escapeHtml(m.label)}</span><span class="status-chip" data-state="${m.ready ? 'done' : 'error'}">${m.ready ? 'Installed' : 'Not installed'}</span></div>`).join('')
+            + (server.disk_free_mb != null ? `<div class="site-fact"><span class="muted">Free disk space</span><strong>${Number(server.disk_free_mb).toLocaleString()} MB</strong></div>` : '');
+        return `<section class="card site-group" id="site-server">
+            <div class="card-head"><div class="card-title">${icon('lock')}Server (read only)</div><span class="hint">Change these in the server's environment, then restart</span></div>
+            <div class="card-body"><div class="site-facts">${facts}</div></div>
+            ${table(['Secret', 'Status', 'Variables'], secretRows, '')}
+        </section>`;
+    }
+
+    function renderSite(state) {
+        SITE = state;
+        const cards = [];
+        const jump = [];
+        state.groups.forEach(group => {
+            cards.push(siteGroupCard(group));
+            jump.push([`site-${group.id}`, group.title]);
+            if (group.id === 'brand') { cards.push(siteImagesCard(state.images)); jump.push(['site-images', 'Images']); }
+            (LIST_AFTER[group.id] || []).forEach(name => {
+                cards.push(siteListCard(name, state.lists[name]));
+                jump.push([`site-list-${name}`, state.lists[name].label]);
+            });
+        });
+        cards.push(siteServerCard(state.server));
+        jump.push(['site-server', 'Server']);
+        document.getElementById('siteGroups').innerHTML = cards.join('');
+        document.getElementById('siteJump').innerHTML = jump.map(([id, label]) => `<a href="#${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(label)}</a>`).join('');
+        const custom = state.groups.flatMap(g => g.fields).filter(f => f.source === 'admin').length;
+        document.getElementById('siteHint').textContent = `${custom} saved here`;
+    }
+
+    function siteInputValue(input) { return input.type === 'checkbox' ? (input.checked ? '1' : '0') : input.value.trim(); }
+
+    function siteShowErrors(errors) {
+        document.querySelectorAll('#siteGroups [data-error-for]').forEach(el => { el.hidden = true; el.textContent = ''; });
+        Object.entries(errors || {}).forEach(([key, message]) => {
+            const el = document.querySelector(`#siteGroups [data-error-for="${CSS.escape(key)}"]`);
+            if (el) { el.textContent = message; el.hidden = false; }
+        });
+        const first = document.querySelector('#siteGroups .field-error:not([hidden])');
+        if (first) first.closest('.site-field').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    async function siteSaveGroup(groupId, button) {
+        const card = document.querySelector(`.site-group[data-group="${CSS.escape(groupId)}"]`);
+        const values = {};
+        card.querySelectorAll('[data-key]').forEach(input => {
+            const value = siteInputValue(input);
+            if (value !== siteInitial[input.dataset.key]) values[input.dataset.key] = input.type === 'checkbox' ? input.checked : value;
+        });
+        if (!Object.keys(values).length) { toast('No changes to save.', 'info'); return; }
+        button.disabled = true;
+        try {
+            const r = await siteRequest('/admin/api/site', { method: 'POST', json: { values } });
+            renderSite(r);
+            toast(r.message);
+        } catch (e) {
+            siteShowErrors(e.errors);
+            toast(e.message, 'error');
+        } finally { button.disabled = false; }
+    }
+
+    async function siteAction(url, options) {
+        try {
+            const r = await siteRequest(url, options);
+            renderSite(r);
+            toast(r.message);
+            return r;
+        } catch (e) { toast(e.message, 'error'); return null; }
+    }
+
+    function siteOpenItem(name, itemId) {
+        const list = SITE.lists[name];
+        const item = itemId ? list.items.find(i => i.id === itemId) : null;
+        siteItemTarget = { name, id: item ? item.id : null };
+        const defaults = { style: 'info', enabled: true, network: 'x' };
+        document.getElementById('siteItemTitle').textContent = `${item ? 'Edit' : 'Add'}: ${list.label.toLowerCase()}`;
+        document.getElementById('siteItemFields').innerHTML = Object.entries(list.fields).map(([field, rule]) => {
+            const value = item ? item[field] : (defaults[field] ?? '');
+            const id = `item-${field}`;
+            const name_ = escapeHtml(LIST_FIELD_LABEL[field] || field);
+            if (rule.kind === 'bool') {
+                return `<div class="field"><label class="switch-field"><span class="switch"><input type="checkbox" id="${id}" name="${field}"${value ? ' checked' : ''}><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>${name_}</strong></span></label></div>`;
+            }
+            let control;
+            if (rule.kind === 'choice') {
+                control = `<select class="input" id="${id}" name="${field}">${Object.entries(rule.choices).map(([k, l]) =>
+                    `<option value="${escapeHtml(k)}"${k === value ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>`;
+            } else {
+                const type = rule.kind === 'date' ? 'date' : rule.kind === 'http_url' ? 'url' : 'text';
+                const placeholder = { http_url: 'https://', link: 'https://… or /page' }[rule.kind] || '';
+                control = `<input class="input" type="${type}" id="${id}" name="${field}" value="${escapeHtml(value)}"${rule.max_len ? ` maxlength="${Number(rule.max_len)}"` : ''} placeholder="${placeholder}">`;
+            }
+            return `<div class="field"><label class="label" for="${id}">${name_}${rule.required ? '' : ' <span class="muted">(optional)</span>'}</label>${control}<div class="field-error" data-item-error="${field}" hidden></div></div>`;
+        }).join('');
+        openModal('siteItemModal');
+        setTimeout(() => document.querySelector('#siteItemFields input, #siteItemFields select')?.focus(), 50);
+    }
+
+    document.getElementById('siteItemForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const { name, id } = siteItemTarget;
+        const item = {};
+        document.querySelectorAll('#siteItemFields [name]').forEach(input => { item[input.name] = input.type === 'checkbox' ? input.checked : input.value.trim(); });
+        const button = document.getElementById('siteItemSave');
+        button.disabled = true;
+        document.querySelectorAll('[data-item-error]').forEach(el => { el.hidden = true; });
+        try {
+            const url = id ? `/admin/api/site/lists/${name}/${encodeURIComponent(id)}` : `/admin/api/site/lists/${name}`;
+            const r = await siteRequest(url, { method: id ? 'PUT' : 'POST', json: { item } });
+            closeModal('siteItemModal');
+            renderSite(r);
+            toast(r.message);
+        } catch (err) {
+            Object.entries(err.errors || {}).forEach(([field, message]) => {
+                const el = document.querySelector(`[data-item-error="${CSS.escape(field)}"]`);
+                if (el) { el.textContent = message; el.hidden = false; }
+            });
+            toast(err.message, 'error');
+        } finally { button.disabled = false; }
+    });
+
+    const siteGroupsEl = document.getElementById('siteGroups');
+    siteGroupsEl.addEventListener('click', (e) => {
+        const button = e.target.closest('button');
+        if (!button) return;
+        const d = button.dataset;
+        if (d.saveGroup) siteSaveGroup(d.saveGroup, button);
+        else if (d.reset) {
+            const label = SITE.groups.flatMap(g => g.fields).find(f => f.key === d.reset)?.label || d.reset;
+            if (confirm(`Reset "${label}"? The value saved here is removed, and the environment value or the default is used.`)) {
+                siteAction('/admin/api/site/reset', { method: 'POST', json: { key: d.reset } });
+            }
+        } else if (d.removeImage) {
+            if (confirm('Remove this image and go back to the built-in one?')) siteAction(`/admin/api/site/images/${d.removeImage}`, { method: 'DELETE' });
+        } else if (d.addItem) siteOpenItem(d.addItem, null);
+        else if (d.editItem) siteOpenItem(d.editItem, d.id);
+        else if (d.deleteItem) {
+            if (confirm('Delete this item?')) siteAction(`/admin/api/site/lists/${d.deleteItem}/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
+        } else if (d.move) {
+            const ids = SITE.lists[d.move].items.map(i => i.id);
+            const from = Number(d.index), to = from + Number(d.step);
+            if (to < 0 || to >= ids.length) return;
+            [ids[from], ids[to]] = [ids[to], ids[from]];
+            siteAction(`/admin/api/site/lists/${d.move}/order`, { method: 'POST', json: { ids } });
+        }
+    });
+    siteGroupsEl.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.dataset.colorFor) document.getElementById(t.dataset.colorFor).value = t.value.toUpperCase();
+        else if (t.dataset.key && t.closest('.color-input') && /^#[0-9a-f]{6}$/i.test(t.value.trim())) {
+            t.closest('.color-input').querySelector('[type=color]').value = t.value.trim();
+        }
+        const card = t.closest('.site-group[data-group]');
+        if (card) {
+            const dirty = [...card.querySelectorAll('[data-key]')].filter(i => siteInputValue(i) !== siteInitial[i.dataset.key]).length;
+            card.querySelector('[data-dirty-hint]').textContent = dirty ? `${dirty} unsaved change${dirty === 1 ? '' : 's'}` : '';
+        }
+    });
+    siteGroupsEl.addEventListener('change', async (e) => {
+        const input = e.target;
+        if (!input.dataset.upload || !input.files.length) return;
+        const file = input.files[0];
+        if (file.size > 2 * 1024 * 1024) { toast('Images are limited to 2 MB.', 'error'); input.value = ''; return; }
+        const form = new FormData();
+        form.append('file', file);
+        const label = input.closest('label');
+        label.classList.add('is-busy');
+        await siteAction(`/admin/api/site/images/${input.dataset.upload}`, { method: 'POST', form });
+        label.classList.remove('is-busy');
+    });
+    document.getElementById('panel-site').addEventListener('keydown', (e) => {
+        const label = e.target.closest('label[tabindex]');
+        if (label && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); label.querySelector('input[type=file]').click(); }
+    });
+    document.getElementById('siteJump').addEventListener('click', (e) => {
+        const link = e.target.closest('[data-jump]');
+        if (!link) return;
+        e.preventDefault();
+        document.getElementById(link.dataset.jump)?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    });
+
+    // Import: a preview first, then apply
+    document.getElementById('siteImportFile').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            siteImportData = JSON.parse(await file.text());
+        } catch (err) { toast("That file isn't valid JSON.", 'error'); return; }
+        try {
+            const { plan } = await siteRequest('/admin/api/site/import', { method: 'POST', json: siteImportData });
+            const parts = [];
+            parts.push(plan.settings.length ? `<h4>Settings (${plan.settings.length})</h4><ul>${plan.settings.map(c =>
+                `<li><strong>${escapeHtml(c.label)}</strong>: <span class="muted">${escapeHtml(siteValue(c.old)) || '(empty)'}</span> → ${escapeHtml(siteValue(c.new)) || '(empty)'}</li>`).join('')}</ul>`
+                : '<p class="muted">No setting changes.</p>');
+            const lists = Object.entries(plan.lists);
+            if (lists.length) parts.push(`<h4>Lists</h4><ul>${lists.map(([n, count]) => `<li>${escapeHtml(SITE?.lists[n]?.label || n)}: replaced with ${Number(count)} item${count === 1 ? '' : 's'}</li>`).join('')}</ul>`);
+            if (plan.images.length) parts.push(`<h4>Images</h4><ul>${plan.images.map(n => `<li>${escapeHtml(SITE?.images[n]?.label || n)}</li>`).join('')}</ul>`);
+            const errors = Object.entries(plan.errors);
+            if (errors.length) parts.push(`<h4>Skipped</h4><ul class="site-import-errors">${errors.map(([k, m]) => `<li><span class="mono">${escapeHtml(k)}</span>: ${escapeHtml(m)}</li>`).join('')}</ul>`);
+            document.getElementById('siteImportPlan').innerHTML = parts.join('');
+            document.getElementById('siteImportBtn').disabled = !(plan.settings.length || lists.length || plan.images.length);
+            openModal('siteImportModal');
+        } catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('siteImportBtn').addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        const r = await siteAction('/admin/api/site/import?apply=1', { method: 'POST', json: siteImportData });
+        button.disabled = false;
+        if (r) closeModal('siteImportModal');
     });
 
     function openModal(id) { document.getElementById(id).classList.add('active'); }

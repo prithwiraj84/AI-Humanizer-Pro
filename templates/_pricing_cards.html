@@ -1,5 +1,7 @@
 {% from '_macros.html' import icon %}
 {% set signed_in = session.get('user_id') %}
+{% set cl = check_limits %}
+{% set zero = '₹0' if pricing.currency == 'INR' else '$0' %}
 <div id="pricingCards" data-currency="{{ pricing.currency }}">
 <p class="pricing-region">
     {{ icon('globe') }}
@@ -8,6 +10,11 @@
 </p>
 
 <div class="pricing-controls">
+    <div class="segmented segmented-tabs" id="pricingTabs" role="radiogroup" aria-label="Show plans for">
+        <input type="radio" name="pricingTab" id="tab-editor" value="editor" checked><label for="tab-editor">{{ icon('pen') }}Editor</label>
+        <input type="radio" name="pricingTab" id="tab-api" value="api"><label for="tab-api">{{ icon('code') }}API</label>
+        <span class="segmented-thumb" aria-hidden="true"></span>
+    </div>
     <div class="segmented" id="cycleControl" role="radiogroup" aria-label="Billing period">
         <input type="radio" name="cycle" id="cycle-monthly" value="monthly" checked><label for="cycle-monthly">30 days</label>
         <input type="radio" name="cycle" id="cycle-yearly" value="yearly"><label for="cycle-yearly">Yearly <span class="save-chip">2 months free</span></label>
@@ -28,119 +35,129 @@
     {% endif %}
 </div>
 
-{% set cl = check_limits %}
-<h3 class="pricing-group-title" id="editor">Editor plans <span class="muted">for writing in the browser</span></h3>
-<div class="pricing-grid pricing-grid-editor{{ ' is-two' if not pricing.editor }}">
-    <article class="card plan plan-editor">
-        <h3 class="plan-name">Free</h3>
-        <p class="plan-blurb">For everyday writing.</p>
-        <div class="plan-price"><span class="amount">{{ '₹0' if pricing.currency == 'INR' else '$0' }}</span><span class="period">forever</span></div>
-        <p class="plan-unit">&nbsp;</p>
-        {% if signed_in %}<a class="btn btn-secondary btn-lg btn-block" href="/editor">Open the editor</a>
-        {% else %}<a class="btn btn-secondary btn-lg btn-block" href="/signup?next=/editor">Sign up free</a>{% endif %}
-        <ul class="plan-features">
-            <li>{{ icon('check') }}<span><strong>{{ '{:,}'.format(free_daily_words) }}</strong> editor words a day</span></li>
-            <li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.free_words) }} words per check, {{ cl.detect.free_daily }} a day</span></li>
-            <li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.free_words) }} words per check</span></li>
-            <li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.free_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.free_words) }} words each</span></li>
-        </ul>
-    </article>
-    {% if pricing.editor %}
-    <article class="card plan plan-editor plan-best" data-plan="{{ pricing.editor.id }}"
-             data-amount-monthly="{{ pricing.editor.amount }}" data-amount-yearly="{{ pricing.editor.yearly.amount }}">
-        <span class="plan-badge">Unlimited</span>
-        <h3 class="plan-name">{{ pricing.editor.name }}</h3>
-        <p class="plan-blurb">For people who write every day.</p>
-        <div class="plan-price">
-            <span class="price-was" hidden></span>
-            <span class="amount" data-monthly="{{ pricing.editor.price }}" data-yearly="{{ pricing.editor.yearly.price }}">{{ pricing.editor.price }}</span>
-            <span class="period" data-monthly="/ 30 days" data-yearly="/ year">/ 30 days</span>
-        </div>
-        <p class="plan-unit" data-monthly="Separate from API plans" data-yearly="{{ pricing.editor.yearly.per_month }} a month, billed yearly · save {{ pricing.editor.yearly.savings }}">Separate from API plans</p>
-        {% if not pricing.enabled %}
-        <button class="btn btn-primary btn-lg btn-block" type="button" disabled>Coming soon</button>
-        {% elif signed_in %}
-        <button class="btn btn-primary btn-lg btn-block" type="button" onclick="buyFromCard(this)">Get {{ pricing.editor.name }}</button>
-        {% else %}
-        <a class="btn btn-primary btn-lg btn-block" href="/signup?next=/pricing%23editor">Get {{ pricing.editor.name }}</a>
-        {% endif %}
-        <ul class="plan-features">
-            <li>{{ icon('check') }}<span><strong>Unlimited</strong> editor words, Ultimate mode included</span></li>
-            <li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.pro_words) }} words per check, {{ cl.detect.pro_daily }} a day</span></li>
-            <li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.pro_words) }} words per check</span></li>
-            <li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.pro_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.pro_words) }} words each</span></li>
-        </ul>
-    </article>
-    {% endif %}
-    <article class="card plan plan-editor plan-student">
-        <h3 class="plan-name">Students</h3>
-        <p class="plan-blurb">{{ 'Everything in ' ~ pricing.editor.name if pricing.editor else 'Unlimited words' }}, free.</p>
-        <div class="plan-price"><span class="amount">{{ '₹0' if pricing.currency == 'INR' else '$0' }}</span><span class="period">/ year</span></div>
-        <p class="plan-unit">With a school or university email</p>
-        {% if signed_in %}<a class="btn btn-secondary btn-lg btn-block" href="/dashboard#student">Verify my school email</a>
-        {% else %}<a class="btn btn-secondary btn-lg btn-block" href="/signup?next=/dashboard%23student">Sign up as a student</a>{% endif %}
-        <ul class="plan-features">
-            <li>{{ icon('check') }}<span><strong>Unlimited</strong> editor words</span></li>
-            <li>{{ icon('check') }}<span>The same checker limits as {{ pricing.editor.name if pricing.editor else 'paid plans' }}</span></li>
-            <li>{{ icon('graduation') }}<span>Emails ending in .edu, .edu.xx or .ac.xx, or from a listed university</span></li>
-            <li>{{ icon('check') }}<span>Confirm your email once a year to keep it</span></li>
-        </ul>
-    </article>
-</div>
-
-<h3 class="pricing-group-title">API plans <span class="muted">for your own apps</span></h3>
-<div class="pricing-grid">
-    {% for plan in pricing.plans %}
-    <article class="card plan{{ ' plan-best' if plan.best }}" data-plan="{{ plan.id }}"
-             data-amount-monthly="{{ plan.amount }}" data-amount-yearly="{{ plan.yearly.amount }}"
-             data-requests-monthly="{{ plan.requests }}">
-        {% if plan.best %}<span class="plan-badge">Recommended</span>{% endif %}
-        <h3 class="plan-name">{{ plan.name }}</h3>
-        <p class="plan-blurb">{{ plan.blurb }}</p>
-        <div class="plan-price">
-            <span class="price-was" hidden></span>
-            <span class="amount" data-monthly="{{ plan.price }}" data-yearly="{{ plan.yearly.price }}">{{ plan.price }}</span>
-            <span class="period" data-monthly="/ 30 days" data-yearly="/ year">/ 30 days</span>
-        </div>
-        <p class="plan-unit" data-monthly="{% if plan.per_1k %}About {{ plan.per_1k }} per 1,000 requests{% endif %}"
-           data-yearly="{{ plan.yearly.per_month }} a month, billed yearly · save {{ plan.yearly.savings }}">{% if plan.per_1k %}About {{ plan.per_1k }} per 1,000 requests{% else %}&nbsp;{% endif %}</p>
-
-        {% set button_class = 'btn-primary' if plan.best else 'btn-secondary' %}
-        {% if not pricing.enabled %}
-        <button class="btn {{ button_class }} btn-lg btn-block" type="button" disabled>Coming soon</button>
-        {% elif signed_in %}
-        <button class="btn {{ button_class }} btn-lg btn-block" type="button" onclick="buyFromCard(this)">Buy {{ plan.name }}</button>
-        {% else %}
-        <a class="btn {{ button_class }} btn-lg btn-block" href="/signup?next=/pricing">Get {{ plan.name }}</a>
-        {% endif %}
-
-        <ul class="plan-features">
-            <li>{{ icon('check') }}<span><strong data-monthly="{{ '{:,}'.format(plan.requests) }}" data-yearly="{{ '{:,}'.format(plan.yearly.requests) }}">{{ '{:,}'.format(plan.requests) }}</strong> API requests</span></li>
-            <li>{{ icon('check') }}<span>All five tones and Chaos Mode</span></li>
-            <li>{{ icon('check') }}<span>Single and batch requests, up to 20,000 characters each</span></li>
-            <li>{{ icon('check') }}<span>Unused requests carry over</span></li>
-        </ul>
-    </article>
-    {% endfor %}
-</div>
-
-<div class="card topup" id="topup" data-plan="{{ pricing.topup.id }}" data-amount-monthly="{{ pricing.topup.amount }}" data-amount-yearly="{{ pricing.topup.amount }}">
-    <span class="topup-icon">{{ icon('zap', 'icon-lg') }}</span>
-    <div class="topup-text">
-        <h3 class="plan-name">Top-up <span class="muted">· {{ '{:,}'.format(pricing.topup.requests) }} requests</span></h3>
-        <p class="plan-blurb">Pay as you go. Top-up requests never expire and are used once your plan's requests run out, so you can also use them without a plan.</p>
-    </div>
-    <div class="topup-buy">
-        <div class="plan-price"><span class="price-was" hidden></span><span class="amount" data-monthly="{{ pricing.topup.price }}" data-yearly="{{ pricing.topup.price }}">{{ pricing.topup.price }}</span></div>
-        {% if not pricing.enabled %}
-        <button class="btn btn-secondary" type="button" disabled>Coming soon</button>
-        {% elif signed_in %}
-        <button class="btn btn-secondary" type="button" onclick="buyFromCard(this)">Buy top-up</button>
-        {% else %}
-        <a class="btn btn-secondary" href="/signup?next=/pricing">Get started</a>
+<section class="pricing-panel" id="editor" data-panel="editor" aria-label="Editor plans">
+    <p class="pricing-panel-lede">For writing in the browser: the editor and every checker.</p>
+    <div class="pricing-grid {{ 'is-two' if pricing.editor else 'is-one' }}">
+        <article class="card plan plan-editor">
+            <h3 class="plan-name">Free</h3>
+            <p class="plan-blurb">For everyday writing.</p>
+            <div class="plan-price"><span class="amount">{{ zero }}</span><span class="period">forever</span></div>
+            <p class="plan-unit">No card needed</p>
+            {% if signed_in %}<a class="btn btn-secondary btn-lg btn-block" href="/editor">Open the editor</a>
+            {% else %}<a class="btn btn-secondary btn-lg btn-block" href="/signup?next=/editor">Sign up free</a>{% endif %}
+            <ul class="plan-features">
+                <li>{{ icon('check') }}<span><strong>{{ '{:,}'.format(free_daily_words) }}</strong> editor words a day</span></li>
+                {% if tool_enabled('ai-detector') %}<li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.free_words) }} words per check, {{ cl.detect.free_daily }} a day</span></li>{% endif %}
+                {% if tool_enabled('grammar') %}<li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.free_words) }} words per check</span></li>{% endif %}
+                {% if tool_enabled('plagiarism') %}<li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.free_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.free_words) }} words each</span></li>{% endif %}
+            </ul>
+        </article>
+        {% if pricing.editor %}
+        <article class="card plan plan-editor plan-best" data-plan="{{ pricing.editor.id }}"
+                 data-amount-monthly="{{ pricing.editor.amount }}" data-amount-yearly="{{ pricing.editor.yearly.amount }}">
+            <span class="plan-badge">Unlimited</span>
+            <h3 class="plan-name">{{ pricing.editor.name }}</h3>
+            <p class="plan-blurb">For people who write every day.</p>
+            <div class="plan-price">
+                <span class="price-was" hidden></span>
+                <span class="amount" data-monthly="{{ pricing.editor.price }}" data-yearly="{{ pricing.editor.yearly.price }}">{{ pricing.editor.price }}</span>
+                <span class="period" data-monthly="/ 30 days" data-yearly="/ year">/ 30 days</span>
+            </div>
+            <p class="plan-unit" data-monthly="Separate from API plans" data-yearly="{{ pricing.editor.yearly.per_month }} a month, billed yearly · save {{ pricing.editor.yearly.savings }}">Separate from API plans</p>
+            {% if not pricing.enabled %}
+            <button class="btn btn-primary btn-lg btn-block" type="button" disabled>Coming soon</button>
+            {% elif signed_in %}
+            <button class="btn btn-primary btn-lg btn-block" type="button" onclick="buyFromCard(this)">Get {{ pricing.editor.name }}</button>
+            {% else %}
+            <a class="btn btn-primary btn-lg btn-block" href="/signup?next=/pricing%23editor">Get {{ pricing.editor.name }}</a>
+            {% endif %}
+            <ul class="plan-features">
+                <li>{{ icon('check') }}<span><strong>Unlimited</strong> editor words, Ultimate mode included</span></li>
+                {% if tool_enabled('ai-detector') %}<li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.pro_words) }} words per check, {{ cl.detect.pro_daily }} a day</span></li>{% endif %}
+                {% if tool_enabled('grammar') %}<li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.pro_words) }} words per check</span></li>{% endif %}
+                {% if tool_enabled('plagiarism') %}<li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.pro_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.pro_words) }} words each</span></li>{% endif %}
+            </ul>
+        </article>
         {% endif %}
     </div>
-</div>
+</section>
+
+<section class="pricing-panel" id="api" data-panel="api" aria-label="API plans">
+    <p class="pricing-panel-lede">For your own apps: rewrites and checks over the REST API.</p>
+    <div class="pricing-grid">
+        {% for plan in pricing.plans %}
+        <article class="card plan{{ ' plan-best' if plan.best }}" data-plan="{{ plan.id }}"
+                 data-amount-monthly="{{ plan.amount }}" data-amount-yearly="{{ plan.yearly.amount }}"
+                 data-requests-monthly="{{ plan.requests }}">
+            {% if plan.best %}<span class="plan-badge">Recommended</span>{% endif %}
+            <h3 class="plan-name">{{ plan.name }}</h3>
+            <p class="plan-blurb">{{ plan.blurb }}</p>
+            <div class="plan-price">
+                <span class="price-was" hidden></span>
+                <span class="amount" data-monthly="{{ plan.price }}" data-yearly="{{ plan.yearly.price }}">{{ plan.price }}</span>
+                <span class="period" data-monthly="/ 30 days" data-yearly="/ year">/ 30 days</span>
+            </div>
+            <p class="plan-unit" data-monthly="{% if plan.per_1k %}About {{ plan.per_1k }} per 1,000 requests{% endif %}"
+               data-yearly="{{ plan.yearly.per_month }} a month, billed yearly · save {{ plan.yearly.savings }}">{% if plan.per_1k %}About {{ plan.per_1k }} per 1,000 requests{% else %}&nbsp;{% endif %}</p>
+
+            {% set button_class = 'btn-primary' if plan.best else 'btn-secondary' %}
+            {% if not pricing.enabled %}
+            <button class="btn {{ button_class }} btn-lg btn-block" type="button" disabled>Coming soon</button>
+            {% elif signed_in %}
+            <button class="btn {{ button_class }} btn-lg btn-block" type="button" onclick="buyFromCard(this)">Buy {{ plan.name }}</button>
+            {% else %}
+            <a class="btn {{ button_class }} btn-lg btn-block" href="/signup?next=/pricing%23api">Get {{ plan.name }}</a>
+            {% endif %}
+
+            <ul class="plan-features">
+                <li>{{ icon('check') }}<span><strong data-monthly="{{ '{:,}'.format(plan.requests) }}" data-yearly="{{ '{:,}'.format(plan.yearly.requests) }}">{{ '{:,}'.format(plan.requests) }}</strong> API requests</span></li>
+                <li>{{ icon('check') }}<span>Rewrites in every tone, Chaos and Ultimate mode</span></li>
+                {% if api_check_tools %}<li>{{ icon('check') }}<span>{{ api_check_tools[:1]|upper }}{{ api_check_tools[1:] }} checks, one request each</span></li>{% endif %}
+                <li>{{ icon('check') }}<span>Unused requests carry over</span></li>
+            </ul>
+        </article>
+        {% endfor %}
+
+        <article class="card plan plan-payg" id="topup" data-plan="{{ pricing.topup.id }}"
+                 data-amount-monthly="{{ pricing.topup.amount }}" data-amount-yearly="{{ pricing.topup.amount }}"
+                 data-requests-monthly="{{ pricing.topup.requests }}">
+            <h3 class="plan-name">{{ pricing.topup.name }}</h3>
+            <p class="plan-blurb">For occasional use, no plan needed.</p>
+            <div class="plan-price">
+                <span class="price-was" hidden></span>
+                <span class="amount" data-monthly="{{ pricing.topup.price }}" data-yearly="{{ pricing.topup.price }}">{{ pricing.topup.price }}</span>
+                <span class="period">/ {{ '{:,}'.format(pricing.topup.requests) }} requests</span>
+            </div>
+            <p class="plan-unit" data-monthly="{% if pricing.topup.per_1k %}About {{ pricing.topup.per_1k }} per 1,000 requests{% endif %}"
+               data-yearly="{% if pricing.topup.per_1k %}About {{ pricing.topup.per_1k }} per 1,000 requests{% endif %}">{% if pricing.topup.per_1k %}About {{ pricing.topup.per_1k }} per 1,000 requests{% else %}&nbsp;{% endif %}</p>
+            {% if not pricing.enabled %}
+            <button class="btn btn-secondary btn-lg btn-block" type="button" disabled>Coming soon</button>
+            {% elif signed_in %}
+            <button class="btn btn-secondary btn-lg btn-block" type="button" onclick="buyFromCard(this)">Buy {{ '{:,}'.format(pricing.topup.requests) }} requests</button>
+            {% else %}
+            <a class="btn btn-secondary btn-lg btn-block" href="/signup?next=/pricing%23topup">Get started</a>
+            {% endif %}
+            <ul class="plan-features">
+                <li>{{ icon('check') }}<span><strong>{{ '{:,}'.format(pricing.topup.requests) }}</strong> requests that never expire</span></li>
+                <li>{{ icon('check') }}<span>Buy as many times as you need</span></li>
+                <li>{{ icon('check') }}<span>With a plan, used after its requests run out</span></li>
+                <li>{{ icon('check') }}<span>The same API: rewrites{{ ' and checks' if api_check_tools }}</span></li>
+            </ul>
+        </article>
+    </div>
+</section>
+
+{% if site_flag('student_plan') %}
+<aside class="student-banner" id="students">
+    <span class="student-banner-icon">{{ icon('graduation', 'icon-lg') }}</span>
+    <div class="student-banner-text">
+        <h3>Are you a student? <em>Unlimited, free.</em></h3>
+        <p>Verify your school or university email and get {{ 'everything in ' ~ pricing.editor.name if pricing.editor else 'unlimited editor words and higher checker limits' }} free for a year. Emails ending in .edu, .edu.xx or .ac.xx count, as do listed universities.<span class="student-banner-api"> The student plan covers the web editor and checkers, not API requests.</span></p>
+    </div>
+    {% if signed_in %}<a class="btn btn-primary" href="/dashboard#student">Verify my school email</a>
+    {% else %}<a class="btn btn-primary" href="/signup?next=/dashboard%23student">Sign up as a student</a>{% endif %}
+</aside>
+{% endif %}
 
 {% if signed_in and pricing.enabled %}
 <form class="coupon" id="couponForm" novalidate>

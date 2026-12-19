@@ -1,4 +1,4 @@
-// AI Humanizer service worker: lets the site install as an app and shows an offline page.
+// The service worker: lets the site install as an app and shows an offline page.
 // It caches only the app's own files (styles, script, icons, the offline page): never pages with your
 // account on them, never your text, never API calls.
 {% set shell = [url_for('engage.offline'), asset('css/main.css'), asset('js/app.js'), asset('img/favicon.svg'),

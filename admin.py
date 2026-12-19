@@ -22,6 +22,7 @@ import billing
 import db
 import engage
 import mailer
+import sitesettings
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +102,8 @@ PAYMENT_QUERY = '''SELECT p.*, u.email, i.id AS invoice_id, i.number AS invoice_
 @bp.route('')
 @admin_required
 def panel():
-    products = [{'id': pid, 'name': p['name']} for pid, p in billing.PRODUCTS.items()]
+    products = [{'id': pid, 'name': p['name'] + ('' if billing.on_sale(pid) else ' (not sold)')}
+                for pid, p in billing.PRODUCTS.items()]
     return render_template('admin.html', products=products)
 
 
@@ -226,7 +228,7 @@ def grant(user_id):
     product_id = data.get('product')
     note = str(data.get('note') or '')[:200]
     if product_id not in billing.PRODUCTS:
-        return jsonify({'error': 'Choose a plan or top-up.'}), 400
+        return jsonify({'error': 'Choose a plan or pay as you go.'}), 400
     conn = db.connect()
     try:
         if not conn.execute('SELECT 1 FROM users WHERE id = ?', (user_id,)).fetchone():
@@ -638,6 +640,246 @@ def set_editor_plan_price():
     return jsonify({'success': True, 'message': (f"{billing.EDITOR_NAME} for {TIER_LABELS[tier]}: "
                                                  f"{billing.format_price(amount, billing.PRICE_TIERS[tier]['currency'])} a month."
                                                  if amount else f"{billing.EDITOR_NAME} is no longer sold in {TIER_LABELS[tier]}.")})
+
+# ==========================================
+#   SITE SETTINGS (sitesettings.py)
+# ==========================================
+
+# Shown as set / not set only, never their values; they stay in the server's environment
+SECRETS = [
+    ('Razorpay API keys', ('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET'), 'Payments'),
+    ('Razorpay webhook secret', ('RAZORPAY_WEBHOOK_SECRET',), 'Confirms payments if the browser closes'),
+    ('Email: SMTP password', ('SENDER_EMAIL', 'SENDER_PASSWORD'), 'Sign-up codes, receipts, replies'),
+    ('Email: Brevo API key', ('SENDER_EMAIL', 'BREVO_API_KEY'), 'Instead of SMTP'),
+    ('Google sign-in', ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'), ''),
+    ('GitHub sign-in', ('GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'), ''),
+    ('Cloudflare Turnstile', ('TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'), 'Bot check on sign-up and the contact form'),
+    ('CRON_SECRET', ('CRON_SECRET',), 'The daily tasks (GitHub Actions)'),
+    ('SECRET_KEY', ('SECRET_KEY',), 'Keeps people signed in across restarts'),
+    ('DATABASE_URL', ('DATABASE_URL',), 'PostgreSQL; without it, SQLite'),
+]
+
+
+def server_info():
+    """What the admin page shows about the server: no secret values, no email addresses."""
+    import shutil
+    import humanizer
+    import paraphraser
+    import plagiarism
+    import toolmodels
+    env = os.environ.get
+    key_id = env('RAZORPAY_KEY_ID', '')
+    try:
+        free_mb = shutil.disk_usage(os.path.dirname(os.path.abspath(__file__))).free // (1024 * 1024)
+    except OSError:
+        free_mb = None
+    verification = env('REQUIRE_EMAIL_VERIFICATION', '')
+    return {
+        'secrets': [{'label': label, 'set': all(env(name, '').strip() for name in names), 'names': list(names), 'note': note}
+                    for label, names, note in SECRETS],
+        'settings': [
+            {'label': 'Site address (SITE_URL)', 'value': env('SITE_URL', '') or 'Not set: the address each request comes in on'},
+            {'label': 'Admins (ADMIN_EMAILS)', 'value': f"{len(admin_emails())} address{'es' if len(admin_emails()) != 1 else ''}"},
+            {'label': 'Email verification for new accounts',
+             'value': {'1': 'Required', '0': 'Off'}.get(verification, 'Required (email is set up)' if mailer.is_configured() else 'Off (email is not set up)')},
+            {'label': 'Behind a proxy (TRUST_PROXY)', 'value': 'Yes' if env('TRUST_PROXY') == '1' or env('RENDER') else 'No'},
+            {'label': 'Database', 'value': 'PostgreSQL' if db.is_postgres() else 'SQLite'},
+            {'label': 'Email', 'value': {'smtp': 'SMTP', 'brevo': 'Brevo API'}.get(mailer.provider(), 'Not set up')},
+            {'label': 'Razorpay', 'value': 'Live keys' if key_id.startswith('rzp_live_') else 'Test keys' if key_id.startswith('rzp_test_')
+             else 'Not set up'},
+        ],
+        'models': [
+            {'label': 'Deep Rewrite', 'ready': humanizer.deep_rewrite_available()},
+            {'label': 'Meaning check', 'ready': paraphraser.entailment_available()},
+            {'label': 'AI detector', 'ready': toolmodels.detector.available()},
+            {'label': 'Grammar deep check', 'ready': toolmodels.grammar.available()},
+            {'label': 'Plagiarism index', 'ready': plagiarism.index_available()},
+        ],
+        'disk_free_mb': free_mb,
+    }
+
+
+def site_state():
+    lists = {name: {'label': spec['label'], 'max': spec['max'], 'fields': spec['fields'], 'items': sitesettings.list_items(name)}
+             for name, spec in sitesettings.LISTS.items()}
+    images = {name: dict(label=spec['label'], help=spec['help'], **(sitesettings.assets_summary()[name] or {'url': None}))
+              for name, spec in sitesettings.ASSETS.items()}
+    return {'groups': sitesettings.describe(), 'lists': lists, 'images': images, 'server': server_info()}
+
+
+def _settings_error(e):
+    return jsonify({'error': str(e), 'errors': getattr(e, 'errors', {})}), 400
+
+
+@bp.route('/api/site')
+@admin_required
+def site_settings():
+    return jsonify(site_state())
+
+
+@bp.route('/api/site', methods=['POST'])
+@admin_required
+def save_site_settings():
+    values = body().get('values')
+    if not isinstance(values, dict) or not values:
+        return jsonify({'error': 'Nothing to save.'}), 400
+    conn = db.connect()
+    try:
+        changed = sitesettings.save(conn, values)
+        if changed:
+            log_action(conn, 'site_settings', None, changed={k: _loggable(k, old, new) for k, (old, new) in changed.items()})
+        conn.commit()
+        sitesettings.invalidate()
+        if 'theme_color' in changed:
+            # the app icons have the browser bar colour behind transparent corners
+            sitesettings.regenerate_icons(conn, db.utcnow())
+            conn.commit()
+            sitesettings.invalidate()
+    except sitesettings.SettingsError as e:
+        conn.rollback()
+        return _settings_error(e)
+    finally:
+        conn.close()
+    names = [sitesettings.REGISTRY[k].label for k in changed]
+    return jsonify({'success': True, 'message': f"Saved: {', '.join(names)}." if names else 'No changes.', **site_state()})
+
+
+def _loggable(key, old, new):
+    """Old and new values for the activity log (long texts shortened)."""
+    short = lambda v: v if not isinstance(v, str) or len(v) <= 80 else v[:77] + '…'
+    return [short(old), short(new)]
+
+
+@bp.route('/api/site/reset', methods=['POST'])
+@admin_required
+def reset_site_setting():
+    key = body().get('key')
+    if key not in sitesettings.REGISTRY:
+        return jsonify({'error': 'Unknown setting.'}), 400
+    conn = db.connect()
+    try:
+        sitesettings.reset(conn, key)
+        log_action(conn, 'site_setting_reset', None, key=key)
+        conn.commit()
+        sitesettings.invalidate()
+        if key == 'theme_color':
+            sitesettings.regenerate_icons(conn, db.utcnow())
+            conn.commit()
+            sitesettings.invalidate()
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'message': f'{sitesettings.REGISTRY[key].label} is back to its default.', **site_state()})
+
+
+@bp.route('/api/site/images/<name>', methods=['POST', 'DELETE'])
+@admin_required
+def site_image(name):
+    if name not in sitesettings.ASSETS:
+        return jsonify({'error': 'Unknown image.'}), 404
+    conn = db.connect()
+    try:
+        if request.method == 'DELETE':
+            sitesettings.delete_asset(conn, name)
+            log_action(conn, 'site_image_removed', None, image=name)
+            message = f"{sitesettings.ASSETS[name]['label']} removed; the built-in one is back."
+        else:
+            upload = request.files.get('file')
+            data = upload.read(sitesettings.UPLOAD_MAX_BYTES + 1) if upload else b''
+            files = sitesettings.save_asset(conn, name, data, db.utcnow())
+            log_action(conn, 'site_image', None, image=name, files=sorted(files))
+            message = f"{sitesettings.ASSETS[name]['label']} updated" + (
+                f' ({len(files) - 1} icon sizes made from it).' if name == 'icon' else '.')
+        conn.commit()
+        sitesettings.invalidate()
+    except sitesettings.SettingsError as e:
+        conn.rollback()
+        return _settings_error(e)
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'message': message, **site_state()})
+
+
+@bp.route('/api/site/lists/<name>', methods=['POST'])
+@bp.route('/api/site/lists/<name>/<item_id>', methods=['PUT', 'DELETE'])
+@admin_required
+def site_list(name, item_id=None):
+    if name not in sitesettings.LISTS:
+        return jsonify({'error': 'Unknown list.'}), 404
+    conn = db.connect()
+    try:
+        if request.method == 'DELETE':
+            sitesettings.delete_item(conn, name, item_id)
+            log_action(conn, 'site_list_delete', None, list=name, item=item_id)
+            message = 'Deleted.'
+        else:
+            item = sitesettings.save_item(conn, name, item_id, body().get('item'))
+            log_action(conn, 'site_list_save', None, list=name, item=item['id'], new=item_id is None)
+            message = 'Added.' if item_id is None else 'Saved.'
+        conn.commit()
+        sitesettings.invalidate()
+    except LookupError:
+        conn.rollback()
+        return jsonify({'error': 'Not found.'}), 404
+    except sitesettings.SettingsError as e:
+        conn.rollback()
+        return _settings_error(e)
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'message': message, **site_state()})
+
+
+@bp.route('/api/site/lists/<name>/order', methods=['POST'])
+@admin_required
+def site_list_order(name):
+    conn = db.connect()
+    try:
+        sitesettings.reorder(conn, name, body().get('ids'))
+        log_action(conn, 'site_list_order', None, list=name)
+        conn.commit()
+        sitesettings.invalidate()
+    except sitesettings.SettingsError as e:
+        conn.rollback()
+        return _settings_error(e)
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'message': 'Order saved.', **site_state()})
+
+
+@bp.route('/api/site/export')
+@admin_required
+def site_export():
+    data = sitesettings.export()
+    data['exported_at'] = ts(db.utcnow())
+    response = jsonify(data)
+    response.headers['Content-Disposition'] = f"attachment; filename=site-settings-{db.utcnow():%Y-%m-%d}.json"
+    return response
+
+
+@bp.route('/api/site/import', methods=['POST'])
+@admin_required
+def site_import():
+    """Body: an export (from the file picker), with ?apply=1 to import it; without, a preview of what would change."""
+    data = request.get_json(silent=True)
+    apply = request.args.get('apply') == '1'
+    conn = db.connect()
+    try:
+        if apply:
+            plan = sitesettings.apply_import(conn, data, db.utcnow())
+            log_action(conn, 'site_import', None, settings=[c['key'] for c in plan['settings']], lists=sorted(plan['lists']),
+                       images=plan['images'])
+            conn.commit()
+            sitesettings.invalidate()
+        else:
+            plan = sitesettings.plan_import(data)
+    except sitesettings.SettingsError as e:
+        conn.rollback()
+        return _settings_error(e)
+    finally:
+        conn.close()
+    result = {'success': True, 'plan': plan}
+    if apply:
+        result.update(message='Settings imported.', **site_state())
+    return jsonify(result)
 
 # ==========================================
 #   AUDIT LOG

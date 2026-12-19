@@ -184,7 +184,7 @@ async function buyPlan(productId, button, { coupon = '', autopay = false } = {})
         // is restored right after opening (Razorpay can also fail with its own alert and no callback)
         const options = {
             key: order.key_id,
-            name: 'AI Humanizer',
+            name: document.querySelector('meta[name="application-name"]')?.content || document.title,
             description: order.description,
             prefill: order.prefill,
             theme: { color: '#16171B' },
@@ -270,7 +270,7 @@ function renderPricing() {
 // The line under a plan's price, for a discounted price (same rules as billing.pricing_for on the server)
 function unitLine(card, cycle, amount, currency) {
     const monthlyRequests = Number(card.dataset.requestsMonthly);
-    if (cycle === 'monthly') {
+    if (cycle === 'monthly' || card.dataset.plan === 'topup') {
         return amount * 1000 >= monthlyRequests
             ? `About ${formatMoney(Math.round(amount / monthlyRequests * 1000), currency)} per 1,000 requests`
             : ' ';
@@ -294,6 +294,29 @@ function buyFromCard(button) {
 (() => {
     const root = document.getElementById('pricingCards');
     if (!root) return;
+
+    // Editor | API tabs. #editor, #api and #topup (the pay-as-you-go card) open the right tab.
+    const tabs = document.getElementById('pricingTabs');
+    if (tabs) {
+        const onPricingPage = window.location.pathname === '/pricing';
+        const moveThumb = initSegmented(tabs, (tab) => {
+            root.dataset.tab = tab;
+            if (onPricingPage) history.replaceState(null, '', `#${tab}`);
+        });
+        const openFromHash = () => {
+            const target = window.location.hash.slice(1);
+            const tab = target === 'api' || target === 'topup' ? 'api' : target === 'editor' ? 'editor' : null;
+            if (!tab) return;
+            document.getElementById(`tab-${tab}`).checked = true;
+            root.dataset.tab = tab;
+            moveThumb();
+            const el = document.getElementById(target);
+            if (onPricingPage && el && target !== tab) requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }));
+        };
+        openFromHash();
+        window.addEventListener('hashchange', openFromHash);
+    }
+
     initSegmented(document.getElementById('cycleControl'), (cycle) => {
         pricingState.cycle = cycle;
         renderPricing();
@@ -363,13 +386,49 @@ function initSegmented(control, onChange) {
     return move;
 }
 
-// Sticky nav gets a hairline border once the page scrolls
+// Sticky nav gets a hairline border once the page scrolls; --header-h keeps the sidebar just below it
 (() => {
     const nav = document.querySelector('.nav');
     if (!nav) return;
     const onScroll = () => nav.classList.toggle('is-scrolled', window.scrollY > 4);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
+    const setHeight = () => document.documentElement.style.setProperty('--header-h', `${nav.offsetHeight}px`);
+    if ('ResizeObserver' in window) new ResizeObserver(setHeight).observe(nav);
+    setHeight();
+})();
+
+// The announcement bar (admin page, Site tab): shown until dismissed
+(() => {
+    const bar = document.querySelector('[data-announce]');
+    if (!bar) return;
+    const key = `announce:${bar.dataset.announce}`;
+    try { if (localStorage.getItem(key)) return; } catch { /* private mode: show it */ }
+    bar.hidden = false;
+    bar.querySelector('[data-announce-close]').addEventListener('click', () => {
+        bar.hidden = true;
+        try { localStorage.setItem(key, '1'); } catch { /* nothing to remember it in */ }
+    });
+})();
+
+// The desktop sidebar: full width or an icon rail, remembered on this device
+(() => {
+    const toggle = document.querySelector('[data-sidebar-toggle]');
+    if (!toggle) return;
+    const root = document.documentElement;
+    const sync = () => {
+        const rail = root.classList.contains('sidebar-rail');
+        toggle.setAttribute('aria-expanded', String(!rail));
+        toggle.title = rail ? 'Expand the sidebar' : 'Collapse the sidebar';
+        toggle.querySelector('span').textContent = rail ? 'Expand' : 'Collapse';
+    };
+    toggle.addEventListener('click', () => {
+        root.classList.toggle('sidebar-rail');
+        try { localStorage.setItem('sidebar', root.classList.contains('sidebar-rail') ? 'rail' : 'full'); } catch { /* not remembered */ }
+        sync();
+        window.dispatchEvent(new Event('resize'));
+    });
+    sync();
 })();
 
 // ==========================================
@@ -413,16 +472,21 @@ function closeMenus(except = null) {
     });
     document.addEventListener('click', (e) => { if (!e.target.closest('[data-menu]')) closeMenus(); });
 
+    // The phone menu: opened by the top bar's ☰ or the bottom bar's "More"
     const sheet = document.getElementById('navSheet');
-    const burger = document.querySelector('[data-sheet-open]');
+    const openers = [...document.querySelectorAll('[data-sheet-open]')];
+    const burger = document.querySelector('.nav-burger');
     const setSheet = (open) => {
         if (!sheet) return;
         sheet.hidden = !open;
-        burger.setAttribute('aria-expanded', String(open));
-        burger.innerHTML = icon(open ? 'x' : 'menu');
+        openers.forEach(button => {
+            button.setAttribute('aria-expanded', String(open));
+            button.classList.toggle('is-open', open);
+        });
+        if (burger) burger.innerHTML = icon(open ? 'x' : 'menu');
         document.body.classList.toggle('sheet-open', open);
     };
-    if (burger) burger.addEventListener('click', () => setSheet(sheet.hidden));
+    openers.forEach(button => button.addEventListener('click', () => setSheet(sheet.hidden)));
     window.addEventListener('resize', () => { if (window.innerWidth > 860) setSheet(false); });
 
     document.addEventListener('keydown', (e) => {

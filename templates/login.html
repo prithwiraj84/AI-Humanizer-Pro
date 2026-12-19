@@ -1,8 +1,8 @@
 {% extends 'auth_base.html' %}
 {% from '_macros.html' import icon, alert_box %}
 
-{% block title %}Sign in · AI Humanizer{% endblock %}
-{% block description %}Sign in to AI Humanizer with email, Google or GitHub to rewrite AI drafts in a natural voice.{% endblock %}
+{% block title %}Sign in · {{ site_name }}{% endblock %}
+{% block description %}Sign in to {{ site_name }} with email, Google or GitHub to rewrite AI drafts in a natural voice.{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 
 {% block form %}
@@ -11,7 +11,7 @@
 
 {{ alert_box() }}
 
-{% with divider_text = 'or sign in with email' %}{% include '_oauth_buttons.html' %}{% endwith %}
+{% if site_flag('oauth_buttons') %}{% with divider_text = 'or sign in with email' %}{% include '_oauth_buttons.html' %}{% endwith %}{% endif %}
 
 <form id="loginForm" novalidate>
     <div class="field">
@@ -37,7 +37,7 @@
     <button type="submit" class="btn btn-primary btn-lg btn-block" id="submitBtn">Sign in {{ icon('arrow-right') }}</button>
 </form>
 
-<p class="auth-switch">New to AI Humanizer? <a href="/signup">Create an account</a></p>
+<p class="auth-switch">New to {{ site_name }}? <a href="/signup">Create an account</a></p>
 {% endblock %}
 
 {% block page_scripts %}

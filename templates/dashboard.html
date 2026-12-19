@@ -2,7 +2,7 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'dashboard' %}
 
-{% block title %}Dashboard · AI Humanizer{% endblock %}
+{% block title %}Dashboard · {{ site_name }}{% endblock %}
 {% block robots %}noindex, nofollow{% endblock %}
 {% block body_class %}app{% endblock %}
 
@@ -91,7 +91,7 @@
                     </div>
                 </section>
 
-                <section class="card invite-card reveal" style="--d: 8" id="invite">
+                <section class="card invite-card reveal" style="--d: 8" id="invite"{% if not site_flag('invites') %} hidden{% endif %}>
                     <div class="card-head">
                         <div class="card-title">{{ icon('gift') }}Invite friends</div>
                     </div>
@@ -118,7 +118,7 @@
                         <div class="card-title">{{ icon('phone') }}Use it like an app</div>
                     </div>
                     <div class="card-body">
-                        <p class="side-desc">Install AI Humanizer to open it from your home screen or app list, in its own window.</p>
+                        <p class="side-desc">Install {{ site_name }} to open it from your home screen or app list, in its own window.</p>
                         <button class="btn btn-secondary btn-block" type="button" data-install hidden>{{ icon('download') }}<span>Install app</span></button>
                         <p class="hint-text" id="installHint">Works in Chrome, Edge and Samsung Internet in one click, and in Safari on iPhone and iPad from the Share menu: the button shows the steps for your browser.</p>
                     </div>
@@ -157,7 +157,7 @@
                 <section class="card">
                     <div class="card-head">
                         <div class="card-title">{{ icon('card') }}API plan</div>
-                        <a class="btn btn-secondary btn-sm" href="/pricing">{{ icon('tag') }}<span id="planCta">See plans</span></a>
+                        <a class="btn btn-secondary btn-sm" href="/pricing#api">{{ icon('tag') }}<span id="planCta">See plans</span></a>
                     </div>
                     <div class="card-body" id="planContainer">
                         <div class="usage">
@@ -273,7 +273,7 @@
                 <section class="card">
                     <div class="card-head">
                         <div class="card-title">{{ icon('file') }}Payments and invoices</div>
-                        <a class="btn btn-secondary btn-sm" href="/pricing">{{ icon('tag') }}<span>Plans</span></a>
+                        <a class="btn btn-secondary btn-sm" href="/pricing#api">{{ icon('tag') }}<span>Plans</span></a>
                     </div>
                     <div class="card-body" id="paymentsContainer">
                         <div class="skeleton-line" style="width: 70%"></div>
@@ -486,6 +486,7 @@
 
 {% block scripts %}
 <script>
+    const STUDENT_OPEN = {{ site_flag('student_plan') | tojson }};
     let keysById = {};
     const DATE = { year: 'numeric', month: 'short', day: 'numeric' };
 
@@ -612,7 +613,7 @@
                 <span><strong>${q.bonus.toLocaleString()}</strong> bonus words <span class="muted">· used after the daily words, never expire</span></span>
             </div>
             <a class="btn btn-ghost btn-sm btn-block" href="/pricing#editor">${icon('zap')}<span>Unlimited with Editor Pro</span></a>
-            <a class="btn btn-ghost btn-sm btn-block" href="/dashboard?tab=account#student">${icon('graduation')}<span>Student? Unlimited for free</span></a>`;
+            ${STUDENT_OPEN ? `<a class="btn btn-ghost btn-sm btn-block" href="/dashboard?tab=account#student">${icon('graduation')}<span>Student? Unlimited for free</span></a>` : ''}`;
     }
 
     // --- OVERVIEW: SHARE LINKS ---
@@ -705,17 +706,18 @@
 
     // Share the invite link: the phone's share sheet where there is one, else email / WhatsApp / X links
     function renderInviteActions(url) {
-        const text = 'I use AI Humanizer to make AI drafts sound like me. Sign up with my link and we both get bonus words:';
+        const siteName = {{ site_name | tojson }};
+        const text = `I use ${siteName} to make AI drafts sound like me. Sign up with my link and we both get bonus words:`;
         const box = document.getElementById('inviteActions');
         const links = [
-            ['mail', 'Email', `mailto:?subject=${encodeURIComponent('Try AI Humanizer')}&body=${encodeURIComponent(`${text} ${url}`)}`],
+            ['mail', 'Email', `mailto:?subject=${encodeURIComponent(`Try ${siteName}`)}&body=${encodeURIComponent(`${text} ${url}`)}`],
             ['share', 'WhatsApp', `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`],
             ['external', 'X', `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`],
         ];
         box.innerHTML = (navigator.share ? `<button class="btn btn-primary btn-sm" type="button" id="nativeShare">${icon('share')}<span>Share invite</span></button>` : '') +
             links.map(([ic, label, href]) => `<a class="btn btn-secondary btn-sm" href="${escapeHtml(href)}" target="_blank" rel="noopener">${icon(ic)}<span>${label}</span></a>`).join('');
         const native = document.getElementById('nativeShare');
-        if (native) native.addEventListener('click', () => navigator.share({ title: 'AI Humanizer', text, url }).catch(() => {}));
+        if (native) native.addEventListener('click', () => navigator.share({ title: siteName, text, url }).catch(() => {}));
     }
 
     // --- API PLAN ---
@@ -733,7 +735,7 @@
             box.innerHTML = `
                 <div class="empty" style="padding: 20px 0;">
                     <div class="empty-title">No payments yet</div>
-                    <div class="empty-desc">Receipts and GST invoices for your plans and top-ups appear here.</div>
+                    <div class="empty-desc">Receipts and GST invoices for your purchases appear here.</div>
                 </div>`;
             return;
         }
@@ -780,8 +782,8 @@
             container.innerHTML = `
                 <div class="empty" style="padding: 20px 0;">
                     <div class="empty-title">No API plan yet</div>
-                    <div class="empty-desc">The REST API needs a plan or a top-up. The web editor stays free.</div>
-                    <a class="btn btn-primary btn-sm" href="/pricing">See plans</a>
+                    <div class="empty-desc">The REST API needs a plan or pay-as-you-go requests. The web editor stays free.</div>
+                    <a class="btn btn-primary btn-sm" href="/pricing#api">See plans</a>
                 </div>`;
             return;
         } else {
@@ -792,7 +794,7 @@
             parts.push(`
                 <div class="plan-line">
                     <span class="plan-line-icon">${icon('zap')}</span>
-                    <span><strong>${credits.toLocaleString()}</strong> top-up requests <span class="muted">· never expire, used after the plan's requests</span></span>
+                    <span><strong>${credits.toLocaleString()}</strong> pay-as-you-go requests <span class="muted">· never expire, used after the plan's requests</span></span>
                 </div>`);
         }
         if (autopay) {
@@ -878,6 +880,10 @@
                <p class="side-desc">Unlimited words with ${escapeHtml(st.school_email)}. ${st.can_confirm ? 'Confirm your school email again to add another year.' : 'You can confirm it again in the last 30 days, to add another year.'}</p>`
             : `<p class="side-desc">Studying at a school, college or university? Verify your school email address and get <strong>unlimited editor words and Editor Pro's checker limits, free for a year</strong>. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list.</p>`;
         if (st.active && !st.can_confirm) { box.innerHTML = head; return; }
+        if (st.open === false) {
+            box.innerHTML = st.active ? head : '<p class="side-desc">The free student plan isn\'t taking new verifications right now.</p>';
+            return;
+        }
         box.innerHTML = head + `
             <form class="student-form" id="studentForm" novalidate>
                 <div class="coupon-row">

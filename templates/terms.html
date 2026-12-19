@@ -27,8 +27,8 @@
     ('contact', 'Contact us'),
 ] %}
 
-{% block title %}Terms and Conditions · AI Humanizer{% endblock %}
-{% block description %}The terms for using AI Humanizer: eligibility, accounts, your content, acceptable use, paid API plans and Razorpay payments, liability and governing law.{% endblock %}
+{% block title %}Terms and Conditions · {{ site_name }}{% endblock %}
+{% block description %}The terms for using {{ site_name }}: eligibility, accounts, your content, acceptable use, paid API plans and Razorpay payments, liability and governing law.{% endblock %}
 {% block body_class %}app{% endblock %}
 
 {% block body %}
@@ -150,10 +150,10 @@
             <ul>
                 <li><strong>Prepaid plans:</strong> each purchase gives API access for 30 days, or for a year (365 days) with a yearly plan, with the plan’s number of requests. A yearly plan includes 12 months of requests up front. Unless you turn on auto-renewal, you are only charged when you choose to buy.</li>
                 <li><strong>Auto-renewal (optional):</strong> if you turn it on at checkout, you authorise us, through Razorpay, to charge your card or UPI AutoPay mandate the plan’s price at the start of every period until you turn it off. You can turn it off at any time from your dashboard, or by cancelling the mandate in your UPI app or with your bank; no further charges are made and the plan stays active until the end of the period already paid for. If a renewal payment fails, auto-renewal may stop and the plan ends at the end of its period. We will tell you before we change the price of a plan that renews automatically, and the new price applies only from the next renewal after that notice.</li>
-                <li><strong>Top-ups:</strong> top-ups add a number of requests that do not expire while your account is open. They are used only after your plan’s requests run out or your plan ends.</li>
-                <li><strong>Buying again:</strong> buying while a plan is active adds the new period and carries over your unused requests. Plan requests left when a plan ends expire; top-up requests do not.</li>
+                <li><strong>Pay as you go:</strong> pay-as-you-go purchases (top-ups) add a number of requests that do not expire while your account is open. They are used only after your plan’s requests run out or your plan ends.</li>
+                <li><strong>Buying again:</strong> buying while a plan is active adds the new period and carries over your unused requests. Plan requests left when a plan ends expire; pay-as-you-go requests do not.</li>
                 <li><strong>Coupons:</strong> coupon codes give the discount stated when they are issued, may be limited in time, number of uses and the products they apply to, can be used once per account, cannot be combined with auto-renewal, have no cash value and cannot be exchanged or transferred. We may refuse or reverse a discount obtained by misuse.</li>
-                <li><strong>Referrals:</strong> when an account that signed up through your referral link makes its first paid purchase, both accounts receive the free requests stated on the dashboard, as top-up requests. Referral rewards are limited per account, cannot be exchanged for money, and are not available for referring yourself or for accounts created to collect rewards; we may withhold or remove rewards obtained that way.</li>
+                <li><strong>Referrals:</strong> when an account that signed up through your referral link makes its first paid purchase, both accounts receive the free requests stated on the dashboard, as pay-as-you-go requests. Referral rewards are limited per account, cannot be exchanged for money, and are not available for referring yourself or for accounts created to collect rewards; we may withhold or remove rewards obtained that way.</li>
                 <li><strong>Regional prices:</strong> prices depend on the country we detect for you and are shown in your currency before you pay. Regional prices are for customers located in that region. If you misrepresent your location, for example with a VPN, we may cancel the purchase or ask you to pay the price for your actual region.</li>
                 <li><strong>Payment processing:</strong> payments are processed by Razorpay under its own terms. We never receive your full card, UPI or bank details. Your bank may charge currency conversion or other fees.</li>
                 <li><strong>Taxes and invoices:</strong> applicable taxes, such as GST, are included in or added to the price as the law requires and shown at checkout. An invoice is issued for every purchase and can be downloaded from your dashboard. To have your business name and GSTIN on it, add them under Billing details before you pay; invoices reflect the details on your account at the time of payment.</li>
@@ -188,7 +188,7 @@
             <ul>
                 <li>You can stop using the Service at any time and delete your account from your dashboard (or ask us to).</li>
                 <li>We may suspend or close your account (which signs you out and stops your API keys), or revoke API keys, if you seriously or repeatedly break these terms, if the law requires it, or to protect the Service or other users. Where reasonable, we will tell you first and give you a chance to fix the problem.</li>
-                <li>If we close your account because you broke these terms, unused plan time, requests and top-up requests are not refunded. If we close it or stop the Service for any other reason, we will refund the unused part of any paid plan or top-up. Closing your account also turns off auto-renewal.</li>
+                <li>If we close your account because you broke these terms, unused plan time and requests are not refunded. If we close it or stop the Service for any other reason, we will refund the unused part of any paid plan or pay-as-you-go purchase. Closing your account also turns off auto-renewal.</li>
                 <li>Sections that by their nature should continue, such as those on liability, indemnity and governing law, continue after termination.</li>
             </ul>
         </section>

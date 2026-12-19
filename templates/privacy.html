@@ -18,8 +18,8 @@
     ('contact', 'Contact us'),
 ] %}
 
-{% block title %}Privacy Policy · AI Humanizer{% endblock %}
-{% block description %}How AI Humanizer collects, uses, shares and protects personal data, what it never stores, the cookies it uses, and how to exercise your privacy rights.{% endblock %}
+{% block title %}Privacy Policy · {{ site_name }}{% endblock %}
+{% block description %}How {{ site_name }} collects, uses, shares and protects personal data, what it never stores, the cookies it uses, and how to exercise your privacy rights.{% endblock %}
 {% block body_class %}app{% endblock %}
 
 {% block body %}
@@ -90,7 +90,7 @@
                 <li><strong>Checker usage:</strong> how many AI-detector and plagiarism checks you ran each day (counts only), for the daily limits.</li>
                 <li><strong>Plagiarism check history:</strong> each plagiarism check you run is kept for 30 days so you can reopen its report and download the PDF: the text you checked, the report, the options you chose and the names of the sources you added (not the sources' text). You can delete a check sooner from the checker page.</li>
                 <li><strong>Plagiarism fingerprints:</strong> unless you untick “Save fingerprints of this text”, we keep a list of one-way hashes of short word sequences from the text you checked, with the date, the word count and your account ID. They can't be turned back into your text. Later checks by other people are compared with them; a match tells them only that a document checked here on a certain date had similar wording, never whose it was or any of its text.</li>
-                <li><strong>Plan and quota:</strong> your API plan, whether it is a 30-day or yearly plan, how many requests it includes and how many you have used, its start and end dates, your top-up balance, and whether we have sent you a usage warning or renewal reminder for it.</li>
+                <li><strong>Plan and quota:</strong> your API plan, whether it is a 30-day or yearly plan, how many requests it includes and how many you have used, its start and end dates, your pay-as-you-go balance, and whether we have sent you a usage warning or renewal reminder for it.</li>
                 <li><strong>Payment records:</strong> what you bought, the amount, currency, any coupon and discount, the country used to set the price, Razorpay’s order, payment, subscription and refund IDs, the status and dates. If you turn on auto-renewal, we also keep Razorpay’s subscription ID and its status (we never see your card or UPI details).</li>
                 <li><strong>Invoices:</strong> for each purchase, the invoice number and date, what was bought, the amounts and taxes, and the name, email address and billing details on your account at the time.</li>
                 <li><strong>Referrals:</strong> your referral code, which account referred you (if any), the accounts that signed up with your link, and the rewards given. People you refer can’t see your details, and you see only counts, not who they are.</li>
@@ -126,7 +126,7 @@
                         <tbody>
                             <tr><td>Create your account and sign you in</td><td>Account details, Google/GitHub sign-in data, session cookie</td><td>Contract</td></tr>
                             <tr><td>Provide the editor and the API</td><td>Your text (in memory only), API keys, plan and usage</td><td>Contract</td></tr>
-                            <tr><td>Sell API plans and top-ups, renew plans you set to renew, apply coupons and keep payment records</td><td>Payment records, email, name</td><td>Contract; legal obligation (tax and accounting)</td></tr>
+                            <tr><td>Sell API plans, pay-as-you-go requests and Editor Pro, renew plans you set to renew, apply coupons and keep payment records</td><td>Payment records, email, name</td><td>Contract; legal obligation (tax and accounting)</td></tr>
                             <tr><td>Issue invoices and receipts</td><td>Invoices, billing details, email, name</td><td>Contract; legal obligation (GST and accounting)</td></tr>
                             <tr><td>Run the AI detector, grammar and plagiarism checkers, keep your plagiarism reports and your dictionary, and apply daily limits</td><td>Your text (in memory, or in your history for plagiarism checks), checker counts, your dictionary</td><td>Contract</td></tr>
                             <tr><td>Find copied text between documents checked on this site</td><td>Plagiarism fingerprints (one-way hashes), if you allow them</td><td>Consent (the “Save fingerprints” box, which you can untick for each check)</td></tr>
@@ -210,7 +210,7 @@
                             <tr><td>Codes for account deletion and the student plan</td><td>Valid for 15 minutes; deleted after use or shortly after expiring</td></tr>
                             <tr><td>Editor usage records (numbers only) and bonus words</td><td>Until your account is deleted; daily word counters are deleted after 7 days</td></tr>
                             <tr><td>Email confirmation codes</td><td>Valid for 15 minutes; deleted after use or shortly after expiring</td></tr>
-                            <tr><td>Account details, API keys (including revoked keys), plan, top-up balance, usage, referral records and billing details</td><td>Until your account is deleted</td></tr>
+                            <tr><td>Account details, API keys (including revoked keys), plan, pay-as-you-go balance, usage, referral records and billing details</td><td>Until your account is deleted</td></tr>
                             <tr><td>Payment records and invoices</td><td>As long as tax and accounting laws require; in India, generally up to 8 years</td></tr>
                             <tr><td>Admin action records</td><td>Up to 8 years, as part of our accounting and security records</td></tr>
                             <tr><td>Unpaid checkout attempts</td><td>Deleted automatically after 30 days</td></tr>

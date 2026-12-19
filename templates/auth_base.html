@@ -4,7 +4,7 @@
 {% block body %}
 <div class="auth">
     <main class="auth-main">
-        <a href="/" class="brand">{{ logo() }}<span>AI Humanizer</span></a>
+        <a href="/" class="brand">{{ logo() }}<span>{{ site_name }}</span></a>
         <div class="auth-form-wrap">
             <div class="auth-card reveal" id="authCard">
                 {% block form %}{% endblock %}
@@ -15,7 +15,7 @@
 
     <aside class="auth-aside" aria-hidden="true">
         <div class="aside-inner">
-            <span class="eyebrow">AI Humanizer</span>
+            <span class="eyebrow">{{ site_name }}</span>
             <h2 class="display">Writing that sounds like <em>a person</em> wrote it.</h2>
 
             <div class="card demo-card">

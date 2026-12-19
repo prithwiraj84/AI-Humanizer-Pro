@@ -20,12 +20,12 @@ PDFs are drawn on demand with fpdf2, imported lazily (it adds ~40 MB). The built
 cover Latin-1 only, so other characters in names and addresses print as "?".
 """
 import logging
-import os
 import re
 import unicodedata
 from datetime import timedelta, timezone
 
 import db
+import sitesettings
 
 logger = logging.getLogger(__name__)
 
@@ -47,17 +47,13 @@ STATES = {
 }
 
 
-def config(name, default=''):
-    return os.environ.get(name, default)
-
-
 def seller_gstin():
-    return config('BUSINESS_GSTIN').strip().upper()
+    return sitesettings.get('business_gstin').strip().upper()
 
 
 def number_prefix():
     # Letters and digits only, at most 5, so "PREFIX/2627/00001" fits in 16 characters
-    return re.sub(r'[^A-Z0-9]', '', config('INVOICE_PREFIX', 'INV').upper())[:5] or 'INV'
+    return re.sub(r'[^A-Z0-9]', '', sitesettings.get('invoice_prefix').upper())[:5] or 'INV'
 
 
 def gstin_is_valid(gstin):
@@ -159,8 +155,8 @@ def create_invoice(payment_id, description):
                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                              (payment_id, payment['user_id'], f'{number_prefix()}/{fy}/{seq:05d}', fy, seq, taxes['kind'],
                               issued_at, payment['currency'], payment['amount'], taxes['taxable'], taxes['cgst'], taxes['sgst'],
-                              taxes['igst'], place, config('GST_SAC_CODE') or '998314', description,
-                              config('BUSINESS_NAME', 'AI Humanizer'), config('BUSINESS_ADDRESS'), gstin or None,
+                              taxes['igst'], place, sitesettings.get('gst_sac_code') or '998314', description,
+                              sitesettings.get('business_name'), sitesettings.get('business_address'), gstin or None,
                               payment['username'], payment['email'], profile['business_name'] or None,
                               profile['gstin'] or None, profile['state_code'] or None, profile['address'] or None))
                 conn.commit()
@@ -258,7 +254,7 @@ def render_pdf(invoice, refunded_amount=0):
     for detail in filter(None, [invoice['seller_address'],
                                 f"GSTIN: {invoice['seller_gstin']} · State: {state_label(invoice['seller_gstin'][:2])}"
                                 if invoice['seller_gstin'] else None,
-                                config('CONTACT_EMAIL')]):
+                                sitesettings.get('contact_email')]):
         pdf.set_x(pdf.l_margin + 6)
         pdf.set_font('Helvetica', '', 9)
         pdf.set_text_color(*muted)
@@ -346,7 +342,7 @@ def render_pdf(invoice, refunded_amount=0):
     if invoice['kind'] == 'tax':
         notes += ['Prices include GST.', 'Tax payable on reverse charge basis: No.']
     elif invoice['kind'] == 'export':
-        lut = config('GST_LUT_ARN')
+        lut = sitesettings.get('gst_lut_arn')
         notes.append('Supply of services meant for export under Letter of Undertaking without payment of IGST.'
                      + (f' LUT ARN: {lut}.' if lut else ''))
     else:

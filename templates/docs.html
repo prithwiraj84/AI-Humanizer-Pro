@@ -3,7 +3,7 @@
 {% set active_page = 'docs' %}
 {% set base_url = request.url_root %}
 
-{% block title %}Humanizer API Documentation: Endpoints, Examples &amp; Limits · AI Humanizer{% endblock %}
+{% block title %}Humanizer API Documentation: Endpoints, Examples &amp; Limits · {{ site_name }}{% endblock %}
 {% block description %}REST API for humanizing AI text: Ultimate mode, background jobs, batches, quota, share links, free tools, errors, limits, code examples and an OpenAPI file.{% endblock %}
 {% block body_class %}app{% endblock %}
 
@@ -14,7 +14,7 @@
         {
             '@type': 'TechArticle',
             'headline': 'Humanizer API Documentation',
-            'description': 'How to call the AI Humanizer REST API: authentication, rewriting, background jobs, batches, quota, share links, free tools, errors, limits and code examples.',
+            'description': 'How to call the ' ~ site_name ~ ' REST API: authentication, rewriting, background jobs, batches, quota, share links, free tools, errors, limits and code examples.',
             'url': canonical_url,
             'inLanguage': 'en',
             'isPartOf': {'@id': site_url ~ '/#website'},
@@ -48,6 +48,13 @@
             <li><a href="#response">Response</a></li>
             <li><a href="#jobs">Background jobs</a></li>
             <li><a href="#batch">Batch requests</a></li>
+            {% if checks %}
+            <li class="docs-nav-label">Checks</li>
+            <li><a href="#checks">Checks overview</a></li>
+            {% if checks.detect %}<li><a href="#ai-detector">AI detector</a></li>{% endif %}
+            {% if checks.grammar %}<li><a href="#grammar">Grammar checker</a></li>{% endif %}
+            {% if checks.plagiarism %}<li><a href="#plagiarism">Plagiarism checker</a></li>{% endif %}
+            {% endif %}
             <li class="docs-nav-label">Account &amp; sharing</li>
             <li><a href="#quota-endpoint">Check your quota</a></li>
             <li><a href="#shares">Share links</a></li>
@@ -66,14 +73,14 @@
         <section id="introduction" class="doc-section docs-hero reveal">
             <span class="eyebrow">API reference</span>
             <h1 class="display" style="margin-top: 14px;">Humanizer <em>API</em></h1>
-            <p class="lede">Rewrite text from your own app with the same engine as the editor, including Ultimate Humanized Mode. JSON in, JSON out, with an OpenAPI file for Postman and code generators.</p>
+            <p class="lede">Rewrite text from your own app with the same engine as the editor, including Ultimate Humanized Mode{% if checks and api_check_tools %}, and check it with the {{ api_check_tools }} checkers{% endif %}. JSON in, JSON out, with an OpenAPI file for Postman and code generators.</p>
             <div class="docs-hero-actions">
                 <div class="base-url">
                     <span class="label-sm">Base URL</span>
                     <span id="baseUrl">{{ base_url }}</span>
                     <button class="icon-btn" type="button" title="Copy base URL" onclick="copyText(document.getElementById('baseUrl').textContent, this)">{{ icon('copy') }}</button>
                 </div>
-                <a class="btn btn-secondary btn-sm" href="/openapi.json" download="ai-humanizer-openapi.json">{{ icon('download') }}OpenAPI file</a>
+                <a class="btn btn-secondary btn-sm" href="/openapi.json" download="openapi.json">{{ icon('download') }}OpenAPI file</a>
             </div>
 
             <div class="overview-grid">
@@ -87,6 +94,11 @@
                     <strong>Ultimate &amp; background</strong>
                     <span>The strongest rewrite in one switch; start long ones and poll.</span>
                 </div>
+                {% if checks and api_check_tools %}<div class="card overview-card">
+                    <span class="kpi-icon">{{ icon('spell-check') }}</span>
+                    <strong>Checks, 1 request each</strong>
+                    <span>{{ api_check_tools[:1]|upper }}{{ api_check_tools[1:] }}, from the same key.</span>
+                </div>{% endif %}
                 <div class="card overview-card">
                     <span class="kpi-icon">{{ icon('file') }}</span>
                     <strong>{{ '{:,}'.format(max_text) }} characters</strong>
@@ -103,6 +115,11 @@
                             <tr><td><span class="endpoint-cell"><span class="method">POST</span>/humanize</span></td><td><a href="#endpoint" class="text-link">Rewrite a text</a></td><td>1 request</td></tr>
                             <tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/humanize/jobs/{job}</span></td><td><a href="#jobs" class="text-link">Poll a background rewrite</a></td><td>Free</td></tr>
                             <tr><td><span class="endpoint-cell"><span class="method">POST</span>/humanize/batch</span></td><td><a href="#batch" class="text-link">Rewrite up to {{ max_batch_items }} texts</a></td><td>1 request per text</td></tr>
+                            {% if checks.detect %}<tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/tools/ai-detect</span></td><td><a href="#ai-detector" class="text-link">Estimate whether a text is AI-written</a></td><td>1 request</td></tr>{% endif %}
+                            {% if checks.grammar %}<tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/tools/grammar</span></td><td><a href="#grammar" class="text-link">Check spelling, grammar and punctuation</a></td><td>1 request</td></tr>{% endif %}
+                            {% if checks.plagiarism %}<tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/checks/plagiarism</span></td><td><a href="#plagiarism" class="text-link">Check a text for plagiarism</a></td><td>1 request</td></tr>{% endif %}
+                            {% if checks %}<tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/api/tools/jobs/{job}</span></td><td><a href="#check-jobs" class="text-link">Poll a background check</a></td><td>Free</td></tr>{% endif %}
+                            {% if checks.plagiarism %}<tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/api/checks/history/{id}.pdf</span></td><td><a href="#check-history" class="text-link">A saved report as a PDF</a></td><td>Free</td></tr>{% endif %}
                             <tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/api/quota</span></td><td><a href="#quota-endpoint" class="text-link">See what's left</a></td><td>Free</td></tr>
                             <tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/shares</span></td><td><a href="#shares" class="text-link">Create a share link</a></td><td>Free</td></tr>
                             <tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/api/shares</span></td><td><a href="#shares" class="text-link">List your share links</a></td><td>Free</td></tr>
@@ -129,7 +146,7 @@
 
         <section id="plans" class="doc-section">
             <h2>Plans &amp; quota</h2>
-            <p>The REST API is a paid service.{% if api_trial_requests %} Every account with a confirmed email address starts with {{ api_trial_requests }} free requests to test your integration;{% endif %} after that you need an API plan or a top-up. Plans cover 30 days, or a year at the price of 10 months; buying again while a plan is active adds the new period and carries over unused requests. See <a href="/pricing" class="text-link">Pricing</a> for the price in your region.</p>
+            <p>The REST API is a paid service.{% if api_trial_requests %} Every account with a confirmed email address starts with {{ api_trial_requests }} free requests to test your integration;{% endif %} after that you need an API plan or pay-as-you-go requests. Plans cover 30 days, or a year at the price of 10 months; buying again while a plan is active adds the new period and carries over unused requests. See <a href="/pricing" class="text-link">Pricing</a> for the price in your region.</p>
             <div class="card">
                 <div class="table-wrap">
                     <table class="table">
@@ -141,15 +158,31 @@
                     </table>
                 </div>
             </div>
-            <p><strong>Top-ups</strong> add requests that never expire. Each request uses your plan's requests first and top-up requests only after those run out (or once the plan ends), so a top-up also works on its own, without a plan.</p>
-            <p>Only rewrites use requests: one per <code class="inline">/humanize</code> call and one per batch item. Requests rejected with a 4xx error or failing on our side are not charged, and everything else (polling, quota checks, share links, ratings, the free tools) is free. Every rewrite response includes what's left, <a href="#quota-endpoint" class="text-link">GET /api/quota</a> tells you at any time, and we email you when 80% is used.</p>
+            <p><strong>Pay as you go</strong> adds requests that never expire (see <a href="/pricing#api" class="text-link">Pricing</a>). Each request uses your plan's requests first and pay-as-you-go requests only after those run out (or once the plan ends), so pay as you go also works on its own, without a plan.</p>
+            <h3>What uses a request</h3>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Call</th><th class="num">Requests</th></tr></thead>
+                        <tbody>
+                            <tr><td>A rewrite (<code class="inline">/humanize</code>, any tone or mode)</td><td class="num">1</td></tr>
+                            <tr><td>A batch</td><td class="num">1 per item</td></tr>
+                            {% if checks.detect %}<tr><td>An AI detector check</td><td class="num">1</td></tr>{% endif %}
+                            {% if checks.grammar %}<tr><td>A grammar check (with or without style and the deep check)</td><td class="num">1</td></tr>{% endif %}
+                            {% if checks.plagiarism %}<tr><td>A plagiarism check (up to {{ checks.plagiarism.max_sources }} sources of your own)</td><td class="num">1</td></tr>{% endif %}
+                            <tr><td>Polling jobs, quota, share links, ratings, check history and PDFs, the phrase checker and text stats</td><td class="num">Free</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <p>Requests rejected with a 4xx error or failing on our side (including a busy checker) are not charged. Every charged response includes what's left, <a href="#quota-endpoint" class="text-link">GET /api/quota</a> tells you at any time, and we email you when 80% is used.</p>
             <div class="code">
                 <div class="code-head"><span class="code-lang">Response headers</span></div>
                 <pre>X-Quota-Limit: 30000
 X-Quota-Remaining: 28451
 X-Credits-Remaining: 2000</pre>
             </div>
-            <p>When the plan's requests and top-up requests are both used up, the API answers with <code class="inline">402 Payment Required</code>, the code <code class="inline">plan_required</code> and a link to the pricing page. The web editor never uses API requests: it has its own {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day, unlimited with a paid plan{% else %}free, unlimited words{% endif %}.</p>
+            <p>When the plan's requests and pay-as-you-go requests are both used up, the API answers with <code class="inline">402 Payment Required</code>, the code <code class="inline">plan_required</code> and a link to the pricing page. The web editor never uses API requests: it has its own {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day, unlimited with a paid plan{% else %}free, unlimited words{% endif %}.</p>
         </section>
 
         <section id="endpoint" class="doc-section">
@@ -337,6 +370,155 @@ X-Credits-Remaining: 2000</pre>
             <p>A batch is checked as a whole before anything is charged: if any item is invalid, the response is a <code class="inline">400</code> naming the item (for example <span class="type">Item 3: text too long</span>) and nothing is used. Limits: {{ max_batch_items }} items and {{ '{:,}'.format(max_batch_chars) }} characters per batch, each item up to {{ '{:,}'.format(max_text) }} characters. Each item counts toward the per-key rate limit. Deep Rewrite is too slow for batches, so <code class="inline">deep_rewrite</code> and <code class="inline">ultimate</code> are refused here; send those texts to <code class="inline">/humanize</code> one at a time, with <code class="inline">background</code>.</p>
         </section>
 
+        {% if checks %}
+        <section id="checks" class="doc-section">
+            <h2>Checks</h2>
+            <p>The checkers on the site are also endpoints, run on this server with no outside services. Each check uses <strong>one request</strong> from your plan (then pay-as-you-go requests), given back if it fails on our side. They take an API key only, {{ check_per_minute }} checks a minute per key, and share the heavy-model queue with the website, so a busy moment answers <code class="inline">503</code> with the code <code class="inline">busy</code> and a <code class="inline">Retry-After</code> header (not charged).</p>
+            <p>Short texts are answered at once. Longer ones, and any check sent with <code class="inline">"background": true</code>, answer <code class="inline">202 Accepted</code> with a job: see <a href="#check-jobs" class="text-link">Polling a check</a>. Plagiarism checks always run in the background.</p>
+        </section>
+
+        {% if checks.detect %}
+        <section id="ai-detector" class="doc-section">
+            <h2>AI detector</h2>
+            <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/tools/ai-detect</span></div>
+            <p class="after-endpoint">Estimates how likely it is that a text was written by AI, overall and paragraph by paragraph, with a local model{% if not checks.detect.available %} (<strong>not installed on this server at the moment</strong>: calls answer <code class="inline">503 not_installed</code>){% endif %}. Detectors make mistakes in both directions, so treat the score as a signal, never as proof.</p>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Parameter</th><th>Description</th><th></th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="param">text</span><br><span class="type">string</span></td><td>{{ checks.detect.min_words }} to {{ '{:,}'.format(checks.detect.max_words) }} words.</td><td><span class="req req-required">Required</span></td></tr>
+                            <tr><td><span class="param">background</span><br><span class="type">boolean</span></td><td>Answer at once with a job. Texts over {{ '{:,}'.format(checks.detect.sync_words) }} words always run in the background. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">200 OK (a 160-word, two-paragraph text; calibration cut short)</span></div>
+                <pre data-lang="json">{
+  "score": 0.9999, "percent": 100.0, "band": "ai", "label": "Likely AI",
+  "words": 160, "tokens": 191,
+  "paragraphs": [
+    {"start": 0, "end": 486, "score": 0.9999, "band": "ai"},
+    {"start": 488, "end": 1203, "score": 0.9999, "band": "ai"}
+  ],
+  "signals": {
+    "sentence_variation": {"sentences": 9, "average_words": 17.8, "spread": 0.25, "label": "Very even"},
+    "ai_phrases": {"count": 13, "per_100_words": 8.1, "level": "high"}
+  },
+  "thresholds": {"ai": 0.99, "human": 0.2},
+  "calibration": {"model": "fakespot-ai/roberta-base-ai-text-detection-v1", "license": "Apache 2.0",
+                  "ai_texts": 480, "ai_caught": 98.1, "human_texts": 519, "human_flagged": 2.7, …}
+}</pre>
+            </div>
+            <p><span class="param">band</span> is <code class="inline">ai</code> at {{ '{:g}'.format(checks_thresholds.ai * 100) }}% or more, <code class="inline">human</code> below {{ '{:g}'.format(checks_thresholds.human * 100) }}% and <code class="inline">unclear</code> in between. <span class="param">start</span> and <span class="param">end</span> are character offsets in your text. <span class="param">signals</span> are supporting figures, not a verdict, and <span class="param">calibration</span> says how the model scored on held-out texts.</p>
+        </section>
+        {% endif %}
+
+        {% if checks.grammar %}
+        <section id="grammar" class="doc-section">
+            <h2>Grammar checker</h2>
+            <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/tools/grammar</span></div>
+            <p class="after-endpoint">Spelling, grammar, punctuation, capitals and consistency, with suggestions. Words in your dashboard dictionary are never flagged.</p>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Parameter</th><th>Description</th><th></th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="param">text</span><br><span class="type">string</span></td><td>Up to {{ '{:,}'.format(checks.grammar.max_words) }} words.</td><td><span class="req req-required">Required</span></td></tr>
+                            <tr><td><span class="param">style</span><br><span class="type">boolean</span></td><td>Also flag style: wordy phrases, passive voice and very long sentences. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">deep</span><br><span class="type">boolean</span></td><td>Also run the grammar model on each sentence: slower, and catches more{% if not checks.grammar.deep_available %} (not installed on this server at the moment, so it is ignored){% endif %}. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">background</span><br><span class="type">boolean</span></td><td>Answer at once with a job. Over {{ '{:,}'.format(checks.grammar.sync_words) }} words (800 with <span class="param">deep</span>) it always runs in the background. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">200 OK · for "She dont like the the libary."</span></div>
+                <pre data-lang="json">{
+  "issues": [
+    {"start": 4, "end": 6, "category": "grammar", "rule": "agreement",
+     "message": "The verb doesn't agree with \"She\".", "suggestions": ["does"]},
+    {"start": 17, "end": 21, "category": "grammar", "rule": "repeated_word",
+     "message": "\"the\" is repeated.", "suggestions": [""]},
+    {"start": 22, "end": 28, "category": "spelling", "rule": "spelling",
+     "message": "Possible spelling mistake.", "suggestions": ["library"]}
+  ],
+  "counts": {"spelling": 1, "grammar": 2},
+  "categories": {"spelling": "Spelling", "grammar": "Grammar", "punctuation": "Punctuation",
+                 "capitalization": "Capitals", "consistency": "Consistency", "style": "Style"},
+  "words": 6, "model_used": false, "spelling_capped": false
+}</pre>
+            </div>
+            <p>Issues come in text order; <span class="param">start</span> and <span class="param">end</span> are character offsets, and the first suggestion is the likeliest, and an empty one means delete the span. <span class="param">spelling_capped</span> is true when a text has so many unknown words that only the first ones are listed.</p>
+        </section>
+        {% endif %}
+
+        {% if checks.plagiarism %}
+        <section id="plagiarism" class="doc-section">
+            <h2>Plagiarism checker</h2>
+            <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/checks/plagiarism</span></div>
+            <p class="after-endpoint">Compares a text with your own sources (word for word, and reworded sentences{% if not meaning_check %} that keep most of the words{% endif %}), with documents checked on this site (by fingerprint: a match shows only a date){% if checks.plagiarism.index_available %} and with the built-in research-paper index{% endif %}. It always runs in the background. Send JSON, or a multipart form with the same fields plus a <span class="param">document</span> file and <span class="param">source_files</span> (PDF, DOCX or TXT; 10 MB in all; <span class="param">sources</span> then as a JSON string).</p>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Parameter</th><th>Description</th><th></th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="param">text</span><br><span class="type">string</span></td><td>Up to {{ '{:,}'.format(checks.plagiarism.max_words) }} words (or a <span class="param">document</span> file).</td><td><span class="req req-required">Required</span></td></tr>
+                            <tr><td><span class="param">title</span><br><span class="type">string</span></td><td>For the history and the PDF report. Default: the first words of the text.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">sources</span><br><span class="type">array</span></td><td>Up to {{ checks.plagiarism.max_sources }} of your own sources, as <code class="inline">{"name": "…", "text": "…"}</code>.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">quotes</span><br><span class="type">boolean</span></td><td>Leave out text in quotation marks. Default: true.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">references</span><br><span class="type">boolean</span></td><td>Leave out a bibliography at the end. Default: true.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">site</span><br><span class="type">boolean</span></td><td>Compare with documents checked on this site. Default: true.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            {% if checks.plagiarism.index_available %}<tr><td><span class="param">index</span><br><span class="type">boolean</span></td><td>Compare with the research-paper index. Default: true.</td><td><span class="req req-optional">Optional</span></td></tr>{% endif %}
+                            <tr><td><span class="param">save</span><br><span class="type">boolean</span></td><td>Keep this text's fingerprints (not the text) so later checks on this site can match it. Default: <strong>false</strong> for API calls.</td><td><span class="req req-optional">Optional</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">Done · a 164-word essay with one of your sources (cut short)</span></div>
+                <pre data-lang="json">{
+  "status": "done",
+  "similarity": 18.5, "same_words": 18.5, "same_meaning": 0.0, "matched_index": 0.0,
+  "words": 164, "counted_words": 135,
+  "excluded": {"quotes": 11, "references": 18},
+  "excluded_spans": [[582, 656, "quote"], [882, 1005, "references"]],
+  "sources": [
+    {"kind": "yours", "index": 0, "title": "Lecture notes", "words": 25, "percent": 18.5,
+     "spans": [[233, 418, "exact"]]}
+  ],
+  "source_names": ["Lecture notes"],
+  "index": {"built": "2026-12-19", "docs": 3128527, "guaranteed_words": null, "sources": […]},
+  "history_id": 1, "title": "Essay draft", "saved": false,
+  "text": "Plants feed themselves in a way no animal can. …"
+}</pre>
+            </div>
+            <p>Each entry in <span class="param">sources</span> has a <span class="param">kind</span>: <code class="inline">yours</code> (one of the sources you sent, by <span class="param">index</span>), <code class="inline">site</code> (a document checked on this site, with its <span class="param">date</span>) or <code class="inline">index</code> (a research paper, with <span class="param">title</span>, <span class="param">authors</span>, <span class="param">year</span> and <span class="param">url</span>). <span class="param">spans</span> are character ranges in your text, marked <code class="inline">exact</code> (the same words) or <code class="inline">meaning</code> (the same point in other words). Quotes and the reference list are left out of the percentages and listed in <span class="param">excluded_spans</span>.</p>
+            <p id="check-history">The report is kept for {{ checks.plagiarism.history_days }} days: <code class="inline">GET /api/checks/history</code> lists them, <code class="inline">GET /api/checks/history/{id}</code> returns one (with the text), <code class="inline">GET /api/checks/history/{id}.pdf</code> downloads the PDF report and <code class="inline">DELETE /api/checks/history/{id}</code> removes it. All free, with the same key.</p>
+        </section>
+        {% endif %}
+
+        <section id="check-jobs" class="doc-section">
+            <h2>Polling a check</h2>
+            <p>A check in the background answers <code class="inline">202 Accepted</code> with <span class="param">job</span>, <span class="param">status_url</span> (also in the <code class="inline">Location</code> header) and the quota headers. Poll it every few seconds with the same API key:</p>
+            <div class="endpoint-line"><span class="method method-get">GET</span><span>{{ base_url }}api/tools/jobs/{job}</span></div>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table table-stack">
+                        <thead><tr><th>Answer</th><th>Meaning</th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="pill pill-success">200</span> <code class="inline">"status": "running"</code></td><td>Still working; <span class="param">progress</span> goes from 0 to 1, and <span class="param">queued</span> is true while it waits for another check.</td></tr>
+                            <tr><td><span class="pill pill-success">200</span> <code class="inline">"status": "done"</code></td><td>Finished: the same fields as the direct answer. A result is handed out once (plagiarism reports stay in the history).</td></tr>
+                            <tr><td><span class="pill pill-danger">500</span> <code class="inline">"status": "failed"</code></td><td>The check failed or the queue was full; the request was given back. Send it again.</td></tr>
+                            <tr><td><span class="pill pill-danger">404</span> <code class="inline">job_not_found</code></td><td>Unknown, already fetched, expired after {{ job_minutes }} minutes, or another account's job.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+        {% endif %}
+
         <section id="quota-endpoint" class="doc-section">
             <h2>Check your quota</h2>
             <p>What the account has left, without using any of it: handy for a usage meter in your app, or a check before a large batch.</p>
@@ -359,7 +541,7 @@ X-Credits-Remaining: 2000</pre>
   }
 }</pre>
             </div>
-            <p><span class="param">requests_available</span> is what your next requests can use: the active plan's requests plus top-up <span class="param">credits</span>. <span class="param">plan</span> is <code class="inline">null</code> without one, and <span class="param">period_end</span> is in UTC. <span class="param">editor</span> is the same account's words in the web editor, which the API never uses. {{ limits.account_api[0] }} checks a minute per key.</p>
+            <p><span class="param">requests_available</span> is what your next requests can use: the active plan's requests plus pay-as-you-go <span class="param">credits</span>. <span class="param">plan</span> is <code class="inline">null</code> without one, and <span class="param">period_end</span> is in UTC. <span class="param">editor</span> is the same account's words in the web editor, which the API never uses. {{ limits.account_api[0] }} checks a minute per key.</p>
         </section>
 
         <section id="shares" class="doc-section">
@@ -491,17 +673,19 @@ X-Credits-Remaining: 2000</pre>
                         <thead><tr><th>Status</th><th>code</th><th>Meaning</th></tr></thead>
                         <tbody>
                             <tr><td><span class="pill pill-danger">400</span></td><td>—</td><td>Missing or invalid parameters: <span class="type">No text provided · Text too long (max {{ '{:,}'.format(max_text) }} characters) · Invalid tone · Deep Rewrite handles up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters at a time</span></td></tr>
+                            {% if checks %}<tr><td><span class="pill pill-danger">400</span></td><td><code class="inline">missing_text</code> · <code class="inline">too_many_words</code>{% if checks.detect %} · <code class="inline">too_short</code>{% endif %} · <code class="inline">invalid_field</code></td><td>Checks: no text, more words than the checker takes, {% if checks.detect %}fewer than {{ checks.detect.min_words }} words for the AI detector, {% endif %}or an option that isn't true or false (not charged)</td></tr>{% endif %}
                             <tr><td><span class="pill pill-danger">401</span></td><td><code class="inline">unauthenticated</code></td><td>No API key sent</td></tr>
                             <tr><td><span class="pill pill-danger">401</span></td><td><code class="inline">invalid_api_key</code></td><td>Wrong or deleted key, or the key of a suspended account</td></tr>
-                            <tr><td><span class="pill pill-danger">402</span></td><td><code class="inline">plan_required</code></td><td>No API plan or top-up requests left: none bought, the plan expired, or everything is used. The message links to the pricing page</td></tr>
+                            <tr><td><span class="pill pill-danger">402</span></td><td><code class="inline">plan_required</code></td><td>No API plan or pay-as-you-go requests left: none bought, the plan expired, or everything is used. The message links to the pricing page</td></tr>
                             <tr><td><span class="pill pill-danger">403</span></td><td><code class="inline">email_unverified</code></td><td>The account's email address hasn't been confirmed with its 6-digit code yet</td></tr>
                             <tr><td><span class="pill pill-danger">404</span></td><td><code class="inline">job_not_found</code></td><td>The background job is unknown, already fetched or expired</td></tr>
                             <tr><td><span class="pill pill-danger">404</span></td><td><code class="inline">share_not_found</code></td><td>No such share link on this account</td></tr>
                             <tr><td><span class="pill pill-danger">409</span></td><td><code class="inline">job_running</code></td><td>Another background job of this account is still running (not charged)</td></tr>
-                            <tr><td><span class="pill pill-danger">413</span></td><td>—</td><td>Request body over 1 MB</td></tr>
+                            <tr><td><span class="pill pill-danger">413</span></td><td>—</td><td>Request body over 1 MB{% if checks.plagiarism %} (10 MB for plagiarism file uploads){% endif %}</td></tr>
                             <tr><td><span class="pill pill-danger">429</span></td><td><code class="inline">rate_limited</code></td><td>Rate limit reached; wait for the number of seconds in the <code class="inline">Retry-After</code> header</td></tr>
                             <tr><td><span class="pill pill-danger">500</span></td><td>—</td><td>Processing failed on our side (not charged)</td></tr>
                             <tr><td><span class="pill pill-danger">503</span></td><td><code class="inline">models_busy</code></td><td>The Deep Rewrite models are busy with other texts (not charged); retry after the <code class="inline">Retry-After</code> seconds, or send it without <code class="inline">deep_rewrite</code></td></tr>
+                            {% if checks %}<tr><td><span class="pill pill-danger">503</span></td><td><code class="inline">busy</code> · <code class="inline">tool_disabled</code>{% if checks.detect %} · <code class="inline">not_installed</code>{% endif %}</td><td>Checks: the checker is busy (retry after <code class="inline">Retry-After</code> seconds), switched off on this site{% if checks.detect %}, or the AI detector's model isn't installed{% endif %} (not charged)</td></tr>{% endif %}
                         </tbody>
                     </table>
                 </div>
@@ -509,7 +693,7 @@ X-Credits-Remaining: 2000</pre>
             <div class="code">
                 <div class="code-head"><span class="code-lang">402 Payment Required</span></div>
                 <pre data-lang="json">{
-  "error": "Your API plan has used all its requests. Buy a top-up or upgrade at {{ site_url }}/pricing",
+  "error": "Your API plan has used all its requests. Buy pay-as-you-go requests or upgrade at {{ site_url }}/pricing",
   "code": "plan_required"
 }</pre>
             </div>
@@ -531,12 +715,17 @@ X-Credits-Remaining: 2000</pre>
                             <tr><td>Polling a job</td><td class="num">{{ limits.job_status[0] }} per minute per API key</td></tr>
                             <tr><td>Quota checks</td><td class="num">{{ limits.account_api[0] }} per minute per API key</td></tr>
                             <tr><td>Share links</td><td class="num">{{ max_shares }} live, {{ share_days }} days each, 30 new per hour</td></tr>
+                            {% if checks.detect %}<tr><td>AI detector</td><td class="num">{{ checks.detect.min_words }} to {{ '{:,}'.format(checks.detect.max_words) }} words a check</td></tr>{% endif %}
+                            {% if checks.grammar %}<tr><td>Grammar checker</td><td class="num">{{ '{:,}'.format(checks.grammar.max_words) }} words a check</td></tr>{% endif %}
+                            {% if checks.plagiarism %}<tr><td>Plagiarism checker</td><td class="num">{{ '{:,}'.format(checks.plagiarism.max_words) }} words, {{ checks.plagiarism.max_sources }} sources, 10 MB of files</td></tr>{% endif %}
+                            {% if checks %}<tr><td>Checks</td><td class="num">{{ check_per_minute }} per minute per API key</td></tr>
+                            <tr><td>Polling a check</td><td class="num">120 per minute per API key</td></tr>{% endif %}
                             <tr><td>Free tools</td><td class="num">40 per minute per IP, or 60 per API key</td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
-            <p style="margin-top: 14px;">Every rewrite request is logged against its key and shows up in your dashboard.</p>
+            <p style="margin-top: 14px;">Every rewrite and check is logged against its key and shows up in your dashboard.</p>
         </section>
 
         <section id="examples" class="doc-section">
@@ -690,6 +879,84 @@ curl {{ base_url }}humanize/jobs/JOB_ID \
   -H "X-API-Key: hmnz_your_api_key_here"</pre>
             </div>
 
+            {% if checks.detect or checks.plagiarism %}
+            <h3>Run a check and wait for it</h3>
+            <div class="code" data-tabs>
+                <div class="code-head">
+                    <div class="code-tabs" role="tablist">
+                        <button class="code-tab active" type="button" data-tab="python" role="tab">Python</button>
+                        <button class="code-tab" type="button" data-tab="node" role="tab">Node.js</button>
+                        <button class="code-tab" type="button" data-tab="curl" role="tab">cURL</button>
+                    </div>
+                    <button class="code-copy" type="button" onclick="copyCode(this)">{{ icon('copy') }}<span>Copy</span></button>
+                </div>
+<pre data-panel="python" data-lang="code">import time
+import requests
+
+API = "{{ base_url }}"
+HEADERS = {"X-API-Key": "hmnz_your_api_key_here"}
+
+
+def check(path, payload):
+    """Run a check; wait for it if it went to the background."""
+    r = requests.post(API + path, headers=HEADERS, json=payload, timeout=60)
+    data = r.json()
+    if r.status_code == 200:
+        return data                       # answered at once
+    if r.status_code != 202:
+        raise RuntimeError(data["error"])  # nothing was charged
+    while True:
+        time.sleep(3)
+        r = requests.get(data["status_url"], headers=HEADERS, timeout=30)
+        result = r.json()
+        if r.status_code != 200:
+            raise RuntimeError(result["error"])   # failed (request given back) or expired
+        if result["status"] == "done":
+            return result
+
+{% if checks.detect %}reading = check("api/tools/ai-detect", {"text": open("essay.txt").read()})
+print(reading["label"], reading["percent"])
+{% endif %}{% if checks.plagiarism %}report = check("api/checks/plagiarism", {"text": open("essay.txt").read(), "title": "Essay draft"})
+print(report["similarity"], "% similar")
+{% endif %}</pre>
+<pre data-panel="node" data-lang="code" hidden>const API = '{{ base_url }}';
+const headers = { 'Content-Type': 'application/json', 'X-API-Key': 'hmnz_your_api_key_here' };
+
+async function check(path, payload) {
+  const r = await fetch(API + path, { method: 'POST', headers, body: JSON.stringify(payload) });
+  let data = await r.json();
+  if (r.status === 200) return data;
+  if (r.status !== 202) throw new Error(data.error);
+  do {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const poll = await fetch(data.status_url, { headers });
+    data = await poll.json();
+    if (!poll.ok) throw new Error(data.error);
+  } while (data.status === 'running');
+  return data;
+}
+
+{% if checks.grammar %}const grammar = await check('api/tools/grammar', { text: 'She dont like the the libary.' });
+console.log(grammar.counts);
+{% endif %}{% if checks.plagiarism %}const report = await check('api/checks/plagiarism', { text: essay, sources: [{ name: 'Notes', text: notes }] });
+console.log(report.similarity);
+{% endif %}</pre>
+<pre data-panel="curl" data-lang="code" hidden>{% if checks.grammar %}curl -X POST {{ base_url }}api/tools/grammar \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: hmnz_your_api_key_here" \
+  -d '{"text": "She dont like the the libary.", "style": true}'
+{% endif %}{% if checks.plagiarism %}
+# A document and a source file, as a form
+curl -X POST {{ base_url }}api/checks/plagiarism \
+  -H "X-API-Key: hmnz_your_api_key_here" \
+  -F "document=@essay.pdf" -F "source_files=@notes.docx" -F "title=Essay draft"
+
+# Then poll the status_url, and download the report
+curl {{ base_url }}api/checks/history/HISTORY_ID.pdf -H "X-API-Key: hmnz_your_api_key_here" -o report.pdf
+{% endif %}</pre>
+            </div>
+            {% endif %}
+
             <h3>Check what's left</h3>
             <div class="code">
                 <div class="code-head">
@@ -704,7 +971,7 @@ curl {{ base_url }}humanize/jobs/JOB_ID \
             <h2>OpenAPI file</h2>
             <p>The whole API is described in an OpenAPI 3.1 file, with this server's limits filled in. Import it into Postman (Import, then Link) or Insomnia to try every endpoint, or generate a typed client with a tool such as OpenAPI Generator.</p>
             <div class="endpoint-line"><span class="method method-get">GET</span><span>{{ base_url }}openapi.json</span></div>
-            <p style="margin-top: 16px;"><a class="btn btn-secondary" href="/openapi.json" download="ai-humanizer-openapi.json">{{ icon('download') }}Download the OpenAPI file</a></p>
+            <p style="margin-top: 16px;"><a class="btn btn-secondary" href="/openapi.json" download="openapi.json">{{ icon('download') }}Download the OpenAPI file</a></p>
         </section>
     </main>
 </div>

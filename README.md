@@ -8,7 +8,8 @@ checker.
 The web editor is free with a confirmed account: 5,000 words a day, plus bonus words for inviting
 friends. Editor Pro (monthly or yearly, priced on the admin page) and the free student plan (for a
 confirmed school email) make it unlimited, and so does any paid API plan. The REST API is sold as
-prepaid plans and top-ups through Razorpay, priced by region so it stays affordable everywhere.
+prepaid plans (Starter and Pro) and pay-as-you-go requests through Razorpay, priced by region so it stays
+affordable everywhere. It rewrites and checks: each rewrite or check uses one request.
 
 ## Features
 
@@ -350,13 +351,21 @@ prepaid plans and top-ups through Razorpay, priced by region so it stays afforda
 - `GET /api/quota`, share links (`/api/shares`), ratings (`/api/feedback`) and the two free tools
   (`/api/tools/ai-phrases`, `/api/tools/text-stats`, no key needed) with an API key too.
 - Machine-readable error `code`s, an OpenAPI 3.1 file at `/openapi.json`, and the full guide at `/docs`.
-- The three checkers are site features for now; they aren't part of the API.
+- The checkers with an API key, one request per check (given back if it fails on our side):
+  `POST /api/tools/ai-detect`, `POST /api/tools/grammar` and `POST /api/checks/plagiarism` (JSON, or a form
+  with a document and source files). Longer checks, and every plagiarism check, run in the background and are
+  polled at `GET /api/tools/jobs/<id>`; plagiarism reports stay in `GET /api/checks/history`, with a PDF at
+  `/api/checks/history/<id>.pdf`. API plagiarism checks don't keep the text's fingerprints unless `save` is
+  true. Checks share the heavy-model queue with the website (30 a minute per key), and a switched-off tool
+  answers `503 tool_disabled`.
 - API keys stored as hashes, rate limits per key, quota headers on every response.
 - Dashboard with usage charts (requests per day and per key), recent activity and key management.
 
 **Billing**
 - Regional prices by World Bank income group: rupees in India, US dollars elsewhere.
-- 30-day and yearly plans (12 months for the price of 10), and top-ups that never expire.
+- 30-day and yearly API plans, Starter and Pro (12 months for the price of 10), and pay-as-you-go requests
+  (2,000 at a time) that never expire. The Business plan is no longer sold: a new order or auto-renewal for it
+  is refused, while existing Business plans and their renewals keep working, and the admin can still grant it.
 - Optional auto-renewal with Razorpay Subscriptions (UPI AutoPay or card, rupee prices).
 - Coupon codes and a referral program (free requests for both sides on a friend's first purchase).
 - GST invoices as PDF: CGST + SGST or IGST, zero-rated exports, gapless numbering per financial year.
@@ -386,7 +395,7 @@ prepaid plans and top-ups through Razorpay, priced by region so it stays afforda
   anonymized so its invoices stay on record; one without is removed. The Ratings tab shows result
   ratings, and the Email tab shows whether email is set up, the last send or error, and sends a test.
   The Support tab answers messages; Plans sets Editor Pro's prices; Students lists student plans, revokes
-  them and keeps the allowed and blocked school domains.
+  them and keeps the allowed and blocked school domains. The Site tab holds the site settings (below).
 - Delete account (dashboard, Account tab): the password, or an emailed code for accounts that sign in
   with Google or GitHub, and the word DELETE. Auto-renewals are cancelled first. Paid invoices are kept
   without the name and email, as tax law requires; everything else goes, including support
@@ -401,6 +410,25 @@ prepaid plans and top-ups through Razorpay, priced by region so it stays afforda
 
 **Site**
 - Landing, pricing, docs, terms, privacy, refund, contact and support pages.
+- Pricing in two tabs, Editor (Free and Editor Pro) and API (Starter, Pro and Pay as you go), with the
+  30-day / yearly switch, auto-renewal and a "student? unlimited, free" banner under both.
+- On the editor, dashboard, support and tool pages, a left sidebar on desktop (Editor, Dashboard and the
+  tools; it folds to an icon rail, and is always the rail between 861 and 1,099 px) and, on phones, a bottom
+  bar with the editor, three tools and More, which opens the menu.
+- Site settings on the admin page (Site tab): the site name, short name and tag, tagline, description,
+  accent and theme colours; the logo, the app icon (one upload of at least 512 px makes the favicon, the
+  Apple touch icon and the normal and maskable app icons) and the social share image (PNG, JPEG or WebP up
+  to 2 MB, re-encoded as PNG; SVG refused), stored in the database so they survive redeploys; contact and
+  legal details; invoice details; page texts; social and footer links and announcement bars (add, edit,
+  delete, reorder; an announcement can have dates); search engine verification codes and a switch to keep
+  the site out of search engines; free and bonus words, the API trial and every checker limit; and on/off
+  switches for sign-ups, the Google and GitHub buttons, the student plan, invites, the contact form and each
+  tool. A switched-off tool leaves the menus, sitemap and app shortcuts, and its page and API answer that
+  it's unavailable. Each value shows whether it comes from the default, the environment or the admin page;
+  Reset goes back. Changes apply at once and go to the activity log, and the whole set exports to JSON and
+  imports again (with a preview). Passwords and API keys stay in the environment: the tab only shows
+  whether each is set, along with the database, the email provider, Razorpay's test or live mode, the
+  models installed and the free disk space.
 - SEO: canonical links, sitemap, robots.txt, structured data and social preview images.
 
 ## Tech stack
@@ -482,6 +510,13 @@ locally, set `GEO_DEFAULT_COUNTRY=IN` (or another country code).
 All settings are environment variables, read from `.env` locally or from the host's settings in
 production. Leaving an optional value empty turns that feature off.
 
+Many of them can also be changed on the admin page's Site tab without a restart: `SITE_NAME`,
+`FREE_DAILY_WORDS`, `API_TRIAL_REQUESTS`, `REFERRER_BONUS_WORDS`, `REFERRED_BONUS_WORDS`,
+`REFERRAL_WORDS_LIMIT`, the business, contact and invoice details and every checker limit. A value saved
+there wins over the environment; Reset on that page goes back to the environment value, or the default.
+Secrets (`SECRET_KEY`, `DATABASE_URL`, the Razorpay, email, sign-in and Turnstile keys, `CRON_SECRET`) and
+`SITE_URL` and `ADMIN_EMAILS` are set only in the environment.
+
 | Variable | Purpose |
 |---|---|
 | `SECRET_KEY` | Signs sessions and email links. Required in production. |
@@ -495,6 +530,7 @@ production. Leaving an optional value empty turns that feature off.
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay API keys. Payments stay off without them. |
 | `RAZORPAY_WEBHOOK_SECRET` | Secret for the webhook at `/api/billing/webhook`. |
 | `RAZORPAY_AUTOPAY` | `1` to offer auto-renewal (Subscriptions must be enabled on the Razorpay account). |
+| `SITE_NAME` | The site's name in titles, emails, invoices and the app (default "AI Humanizer"). |
 | `API_TRIAL_REQUESTS` | Free API requests per new account (default 50, `0` to disable). |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile on the sign-up form. |
 | `REQUIRE_EMAIL_VERIFICATION` | `1` or `0`. Empty: on whenever email sending is configured. With `1` but no working email, new accounts can't get their code. The server log and the admin panel's Email tab show whether email works. |
@@ -697,11 +733,28 @@ curl -X POST https://your-domain.com/humanize/batch \
   -d '{"items": ["First text", {"id": "faq-2", "text": "Second text", "tone": "casual"}]}'
 ```
 
+The checkers take the same key, one request per check:
+
+```bash
+curl -X POST https://your-domain.com/api/tools/grammar \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -d '{"text": "She dont like the the libary.", "style": true}'
+curl -X POST https://your-domain.com/api/checks/plagiarism \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -F "document=@essay.pdf" -F "source_files=@notes.docx"
+```
+
+The AI detector (`/api/tools/ai-detect`, 50 words or more) and grammar checker answer at once for shorter
+texts and with a job for longer ones (or with `"background": true`); a plagiarism check always answers `202`
+with a `status_url` to poll (`GET /api/tools/jobs/<id>`).
+
 Responses include `X-Quota-Limit`, `X-Quota-Remaining` and `X-Credits-Remaining`; `GET /api/quota` returns
 the same without using a request. Other endpoints that take the key, all free: share links (`POST`/`GET
 /api/shares`, `DELETE /api/shares/<id>`), ratings (`POST /api/feedback`), and the free tools
 (`POST /api/tools/ai-phrases`, `POST /api/tools/text-stats`), which also work without a key. Errors carry a
-`code` such as `invalid_api_key`, `plan_required`, `rate_limited` or `job_running`. The full reference, with
+`code` such as `invalid_api_key`, `plan_required`, `rate_limited`, `job_running`, `too_many_words` or `busy`.
+The full reference, with
 examples in several languages, is at `/docs` on the running site, and an OpenAPI 3.1 file at `/openapi.json`
 (import it into Postman or Insomnia).
 

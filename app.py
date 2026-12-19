@@ -16,7 +16,8 @@ from urllib.parse import urlparse, quote
 from xml.sax.saxutils import escape as xml_escape
 import requests
 from flask import (Flask, render_template, request, jsonify, session, redirect, url_for, flash, g,
-                   Response, send_from_directory, has_app_context, has_request_context)
+                   Response, abort, send_from_directory, has_app_context, has_request_context)
+from flask import Request as FlaskRequest
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -33,6 +34,7 @@ import accounts
 import checks
 import students
 import support
+import sitesettings
 import humanizer
 import paraphraser
 from humanizer import TONES, perform_nuclear_chaos, calculate_diff_metrics
@@ -67,8 +69,21 @@ app.url_map.strict_slashes = False
 # 3. Template Folder: Ensure it looks in current directory/templates
 app.template_folder = 'templates'
 
-# 4. Request Size & Cookies: Reject oversized bodies, keep the session cookie same-site
+# 4. Request Size & Cookies: Reject oversized bodies (1 MB; more for the uploads below), keep the session cookie same-site
 app.config['MAX_CONTENT_LENGTH'] = 1024 * 1024
+# Paths that take files: the plagiarism checker (10 MB of documents), site images and a settings import (admin page)
+LARGE_UPLOADS = (('/api/checks/plagiarism', 11 * 1024 * 1024), ('/admin/api/site/images/', 3 * 1024 * 1024),
+                 ('/admin/api/site/import', 12 * 1024 * 1024))
+
+class AppRequest(FlaskRequest):
+    @property
+    def max_content_length(self):
+        for prefix, limit in LARGE_UPLOADS:
+            if self.path.startswith(prefix):
+                return limit
+        return super().max_content_length
+
+app.request_class = AppRequest
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 # Secure cookies need HTTPS: on by default on Render; set SECURE_COOKIES=1 on any other HTTPS host (e.g. Botkeep)
 app.config['SESSION_COOKIE_SECURE'] = os.environ.get("SECURE_COOKIES", "1" if ON_RENDER else "0") == "1"
@@ -79,14 +94,14 @@ app.config['SEND_FILE_MAX_AGE_DEFAULT'] = timedelta(days=365)
 # 6. Public address used in canonical links, the sitemap and social previews (e.g. https://example.com).
 #    Falls back to the address the request came in on.
 SITE_URL = os.environ.get("SITE_URL", "").rstrip('/')
-CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "")
 
-# 7. Business details shown on the contact and legal pages (Razorpay checks these before going live)
-BUSINESS_NAME = os.environ.get("BUSINESS_NAME", "AI Humanizer")
-BUSINESS_ADDRESS = os.environ.get("BUSINESS_ADDRESS", "")
-CONTACT_PHONE = os.environ.get("CONTACT_PHONE", "")
-GRIEVANCE_OFFICER = os.environ.get("GRIEVANCE_OFFICER", "")   # name required by Indian IT/data protection rules
-JURISDICTION_CITY = os.environ.get("JURISDICTION_CITY", "")   # courts named in the terms, e.g. "Kolkata"
+# 7. The site's name, contact and business details, colours, images, limits and feature switches are set on the
+#    admin page (Site tab, sitesettings.py); the older .env names (CONTACT_EMAIL, BUSINESS_NAME, ...) still work
+#    until a value is saved there.
+def site_name():
+    return sitesettings.get('site_name')
+
+SIGNUPS_CLOSED = "New sign-ups are closed for now. If you already have an account, sign in."
 
 # 8. Country used for pricing when the visitor's IP can't be located (e.g. "IN" for local testing)
 GEO_DEFAULT_COUNTRY = os.environ.get("GEO_DEFAULT_COUNTRY", "").upper() or None
@@ -435,6 +450,7 @@ def init_db():
     billing.init_tables(c)
     support.init_tables(c)
     checks.init_tables(c)
+    sitesettings.init_tables(c)
 
     # Replace any plaintext API keys with their hashes
     for row in c.execute('SELECT id, api_key FROM api_keys').fetchall():
@@ -564,7 +580,7 @@ def error_location(e):
 
 def send_otp_email(to_email, otp):
     # Sent inline (not queued) so the caller can tell the user if it failed
-    return mailer.deliver(mailer.build(to_email, f'Your {BUSINESS_NAME} reset code', 'reset_code', otp=otp))
+    return mailer.deliver(mailer.build(to_email, f'Your {site_name()} reset code', 'reset_code', otp=otp))
 
 def get_user(user_id):
     conn = get_db()
@@ -612,7 +628,7 @@ def send_verification_code(user, force=True):
         conn.close()
     token = verify_serializer().dumps({'uid': user['id'], 'email': user['email']})
     # Sent inline (not queued), so the page can say if it failed
-    message = mailer.build(user['email'], f'Confirm your email for {BUSINESS_NAME}: your code is {code}', 'verify_email',
+    message = mailer.build(user['email'], f'Confirm your email for {site_name()}: your code is {code}', 'verify_email',
                            username=user['username'], code=code, minutes=int(EMAIL_CODE_LIFETIME.total_seconds() // 60),
                            verify_url=f'{public_base_url()}/verify-email?token={token}')
     return 'sent' if mailer.deliver(message) else 'failed'
@@ -625,8 +641,8 @@ def mark_verified(conn, user_id):
     return engage.reward_referral_words(conn, user_id, utcnow())
 
 def suspended_message():
-    return 'This account has been suspended.' + (f' Contact {CONTACT_EMAIL} if you think this is a mistake.'
-                                                 if CONTACT_EMAIL else '')
+    contact = sitesettings.get('contact_email')
+    return 'This account has been suspended.' + (f' Contact {contact} if you think this is a mistake.' if contact else '')
 
 def unverified_response():
     return jsonify({"error": "Verify your email address first: enter the 6-digit code we emailed you "
@@ -816,7 +832,8 @@ def method_not_allowed(e):
 
 @app.errorhandler(413)
 def request_too_large(e):
-    return error_response(413, 'Request too large (max 1 MB).')
+    limit = request.max_content_length or 0
+    return error_response(413, f'Request too large (max {limit // (1024 * 1024)} MB).')
 
 @app.errorhandler(500)
 def server_error(e):
@@ -841,30 +858,48 @@ def asset(filename):
 def public_base_url():
     return SITE_URL or request.url_root.rstrip('/')
 
+# Imported macros (the logo) can't see the request context, so these are global
+app.jinja_env.globals.update(site=sitesettings.view, site_image=sitesettings.asset_url)
+
+# Pages with the sidebar (desktop) of the editor and tools; the phone's bottom bar is on every page with the nav
+SIDEBAR_PAGES = ('editor', 'dashboard', 'support') + tuple(sitesettings.TOOL_IDS)
+
+def joined(names):
+    return ', '.join(names[:-1]) + ' and ' + names[-1] if len(names) > 1 else ''.join(names)
+
 @app.context_processor
 def template_globals():
     # Emails can be rendered outside a request (scripts, tests), where there's no URL to work from
     base = public_base_url() if has_request_context() else SITE_URL
     path = (request.path.rstrip('/') or '/') if has_request_context() else '/'
+    get = sitesettings.get
     return {
         'asset': asset,
         'site_url': base,
         'canonical_url': base + path,
         'turnstile_site_key': TURNSTILE_SITE_KEY if turnstile_enabled() else '',
         'is_admin': lambda: has_request_context() and admin.current_admin() is not None,
-        'contact_email': CONTACT_EMAIL,
-        'contact_phone': CONTACT_PHONE,
-        'business_name': BUSINESS_NAME,
-        'business_address': BUSINESS_ADDRESS,
-        'grievance_officer': GRIEVANCE_OFFICER,
-        'jurisdiction_city': JURISDICTION_CITY,
+        'site': sitesettings.view,
+        'site_name': get('site_name'),
+        'site_flag': sitesettings.flag,
+        'site_image': sitesettings.asset_url,
+        'tool_enabled': sitesettings.tool_enabled,
+        'nav_tools': sitesettings.tools(),
+        'sidebar_pages': SIDEBAR_PAGES,
+        'contact_email': get('contact_email'),
+        'contact_phone': get('contact_phone'),
+        'business_name': get('business_name'),
+        'business_address': get('business_address'),
+        'grievance_officer': get('grievance_officer'),
+        'jurisdiction_city': get('jurisdiction_city'),
         'api_trial_requests': billing.trial_requests(),
-        'api_plans': billing.PLANS,
+        'api_plans': {plan_id: billing.PLANS[plan_id] for plan_id in billing.sale_plans()},
+        'api_check_tools': joined(checks.api_tools()),
         'deep_rewrite_available': humanizer.deep_rewrite_available(),
         'deep_rewrite_max_chars': paraphraser.MAX_CHARS,
-        'free_daily_words': engage.FREE_DAILY_WORDS,
-        'referrer_bonus_words': engage.REFERRER_BONUS_WORDS,
-        'referred_bonus_words': engage.REFERRED_BONUS_WORDS,
+        'free_daily_words': engage.free_daily_words(),
+        'referrer_bonus_words': engage.referrer_bonus_words(),
+        'referred_bonus_words': engage.referred_bonus_words(),
         'check_limits': checks.LIMITS,
         'support_unread': lambda: support.unread_count(session.get('user_id')) if has_request_context() and session.get('user_id') else 0,
         'current_year': utcnow().year,
@@ -888,7 +923,8 @@ def safe_next(target):
 def remember_referral():
     # A referral link (?ref=CODE) is remembered until the visitor signs up
     code = billing.normalize_code(request.args.get('ref'))
-    if request.method == 'GET' and code and 'user_id' not in session and re.fullmatch(r'[A-Z0-9]{4,16}', code):
+    if (request.method == 'GET' and code and 'user_id' not in session and re.fullmatch(r'[A-Z0-9]{4,16}', code)
+            and sitesettings.flag('invites')):
         session['ref'] = code
 
 # What a signed-in account needs to be verified (where verification is required) and not suspended to use
@@ -925,7 +961,7 @@ def account_gate():
         return redirect('/verify?next=' + quote(request.full_path.rstrip('?'), safe='/'))
     return None
 
-# Pages listed in the sitemap: (path, template whose change date is used as lastmod)
+# Pages listed in the sitemap: (path, template whose change date is used as lastmod); switched-off tools are left out
 SITEMAP_PAGES = [('/', 'landing.html'), ('/pricing', 'pricing.html'), ('/docs', 'docs.html'), ('/signup', 'signup.html'),
                  ('/ai-detector', 'ai_detector.html'), ('/grammar-checker', 'grammar_checker.html'),
                  ('/plagiarism-checker', 'plagiarism.html'),
@@ -936,8 +972,13 @@ SITEMAP_PAGES = [('/', 'landing.html'), ('/pricing', 'pricing.html'), ('/docs', 
 PRIVATE_PATHS = ['/editor', '/dashboard', '/api/', '/humanize', '/auth/', '/login/', '/logout', '/forgot-password',
                  '/verify-email', '/verify', '/admin', '/internal/', '/s/', '/offline']
 
+TOOL_PATHS = {tool['href']: tool['id'] for tool in sitesettings.TOOLS}
+
 @app.route('/robots.txt')
 def robots_txt():
+    if not sitesettings.flag('allow_indexing'):
+        # Site settings: search engines may not list the site
+        return Response('User-agent: *\nDisallow: /\n', mimetype='text/plain')
     lines = ['User-agent: *', 'Allow: /'] + [f'Disallow: {path}' for path in PRIVATE_PATHS]
     lines += ['', f'Sitemap: {public_base_url()}/sitemap.xml']
     return Response('\n'.join(lines) + '\n', mimetype='text/plain')
@@ -946,6 +987,8 @@ def robots_txt():
 def sitemap_xml():
     entries = []
     for path, template in SITEMAP_PAGES:
+        if path in TOOL_PATHS and not sitesettings.tool_enabled(TOOL_PATHS[path]):
+            continue
         modified = datetime.fromtimestamp(os.path.getmtime(os.path.join(BASE_DIR, 'templates', template)), timezone.utc)
         entries.append(f'  <url>\n    <loc>{xml_escape(public_base_url() + path)}</loc>\n'
                        f'    <lastmod>{modified:%Y-%m-%d}</lastmod>\n  </url>')
@@ -955,48 +998,60 @@ def sitemap_xml():
 
 @app.route('/favicon.ico')
 def favicon():
+    uploaded = sitesettings.asset('favicon-ico')
+    if uploaded:
+        response = Response(uploaded['data'], mimetype=uploaded['mime'])
+        response.headers['Cache-Control'] = 'public, max-age=86400'
+        return response
     return send_from_directory(os.path.join(app.static_folder, 'img'), 'favicon.ico', max_age=7 * 86400)
+
+@app.route('/site-assets/<name>.<any(png, ico):ext>')
+def site_asset(name, ext):
+    """An image uploaded on the admin page (Site tab). With the current ?v= it can be cached for a year."""
+    file = sitesettings.asset(name)
+    if file is None:
+        abort(404)
+    response = Response(file['data'], mimetype=file['mime'])
+    response.headers['Cache-Control'] = ('public, max-age=31536000, immutable' if request.args.get('v') == file['hash']
+                                         else 'public, max-age=300')
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+def icon_src(name):
+    """An app icon: the one made from the uploaded image, or the built-in one."""
+    return sitesettings.asset_url(name) or asset(f'img/{name}.png')
 
 @app.route('/site.webmanifest')
 def web_manifest():
     """What lets browsers install the site as an app (with the service worker, engage.service_worker)."""
+    get = sitesettings.get
+    small = {'src': icon_src('icon-192'), 'sizes': '192x192', 'type': 'image/png'}
+    shortcuts = [{'name': 'Editor', 'short_name': 'Editor', 'description': 'Humanize a text', 'url': '/editor', 'icons': [small]}]
+    shortcuts += [{'name': tool['name'], 'short_name': tool['short'] if len(tool['name']) > 12 else tool['name'],
+                   'url': tool['href'], 'icons': [small]} for tool in sitesettings.tools()]
+    shortcuts.append({'name': 'Dashboard', 'short_name': 'Dashboard', 'url': '/dashboard', 'icons': [small]})
     manifest = {
         'id': '/',
-        'name': 'AI Humanizer',
-        'short_name': 'Humanizer',
-        'description': 'Rewrite AI-generated drafts in a natural, human voice.',
+        'name': get('site_name'),
+        'short_name': get('short_name') or get('site_name'),
+        'description': get('tagline') or get('meta_description'),
         'lang': 'en',
         'dir': 'ltr',
         'start_url': '/editor',
         'scope': '/',
         'display': 'standalone',
         'orientation': 'any',
-        'background_color': '#FAF9F6',
-        'theme_color': '#FAF9F6',
+        'background_color': get('theme_color'),
+        'theme_color': get('theme_color'),
         'categories': ['productivity', 'utilities', 'education'],
         'prefer_related_applications': False,
         'icons': [
-            {'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'},
-            {'src': asset('img/icon-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
-            {'src': asset('img/icon-maskable-192.png'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'maskable'},
-            {'src': asset('img/icon-maskable-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'},
+            {'src': icon_src('icon-192'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'},
+            {'src': icon_src('icon-512'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
+            {'src': icon_src('icon-maskable-192'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'maskable'},
+            {'src': icon_src('icon-maskable-512'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'},
         ],
-        'shortcuts': [
-            {'name': 'Editor', 'short_name': 'Editor', 'description': 'Humanize a text', 'url': '/editor',
-             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
-            {'name': 'AI detector', 'short_name': 'AI detector', 'url': '/ai-detector',
-             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
-            {'name': 'Grammar checker', 'short_name': 'Grammar', 'url': '/grammar-checker',
-             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
-            {'name': 'Plagiarism checker', 'short_name': 'Plagiarism', 'url': '/plagiarism-checker',
-             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
-            {'name': 'AI phrase checker', 'short_name': 'Phrase checker', 'url': '/ai-phrase-checker',
-             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
-            {'name': 'Word counter', 'short_name': 'Word counter', 'url': '/word-counter',
-             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
-            {'name': 'Dashboard', 'short_name': 'Dashboard', 'url': '/dashboard',
-             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
-        ],
+        'shortcuts': shortcuts,
     }
     response = Response(json.dumps(manifest), mimetype='application/manifest+json')
     response.headers['Cache-Control'] = 'no-cache'
@@ -1099,6 +1154,8 @@ def signup():
         email = get_str(data, 'email').lower()
         raw_password = get_str(data, 'password', strip=False)
 
+        if not sitesettings.flag('signups_open'):
+            return jsonify({"success": False, "message": SIGNUPS_CLOSED, "code": "signups_closed"}), 403
         if not username or not email or not raw_password:
             return jsonify({"success": False, "message": "All fields are required"}), 400
         if len(username) > 50:
@@ -1281,7 +1338,10 @@ def docs():
                            share_days=engage.SHARE_LIFETIME.days, max_shares=engage.MAX_SHARES,
                            tools_max=engage.MAX_TEXT, stats_max=engage.MAX_STATS_TEXT,
                            feedback_reasons=engage.FEEDBACK_REASONS, max_batch_items=MAX_BATCH_ITEMS,
-                           max_batch_chars=MAX_BATCH_CHARS, max_text=MAX_TEXT_LENGTH)
+                           max_batch_chars=MAX_BATCH_CHARS, max_text=MAX_TEXT_LENGTH, checks=checks.api_info(),
+                           check_per_minute=checks.API_PER_MINUTE,
+                           checks_thresholds={'ai': checks.AI_AT, 'human': checks.HUMAN_BELOW},
+                           meaning_check=paraphraser.entailment_available())
 
 @app.route('/privacy')
 def privacy():
@@ -1366,6 +1426,8 @@ def find_or_create_oauth_user(provider, provider_user_id, email, display_name, r
             conn.execute('UPDATE users SET password = ? WHERE id = ?', (OAUTH_ONLY_PASSWORD, user['id']))
             reward = mark_verified(conn, user['id'])
             user = conn.execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
+        if not user and not sitesettings.flag('signups_open'):
+            return None
         if not user:
             new_id = conn.execute('INSERT INTO users (username, email, password, email_verified) VALUES (?, ?, ?, 1) RETURNING id',
                                   (unique_username(conn, display_name), email.lower(), OAUTH_ONLY_PASSWORD)).fetchone()['id']
@@ -1415,6 +1477,9 @@ def oauth_callback(provider):
         return redirect('/login')
 
     user = find_or_create_oauth_user(provider, provider_user_id, email, display_name, session.get('ref'), avatar_url)
+    if user is None:
+        flash(SIGNUPS_CLOSED, 'error')
+        return redirect('/login')
     if user['banned_at']:
         session.clear()
         flash(suspended_message(), 'error')
@@ -1720,8 +1785,9 @@ def openapi_spec():
         max_batch_chars=MAX_BATCH_CHARS, deep_rewrite_max=paraphraser.MAX_CHARS,
         deep_rewrite_available=humanizer.deep_rewrite_available(), rate_limits=RATE_LIMITS,
         job_lifetime=JOB_LIFETIME, tools_max=engage.MAX_TEXT, stats_max=engage.MAX_STATS_TEXT,
-        share_days=engage.SHARE_LIFETIME.days, feedback_reasons=list(engage.FEEDBACK_REASONS)))
-    response.headers['Cache-Control'] = 'public, max-age=3600'
+        share_days=engage.SHARE_LIFETIME.days, feedback_reasons=list(engage.FEEDBACK_REASONS),
+        site_name=site_name(), checks=checks.api_info()))
+    response.headers['Cache-Control'] = 'public, max-age=600'
     return response
 
 # ==========================================
@@ -1903,7 +1969,7 @@ def after_payment(payment_id, extras):
             attachments.append(invoices.pdf_for(invoice['id']) + ('application/pdf',))
         except Exception as e:
             logger.error('Invoice PDF for payment %s failed: %s at %s', payment_id, type(e).__name__, error_location(e))
-    mailer.send(payment['email'], f'Your {BUSINESS_NAME} receipt', 'receipt', attachments=attachments,
+    mailer.send(payment['email'], f'Your {site_name()} receipt', 'receipt', attachments=attachments,
                 username=payment['username'], product_name=product['name'],
                 amount=billing.format_price(payment['amount'], payment['currency']),
                 paid_date=db.to_datetime(payment['paid_at']).strftime('%d %b %Y'),
@@ -1976,22 +2042,22 @@ def razorpay_webhook():
 
 def plan_required_response(subscription):
     """402 telling an API client why the request wasn't allowed and where to fix it."""
-    pricing_url = f'{public_base_url()}/pricing'
+    pricing_url = f'{public_base_url()}/pricing#api'
     if subscription is None or subscription['plan_id'] in (billing.TRIAL_PLAN, billing.NO_PLAN):
-        message = f'The REST API needs a paid plan or a top-up. Choose one at {pricing_url}'
+        message = f'The REST API needs a paid plan or pay-as-you-go requests. Choose one at {pricing_url}'
     elif db.to_datetime(subscription['period_end']) <= utcnow():
-        message = f'Your API plan has expired. Renew it or buy a top-up at {pricing_url}'
+        message = f'Your API plan has expired. Renew it or buy pay-as-you-go requests at {pricing_url}'
     else:
-        message = f'Your API plan has used all its requests. Buy a top-up or upgrade at {pricing_url}'
+        message = f'Your API plan has used all its requests. Buy pay-as-you-go requests or upgrade at {pricing_url}'
     return jsonify({"error": message, "code": "plan_required"}), 402
 
 def send_quota_warning(user_id, row):
     user = get_user(user_id)
     if user is None:
         return
-    mailer.send(user['email'], f"You've used 80% of your {BUSINESS_NAME} API requests", 'quota_warning',
+    mailer.send(user['email'], f"You've used 80% of your {site_name()} API requests", 'quota_warning',
                 username=user['username'], plan_name=billing.plan_label(row['plan_id']),
-                used=f"{row['requests_used']:,}", limit=f"{row['requests_limit']:,}", pricing_url=f'{public_base_url()}/pricing')
+                used=f"{row['requests_used']:,}", limit=f"{row['requests_limit']:,}", pricing_url=f'{public_base_url()}/pricing#api')
 
 def quota_headers(response, charge):
     row = charge.row
@@ -2014,14 +2080,14 @@ def scheduled_tasks():
 
     sent = 0
     for row in billing.claim_expiry_reminders(utcnow()):
-        sent += bool(mailer.send(row['email'], f'Your {BUSINESS_NAME} API plan ends soon', 'plan_expiring',
+        sent += bool(mailer.send(row['email'], f'Your {site_name()} API plan ends soon', 'plan_expiring',
                                  username=row['username'], plan_name=billing.plan_label(row['plan_id']),
                                  end_date=db.to_datetime(row['period_end']).strftime('%d %b %Y'),
                                  remaining=f"{max(0, row['requests_limit'] - row['requests_used']):,}",
                                  pricing_url=f'{public_base_url()}/pricing'))
     for row in billing.claim_editor_reminders(utcnow()):
         student = row['source'] == 'student'
-        sent += bool(mailer.send(row['email'], f"Your {BUSINESS_NAME} {'student plan' if student else billing.EDITOR_NAME} ends soon",
+        sent += bool(mailer.send(row['email'], f"Your {site_name()} {'student plan' if student else billing.EDITOR_NAME} ends soon",
                                  'editor_expiring', username=row['username'], student=student,
                                  end_date=db.to_datetime(row['period_end']).strftime('%d %b %Y'),
                                  school_email=row['school_email'], dashboard_url=f'{public_base_url()}/dashboard',
@@ -2419,15 +2485,18 @@ def humanize_batch():
 app.register_blueprint(admin.bp)
 # Daily words, stats, ratings, share links, the free tools and the installable app
 app.register_blueprint(engage.bp)
-engage.setup(limiter, too_many_requests, public_base_url, BUSINESS_NAME, request_account)
+engage.setup(limiter, too_many_requests, public_base_url, request_account)
 # Account deletion and data download, students, the support inbox and the checkers (AI detector, grammar, plagiarism)
 app.register_blueprint(accounts.bp)
-accounts.setup(limiter, too_many_requests, verify_password, app.secret_key, public_base_url, BUSINESS_NAME, admin.admin_emails)
+accounts.setup(limiter, too_many_requests, verify_password, app.secret_key, public_base_url, admin.admin_emails)
 app.register_blueprint(students.bp)
 app.register_blueprint(support.bp)
-support.setup(turnstile_passed, public_base_url, BUSINESS_NAME, client_ip)
+support.setup(turnstile_passed, public_base_url, client_ip)
 app.register_blueprint(checks.bp)
-checks.setup(jobs, limiter, too_many_requests, client_ip)
+checks.setup(jobs, limiter, too_many_requests, client_ip,
+             api={'key_account': api_key_account, 'plan_required': plan_required_response,
+                  'quota_warning': send_quota_warning, 'quota_headers': quota_headers,
+                  'log_usage': log_api_usage, 'base_url': public_base_url})
 
 if __name__ == '__main__':
     # Running on 5001 to avoid conflicts. Debug mode only when FLASK_DEBUG=1 (never in production)

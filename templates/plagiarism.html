@@ -3,7 +3,7 @@
 {% set active_page = 'plagiarism' %}
 {% set signed_in = session.get('user_id') is not none %}
 
-{% block title %}Plagiarism Checker: compare with your sources and 3M+ research papers · AI Humanizer{% endblock %}
+{% block title %}Plagiarism Checker: compare with your sources and 3M+ research papers · {{ site_name }}{% endblock %}
 {% block description %}Check a text against your own sources, documents checked on this site and millions of arXiv paper abstracts. Copied wording and close paraphrases are highlighted, with authors and links. Runs on our own server.{% endblock %}
 {% block body_class %}app{% endblock %}
 

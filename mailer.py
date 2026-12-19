@@ -21,6 +21,8 @@ from email.utils import formataddr
 import requests
 from flask import render_template
 
+import sitesettings
+
 logger = logging.getLogger(__name__)
 
 SMTP_SERVER = os.environ.get('SMTP_SERVER', 'smtp.gmail.com')
@@ -72,7 +74,7 @@ def _send_brevo(message):
     html = message.get_body(('html',))
     text = message.get_body(('plain',))
     payload = {
-        'sender': {'name': os.environ.get('BUSINESS_NAME', 'AI Humanizer'), 'email': os.environ['SENDER_EMAIL']},
+        'sender': {'name': sitesettings.get('business_name'), 'email': os.environ['SENDER_EMAIL']},
         'to': [{'email': message['To']}],
         'subject': str(message['Subject']),
     }
@@ -127,13 +129,14 @@ def build(to, subject, template, attachments=(), reply_to=None, **context):
     """Render a template pair into an EmailMessage. `attachments`: (filename, bytes, mime type); `reply_to`: where
     a reply should go, when that isn't the sender."""
     message = EmailMessage()
-    message['From'] = formataddr((os.environ.get('BUSINESS_NAME', 'AI Humanizer'), os.environ.get('SENDER_EMAIL', '')))
+    message['From'] = formataddr((sitesettings.get('business_name'), os.environ.get('SENDER_EMAIL', '')))
     message['To'] = to
     message['Subject'] = subject
     if reply_to:
         message['Reply-To'] = reply_to
     context.setdefault('subject', subject)
-    context.setdefault('business_name', os.environ.get('BUSINESS_NAME', 'AI Humanizer'))
+    context.setdefault('business_name', sitesettings.get('business_name'))
+    context.setdefault('site_name', sitesettings.get('site_name'))
     message.set_content(render_template(f'emails/{template}.txt', **context))
     message.add_alternative(render_template(f'emails/{template}.html', **context), subtype='html')
     for filename, data, mime in attachments:

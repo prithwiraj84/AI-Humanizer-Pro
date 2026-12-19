@@ -2,11 +2,12 @@
 API plans, top-ups, coupons, referrals, regional pricing and Razorpay payments.
 
 What can be bought
-  - Plans (Starter, Pro, Business) for 30 days, or for a year at the price of 10 months.
+  - Plans (Starter, Pro) for 30 days, or for a year at the price of 10 months.
     Each purchase adds the plan's requests; unused requests and remaining days carry over
-    while a plan is active.
-  - Top-ups: extra requests that never expire. They're used once the plan's requests run out
-    (or the plan ends), so occasional users don't need a plan at all.
+    while a plan is active. Business is no longer sold ('on_sale': False): existing Business
+    plans and their auto-renewals keep working, but it can't be bought or renewed by hand.
+  - Pay as you go (top-ups): extra requests that never expire. They're used once the plan's
+    requests run out (or the plan ends), so occasional users don't need a plan at all.
   - Editor Pro: unlimited words in the web editor, for 30 days or a year (at the price of 10 months).
     Separate from API plans. Its monthly price per region is set on the admin page (settings
     table); until one is set, Editor Pro isn't offered. Verified students get the same plan free
@@ -44,6 +45,7 @@ from typing import NamedTuple
 import requests
 
 import db
+import sitesettings
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +61,10 @@ MIN_CHARGE = 100                     # Razorpay's minimum: ₹1.00 / $1.00, in p
 PLANS = {
     'starter': {'name': 'Starter', 'requests': 5_000, 'blurb': 'For side projects and prototypes.'},
     'pro': {'name': 'Pro', 'requests': 30_000, 'blurb': 'For apps in production.', 'best': True},
-    'business': {'name': 'Business', 'requests': 150_000, 'blurb': 'For products with steady traffic.'},
+    # No longer sold: kept so existing plans, renewals, invoices and refunds still work
+    'business': {'name': 'Business', 'requests': 150_000, 'blurb': 'For products with steady traffic.', 'on_sale': False},
 }
+TOPUP_LABEL = 'Pay as you go'
 
 # A yearly plan gives 12 months of requests for the price of 10
 CYCLES = {
@@ -108,8 +112,8 @@ def _build_products():
             }
     products[TOPUP_ID] = {
         'id': TOPUP_ID, 'kind': 'topup', 'plan': None, 'cycle': None, 'requests': TOPUP_REQUESTS,
-        'name': f'Top-up, {TOPUP_REQUESTS:,} requests',
-        'description': f'API top-up: {TOPUP_REQUESTS:,} requests (no expiry)',
+        'name': f'{TOPUP_LABEL}, {TOPUP_REQUESTS:,} requests',
+        'description': f'API pay as you go: {TOPUP_REQUESTS:,} requests (no expiry)',
     }
     for cycle_id, cycle in CYCLES.items():
         product_id = EDITOR_PLAN if cycle_id == 'monthly' else f'{EDITOR_PLAN}_{cycle_id}'
@@ -155,7 +159,7 @@ def config(name, default=''):
 
 
 def trial_requests():
-    return int(config('API_TRIAL_REQUESTS', '50'))
+    return sitesettings.get('api_trial_requests')
 
 
 def is_enabled():
@@ -255,12 +259,24 @@ def product_name(product_id):
     return PRODUCTS.get(product_id, {}).get('name', product_id)
 
 
+def on_sale(product_id):
+    """False for products of a plan that is no longer sold (Business); existing holders keep it."""
+    product = PRODUCTS.get(product_id)
+    return bool(product) and PLANS.get(product['plan'], {}).get('on_sale', True)
+
+
+def sale_plans():
+    """Ids of the API plans that can be bought, in display order."""
+    return [plan_id for plan_id, plan in PLANS.items() if plan.get('on_sale', True)]
+
+
 def pricing_for(country_code, country_name=None):
     """Everything the pricing cards need for one visitor."""
     tier = tier_for_country(country_code)
     currency = PRICE_TIERS[tier]['currency']
     plans = []
-    for plan_id, plan in PLANS.items():
+    for plan_id in sale_plans():
+        plan = PLANS[plan_id]
         amount = price_for(plan_id, tier)
         yearly = price_for(f'{plan_id}_yearly', tier)
         # A yearly price shown per month: whole rupees, or cents
@@ -286,7 +302,9 @@ def pricing_for(country_code, country_name=None):
                              'savings': format_price(monthly * 12 - yearly, currency)}}
     return {'country': country_code, 'country_name': country_name, 'tier': tier, 'currency': currency,
             'plans': plans, 'enabled': is_enabled(), 'trial_requests': trial_requests(),
-            'topup': {'id': TOPUP_ID, 'requests': TOPUP_REQUESTS, 'amount': topup, 'price': format_price(topup, currency)},
+            'topup': {'id': TOPUP_ID, 'name': TOPUP_LABEL, 'requests': TOPUP_REQUESTS, 'amount': topup,
+                      'price': format_price(topup, currency),
+                      'per_1k': format_price(round(topup / TOPUP_REQUESTS * 1000), currency) if topup * 1000 >= TOPUP_REQUESTS else None},
             'editor': editor, 'autopay': autopay_enabled() and currency == 'INR'}
 
 # ==========================================
@@ -302,7 +320,14 @@ class CouponError(PaymentError):
 
 
 class NotOnSale(PaymentError):
-    """The product has no price in the buyer's region (Editor Pro before the admin sets one)."""
+    """The product can't be bought: no price in the buyer's region (Editor Pro before the admin sets one), or a
+    plan that is no longer sold (Business)."""
+
+
+def _ensure_on_sale(product_id):
+    if not on_sale(product_id):
+        name = PLANS[PRODUCTS[product_id]['plan']]['name']
+        raise NotOnSale(f'The {name} plan is no longer sold. Choose another plan, or buy {TOPUP_LABEL.lower()} requests.')
 
 
 def normalize_code(code):
@@ -349,7 +374,7 @@ def coupon_info(code, user_id, now):
     applies, error, coupon = [], None, None
     conn = db.connect()
     try:
-        for product_id in PRODUCTS:
+        for product_id in filter(on_sale, PRODUCTS):
             try:
                 coupon = check_coupon(conn, code, user_id, product_id, now)
                 applies.append(product_id)
@@ -360,15 +385,15 @@ def coupon_info(code, user_id, now):
     if not applies:
         raise error
 
-    plans = [p for p in PLANS if any(PRODUCTS[a]['plan'] == p for a in applies)]
+    plans = [p for p in sale_plans() if any(PRODUCTS[a]['plan'] == p for a in applies)]
     cycles = {PRODUCTS[a]['cycle'] for a in applies if PRODUCTS[a]['kind'] == 'plan'}
     parts = []
     if plans:
-        names = 'all API plans' if len(plans) == len(PLANS) else \
+        names = 'all API plans' if len(plans) == len(sale_plans()) else \
             ' and '.join(filter(None, [', '.join(PLANS[p]['name'] for p in plans[:-1]), PLANS[plans[-1]]['name']])) + ' plans'
         parts.append(names + ('' if len(cycles) > 1 else f" ({CYCLES[cycles.pop()]['label']})"))
     if TOPUP_ID in applies:
-        parts.append('top-ups')
+        parts.append(TOPUP_LABEL.lower())
     if any(PRODUCTS[a]['kind'] == 'editor' for a in applies):
         parts.append(EDITOR_NAME)
     return {'code': code, 'percent_off': coupon['percent_off'], 'products': applies, 'summary': ' and '.join(parts)}
@@ -378,6 +403,7 @@ def quote(product_id, country_code, coupon_code=None, user_id=None, now=None):
     """The price of a product for this visitor, after any coupon."""
     if product_id not in PRODUCTS:
         raise PaymentError('Unknown plan.')
+    _ensure_on_sale(product_id)
     tier = tier_for_country(country_code)
     currency = PRICE_TIERS[tier]['currency']
     original = price_for(product_id, tier)
@@ -547,7 +573,7 @@ def razorpay_plan_for(product_id, currency, amount):
     product = PRODUCTS[product_id]
     plan = razorpay_request('POST', '/plans', {
         'period': CYCLES[product['cycle']]['razorpay_period'], 'interval': 1,
-        'item': {'name': f"{config('BUSINESS_NAME', 'AI Humanizer')}: {product['name']}", 'amount': amount,
+        'item': {'name': f"{sitesettings.get('site_name')}: {product['name']}", 'amount': amount,
                  'currency': currency, 'description': product['description']},
         'notes': {'product': product_id},
     })
@@ -576,6 +602,7 @@ def create_autopay(user_id, product_id, country_code, now):
     product = PRODUCTS.get(product_id)
     if not product or product['kind'] not in ('plan', 'editor'):
         raise PaymentError('Auto-renewal is available for plans only.')
+    _ensure_on_sale(product_id)
     tier = tier_for_country(country_code)
     currency = PRICE_TIERS[tier]['currency']
     if currency != 'INR':

@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon, logo %}
 
-{% block title %}Before and after: humanized with AI Humanizer{% endblock %}
-{% block description %}An AI draft and its humanized rewrite, side by side. Made with AI Humanizer.{% endblock %}
+{% block title %}Before and after: humanized with {{ site_name }}{% endblock %}
+{% block description %}An AI draft and its humanized rewrite, side by side. Made with {{ site_name }}.{% endblock %}
 {% block robots %}noindex, nofollow{% endblock %}
 {% block body_class %}app{% endblock %}
 
@@ -55,13 +55,13 @@
     <section class="made-with reveal" style="--d: 2">
         <div class="made-with-brand">{{ logo() }}</div>
         <div class="made-with-text">
-            <strong>Made with AI Humanizer</strong>
+            <strong>Made with {{ site_name }}</strong>
             <span>Rewrite AI drafts in a natural voice, pick a tone, and review every change before you use it.{% if free_daily_words %} {{ '{:,}'.format(free_daily_words) }} words a day free.{% endif %}</span>
         </div>
         <a class="btn btn-primary" href="{{ '/editor' if session.get('user_id') else '/signup' }}">{{ icon('sparkle') }}<span>Try it free</span></a>
     </section>
 
-    <p class="share-note muted">Shared by an AI Humanizer user. This link stops working on {{ expires }}. The person who shared it can delete it sooner.</p>
+    <p class="share-note muted">Shared by an {{ site_name }} user. This link stops working on {{ expires }}. The person who shared it can delete it sooner.</p>
 </main>
 
 {% include '_footer.html' %}

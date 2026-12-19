@@ -23,6 +23,7 @@ import admin
 import billing
 import db
 import mailer
+import sitesettings
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +99,7 @@ def student_status():
         return jsonify({'error': 'Sign in first.'}), 401
     conn = db.connect()
     try:
-        return jsonify(_status(conn, session['user_id'], db.utcnow()))
+        return jsonify(dict(_status(conn, session['user_id'], db.utcnow()), open=sitesettings.flag('student_plan')))
     finally:
         conn.close()
 
@@ -108,6 +109,8 @@ def start():
     """Send a code to the school address."""
     if 'user_id' not in session:
         return jsonify({'error': 'Sign in first.'}), 401
+    if not sitesettings.flag('student_plan'):
+        return jsonify({'error': 'The free student plan is closed to new verifications for now.', 'code': 'student_plan_off'}), 403
     too_many = accounts.limited(f"student_code:{session['user_id']}", 3, 900) or \
         accounts.limited(f"student_code_day:{session['user_id']}", 10, 86400)
     if too_many:
@@ -150,6 +153,8 @@ def start():
 def verify():
     if 'user_id' not in session:
         return jsonify({'error': 'Sign in first.'}), 401
+    if not sitesettings.flag('student_plan'):
+        return jsonify({'error': 'The free student plan is closed to new verifications for now.', 'code': 'student_plan_off'}), 403
     too_many = accounts.limited(f"student_verify:{session['user_id']}", 10, 900)
     if too_many:
         return too_many

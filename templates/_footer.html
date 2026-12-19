@@ -1,6 +1,6 @@
 <footer class="site-footer">
     <div class="container">
-        <span>© {{ current_year }} {{ business_name }} · Developed by <strong>Prithwiraj Das</strong></span>
+        <span>© {{ current_year }} {{ business_name }} · Developed by <strong>Prithwiraj Das</strong>{% if site.footer_note %}<span class="footer-note"> · {{ site.footer_note }}</span>{% endif %}</span>
         <nav class="footer-links" aria-label="Footer">
             <a href="/pricing">Pricing</a>
             <a href="/docs">API docs</a>
@@ -9,6 +9,13 @@
             <a href="/privacy">Privacy</a>
             <a href="/contact">Contact</a>
             <a href="{{ '/support' if session.get('user_id') else '/contact#message' }}">Support</a>
+            {% for link in site.footer_links %}<a href="{{ link.url }}"{% if link.new_tab %} target="_blank" rel="noopener"{% endif %}>{{ link.label }}</a>{% endfor %}
         </nav>
+        {% set social = site.social %}
+        {% if social %}
+        <nav class="footer-social" aria-label="Social media">
+            {% for link in social %}<a href="{{ link.url }}" target="_blank" rel="noopener me">{{ link.name }}</a>{% endfor %}
+        </nav>
+        {% endif %}
     </div>
 </footer>

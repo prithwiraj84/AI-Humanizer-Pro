@@ -19,6 +19,7 @@ import accounts
 import admin
 import db
 import mailer
+import sitesettings
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +37,8 @@ STATUSES = ('open', 'answered', 'closed')
 _deps = {}
 
 
-def setup(turnstile_passed, base_url, business_name, client_ip):
-    _deps.update(turnstile=turnstile_passed, base_url=base_url, business_name=business_name, client_ip=client_ip)
+def setup(turnstile_passed, base_url, client_ip):
+    _deps.update(turnstile=turnstile_passed, base_url=base_url, client_ip=client_ip)
 
 
 def init_tables(conn):
@@ -310,6 +311,8 @@ def reply(thread_id):
 @bp.route('/api/support/contact', methods=['POST'])
 def contact_form():
     """The contact page's form: for visitors without an account (a signed-in user's message goes to their inbox)."""
+    if not sitesettings.flag('contact_form'):
+        return jsonify({'error': 'The contact form is closed. Please email us instead.', 'code': 'contact_form_off'}), 403
     data = _body()
     subject, category, message, error = _check_message(data)
     if error:

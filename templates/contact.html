@@ -2,7 +2,7 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'contact' %}
 
-{% block title %}Contact Us · AI Humanizer{% endblock %}
+{% block title %}Contact Us · {{ site_name }}{% endblock %}
 {% block description %}How to reach {{ business_name }} about your account, API plans, payments and refunds.{% endblock %}
 {% block body_class %}app{% endblock %}
 
@@ -47,8 +47,9 @@
             {% if session.get('user_id') %}
             <p class="muted">You're signed in, so your message and our reply will be in <a class="text-link" href="/support">Support</a> (in your account menu), and we'll email you when we reply.</p>
             {% else %}
-            <p class="muted">We reply by email, usually within a working day. Have an account? <a class="text-link" href="/login?next=/support">Sign in</a> to keep your messages in one place.</p>
+            <p class="muted">{% if site_flag('contact_form') %}We reply by email, {{ site.reply_time or 'usually within a working day' }}.{% else %}The contact form is closed{% if contact_email %}; please email <a class="text-link" href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}.{% endif %} Have an account? <a class="text-link" href="/login?next=/support">Sign in</a> to keep your messages in one place.</p>
             {% endif %}
+            {% if session.get('user_id') or site_flag('contact_form') %}
             <form id="contactForm" class="contact-form" novalidate>
                 {% if not session.get('user_id') %}
                 <div class="contact-row">
@@ -73,6 +74,7 @@
                 {% endif %}
                 <button class="btn btn-primary" type="submit">{{ icon('arrow-right') }}<span>Send message</span></button>
             </form>
+            {% endif %}
         </section>
 
         <h2>Before you write</h2>
@@ -90,7 +92,7 @@
 {% block scripts %}
 {% if turnstile_site_key and not session.get('user_id') %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 <script>
-    document.getElementById('contactForm').addEventListener('submit', async (e) => {
+    document.getElementById('contactForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
         const widget = document.querySelector('.cf-turnstile');

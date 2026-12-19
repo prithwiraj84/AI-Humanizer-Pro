@@ -1,41 +1,43 @@
 {% from '_macros.html' import icon, logo %}
-{% set tools_active = active_page in ('ai-detector', 'grammar', 'plagiarism', 'ai-phrases', 'word-counter') %}
+{% set tool_ids = nav_tools | map(attribute='id') | list %}
+{% set tools_active = active_page in tool_ids %}
+{% set app_shell = active_page in sidebar_pages %}
 {% set unread = support_unread() if session.get('user_id') else 0 %}
+{% set notice = site.announcement %}
 <header class="nav">
+    {% if notice %}
+    <div class="announce announce-{{ notice.style }}" data-announce="{{ notice.key }}" hidden>
+        <div class="container announce-inner">
+            {{ icon('megaphone') }}
+            <p>{{ notice.message }}{% if notice.link_url %} <a href="{{ notice.link_url }}">{{ notice.link_label or 'Learn more' }} →</a>{% endif %}</p>
+            <button type="button" class="announce-close" data-announce-close aria-label="Dismiss">{{ icon('x') }}</button>
+        </div>
+    </div>
+    {% endif %}
     <div class="container nav-inner">
-        <a href="/" class="brand">{{ logo() }}<span>AI Humanizer</span><span class="brand-tag">PRO</span></a>
+        <a href="/" class="brand">{{ logo() }}<span>{{ site_name }}</span>{% if site.brand_tag %}<span class="brand-tag">{{ site.brand_tag }}</span>{% endif %}</a>
         <nav class="nav-links" aria-label="Main">
+            {% if not app_shell %}
             <a href="/editor" class="nav-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}<span>Editor</span></a>
             {% if session.get('user_id') %}
             <a href="/dashboard" class="nav-link {{ 'active' if active_page == 'dashboard' }}">{{ icon('dashboard') }}<span>Dashboard</span></a>
             {% endif %}
+            {% if nav_tools %}
             <div class="menu" data-menu>
                 <button type="button" class="nav-link {{ 'active' if tools_active }}" data-menu-button aria-expanded="false" aria-haspopup="true">
                     {{ icon('sparkle') }}<span>Tools</span>{{ icon('chevron-down', 'menu-caret') }}
                 </button>
                 <div class="menu-panel" data-menu-panel hidden>
-                    <a href="/ai-detector" class="menu-item {{ 'active' if active_page == 'ai-detector' }}">
-                        <span class="menu-item-icon">{{ icon('bot') }}</span>
-                        <span><strong>AI detector</strong><small>How likely a text is to be AI-written</small></span>
+                    {% for tool in nav_tools %}
+                    <a href="{{ tool.href }}" class="menu-item {{ 'active' if active_page == tool.id }}">
+                        <span class="menu-item-icon">{{ icon(tool.icon) }}</span>
+                        <span><strong>{{ tool.name }}</strong><small>{{ tool.desc }}</small></span>
                     </a>
-                    <a href="/grammar-checker" class="menu-item {{ 'active' if active_page == 'grammar' }}">
-                        <span class="menu-item-icon">{{ icon('spell-check') }}</span>
-                        <span><strong>Grammar checker</strong><small>Spelling, grammar and punctuation, with fixes</small></span>
-                    </a>
-                    <a href="/plagiarism-checker" class="menu-item {{ 'active' if active_page == 'plagiarism' }}">
-                        <span class="menu-item-icon">{{ icon('file-search') }}</span>
-                        <span><strong>Plagiarism checker</strong><small>Compare with your sources and 3M+ papers</small></span>
-                    </a>
-                    <a href="/ai-phrase-checker" class="menu-item {{ 'active' if active_page == 'ai-phrases' }}">
-                        <span class="menu-item-icon">{{ icon('highlighter') }}</span>
-                        <span><strong>AI phrase checker</strong><small>Highlights phrases that sound machine-written</small></span>
-                    </a>
-                    <a href="/word-counter" class="menu-item {{ 'active' if active_page == 'word-counter' }}">
-                        <span class="menu-item-icon">{{ icon('type') }}</span>
-                        <span><strong>Word counter</strong><small>Words, characters, reading and speaking time</small></span>
-                    </a>
+                    {% endfor %}
                 </div>
             </div>
+            {% endif %}
+            {% endif %}
             <a href="/docs" class="nav-link {{ 'active' if active_page == 'docs' }}">{{ icon('book') }}<span>API Docs</span></a>
             <a href="/pricing" class="nav-link {{ 'active' if active_page == 'pricing' }}">{{ icon('tag') }}<span>Pricing</span></a>
             {% if session.get('user_id') and is_admin() %}
@@ -43,7 +45,7 @@
             {% endif %}
         </nav>
         <div class="nav-right">
-            <button type="button" class="btn btn-secondary btn-sm install-btn" data-install hidden title="Install AI Humanizer as an app">{{ icon('download') }}<span>Install app</span></button>
+            <button type="button" class="btn btn-secondary btn-sm install-btn" data-install hidden title="Install {{ site_name }} as an app">{{ icon('download') }}<span>Install app</span></button>
             {% if session.get('user_id') %}
             <div class="menu" data-menu>
                 <button type="button" class="user-chip" data-menu-button aria-expanded="false" aria-haspopup="true" aria-label="Account menu">
@@ -61,7 +63,7 @@
                     <a href="/editor" class="menu-item menu-item-compact">{{ icon('pen') }}Editor</a>
                     <a href="/dashboard" class="menu-item menu-item-compact">{{ icon('dashboard') }}Dashboard</a>
                     <a href="/dashboard?tab=api" class="menu-item menu-item-compact">{{ icon('key') }}API keys</a>
-                    <a href="/dashboard#invite" class="menu-item menu-item-compact">{{ icon('gift') }}Invite friends</a>
+                    {% if site_flag('invites') %}<a href="/dashboard#invite" class="menu-item menu-item-compact">{{ icon('gift') }}Invite friends</a>{% endif %}
                     <a href="/support" class="menu-item menu-item-compact">{{ icon('message') }}Support{% if unread %}<span class="unread-dot" aria-label="{{ unread }} new {{ 'reply' if unread == 1 else 'replies' }}"></span>{% endif %}</a>
                     <button type="button" class="menu-item menu-item-compact" data-install hidden>{{ icon('download') }}Install app</button>
                     <div class="menu-sep"></div>
@@ -79,12 +81,12 @@
         <div class="container nav-sheet-inner">
             <a href="/editor" class="sheet-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}Editor</a>
             {% if session.get('user_id') %}<a href="/dashboard" class="sheet-link {{ 'active' if active_page == 'dashboard' }}">{{ icon('dashboard') }}Dashboard</a>{% endif %}
+            {% if nav_tools %}
             <div class="sheet-label">Tools</div>
-            <a href="/ai-detector" class="sheet-link {{ 'active' if active_page == 'ai-detector' }}">{{ icon('bot') }}AI detector</a>
-            <a href="/grammar-checker" class="sheet-link {{ 'active' if active_page == 'grammar' }}">{{ icon('spell-check') }}Grammar checker</a>
-            <a href="/plagiarism-checker" class="sheet-link {{ 'active' if active_page == 'plagiarism' }}">{{ icon('file-search') }}Plagiarism checker</a>
-            <a href="/ai-phrase-checker" class="sheet-link {{ 'active' if active_page == 'ai-phrases' }}">{{ icon('highlighter') }}AI phrase checker</a>
-            <a href="/word-counter" class="sheet-link {{ 'active' if active_page == 'word-counter' }}">{{ icon('type') }}Word counter</a>
+            {% for tool in nav_tools %}
+            <a href="{{ tool.href }}" class="sheet-link {{ 'active' if active_page == tool.id }}">{{ icon(tool.icon) }}{{ tool.name }}</a>
+            {% endfor %}
+            {% endif %}
             <div class="sheet-label">More</div>
             <a href="/docs" class="sheet-link {{ 'active' if active_page == 'docs' }}">{{ icon('book') }}API Docs</a>
             <a href="/pricing" class="sheet-link {{ 'active' if active_page == 'pricing' }}">{{ icon('tag') }}Pricing</a>
@@ -102,3 +104,35 @@
         </div>
     </div>
 </header>
+
+{% if app_shell %}
+<aside class="app-sidebar" id="appSidebar" aria-label="Editor and tools">
+    <nav class="side-nav">
+        <a href="/editor" class="side-link {{ 'active' if active_page == 'editor' }}" title="Editor"{% if active_page == 'editor' %} aria-current="page"{% endif %}>{{ icon('pen') }}<span>Editor</span></a>
+        {% if session.get('user_id') %}
+        <a href="/dashboard" class="side-link {{ 'active' if active_page == 'dashboard' }}" title="Dashboard"{% if active_page == 'dashboard' %} aria-current="page"{% endif %}>{{ icon('dashboard') }}<span>Dashboard</span></a>
+        {% endif %}
+        {% if nav_tools %}
+        <div class="side-label"><span>Tools</span></div>
+        {% for tool in nav_tools %}
+        <a href="{{ tool.href }}" class="side-link {{ 'active' if active_page == tool.id }}" title="{{ tool.name }}"{% if active_page == tool.id %} aria-current="page"{% endif %}>{{ icon(tool.icon) }}<span>{{ tool.name }}</span></a>
+        {% endfor %}
+        {% endif %}
+    </nav>
+    <div class="side-foot">
+        {% if session.get('user_id') %}
+        <a href="/support" class="side-link {{ 'active' if active_page == 'support' }}" title="Support">{{ icon('message') }}<span>Support</span>{% if unread %}<span class="unread-dot" aria-label="{{ unread }} new"></span>{% endif %}</a>
+        {% endif %}
+        <button type="button" class="side-link" data-install hidden title="Install app">{{ icon('download') }}<span>Install app</span></button>
+        <button type="button" class="side-link side-toggle" data-sidebar-toggle aria-controls="appSidebar" aria-expanded="true" title="Collapse the sidebar">{{ icon('panel-left') }}<span>Collapse</span></button>
+    </div>
+</aside>
+{% endif %}
+
+<nav class="bottom-bar" aria-label="Editor and tools">
+    <a href="/editor" class="bottom-link {{ 'active' if active_page == 'editor' }}"{% if active_page == 'editor' %} aria-current="page"{% endif %}>{{ icon('pen') }}<span>Editor</span></a>
+    {% for tool in nav_tools[:3] %}
+    <a href="{{ tool.href }}" class="bottom-link {{ 'active' if active_page == tool.id }}"{% if active_page == tool.id %} aria-current="page"{% endif %}>{{ icon(tool.icon) }}<span>{{ tool.short }}</span></a>
+    {% endfor %}
+    <button type="button" class="bottom-link" data-sheet-open aria-controls="navSheet" aria-expanded="false">{{ icon('grid') }}<span>More</span></button>
+</nav>

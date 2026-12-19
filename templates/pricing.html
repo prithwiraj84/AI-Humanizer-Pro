@@ -5,17 +5,19 @@
     {'q': 'What is Editor Pro?',
      'a': 'A plan for the web editor, separate from API plans: unlimited editor words a day (instead of ' ~ '{:,}'.format(free_daily_words) ~ '), and higher limits in the AI detector, grammar and plagiarism checkers. It doesn\'t include API requests, and API plans don\'t include it.'},
     {'q': 'How does the free student plan work?',
-     'a': 'Verify a school or university email address from your dashboard (we email it a code) and you get unlimited editor words and Editor Pro\'s checker limits, free for a year. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list. Confirm your email again each year to keep it. One account per school email.'},
+     'a': 'Verify a school or university email address from your dashboard (we email it a code) and you get unlimited editor words and Editor Pro\'s checker limits, free for a year. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list. Confirm your email again each year to keep it. One account per school email. The student plan covers the web editor and checkers, not API requests.'},
     {'q': 'How is my price decided?',
      'a': 'Prices follow the country you are visiting from, grouped by income level, so the API stays affordable everywhere. India is billed in rupees and other countries in US dollars.'},
     {'q': 'Does my plan renew automatically?',
      'a': 'Only if you turn on auto-renewal (available for payments in rupees, by UPI AutoPay or card). Otherwise each purchase covers 30 days or a year and nothing is charged again. Buying while a plan is active adds the new period and carries over your unused requests. You can turn auto-renewal off any time from your dashboard.'},
     {'q': 'How do yearly plans work?',
      'a': 'A yearly plan costs the same as 10 months and gives you 12 months of requests up front, valid for 365 days.'},
-    {'q': 'What are top-ups?',
-     'a': 'Extra requests you can buy at any time, with or without a plan. They never expire and are used only after your plan\'s requests run out.'},
+    {'q': 'How does pay as you go work?',
+     'a': 'Buy ' ~ '{:,}'.format(pricing.topup.requests) ~ ' API requests at a time, as often as you like, with or without a plan. They never expire. If you also have a plan, its requests are used first.'},
+    {'q': 'Can the API check text as well as rewrite it?',
+     'a': 'Yes. The same API key can call the AI detector, the grammar checker and the plagiarism checker; each check uses one request, like a rewrite. The API docs list the limits and examples.'},
     {'q': 'What happens when I run out of requests?',
-     'a': 'The API answers with status 402 and a link to this page. Buy a plan or a top-up to continue; the web editor keeps working for free either way.'},
+     'a': 'The API answers with status 402 and a link to this page. Buy a plan or pay-as-you-go requests to continue; the web editor keeps working for free either way.'},
     {'q': 'Do you provide GST invoices?',
      'a': 'Every purchase comes with an invoice you can download from your dashboard. To have your business name and GSTIN on it, add them under Billing details on the dashboard before you pay.'},
     {'q': 'How do coupons and referrals work?',
@@ -26,7 +28,7 @@
      'a': 'Yes, within 7 days of purchase if you have used less than 10% of what you bought. See the refund policy for details.'},
 ] %}
 
-{% block title %}Pricing: Editor Pro, free student plan and API plans · AI Humanizer{% endblock %}
+{% block title %}Pricing: Editor Pro, free student plan and API plans · {{ site_name }}{% endblock %}
 {% block description %}The editor is free up to {{ '{:,}'.format(free_daily_words) }} words a day; Editor Pro is unlimited, and free for students. API plans priced for your region from {{ pricing.plans[0].price }} for 30 days.{% endblock %}
 {% block body_class %}app{% endblock %}
 
@@ -49,7 +51,7 @@
     <header class="pricing-head reveal">
         <span class="eyebrow">Pricing</span>
         <h1 class="display">Simple plans, <em>priced for your region</em>.</h1>
-        <p class="lede">Write for free, go unlimited with Editor Pro (free for students), or call the REST API from your own apps. Pay for 30 days or a year; auto-renewal is optional.</p>
+        <p class="lede">{{ site.pricing_intro or 'Write for free or go unlimited with Editor Pro, free for students. Developers can call the REST API from their own apps. Pay for 30 days or a year; auto-renewal is optional.' }}</p>
     </header>
 
     <section class="reveal" style="--d: 1">
@@ -62,7 +64,7 @@
             {% for item in billing_faqs %}
             <details>
                 <summary>{{ item.q }}<span class="faq-icon" aria-hidden="true"></span></summary>
-                <div class="faq-body">{{ item.a }}{% if item.q == 'Can I get a refund?' %} <a href="/refunds">Read the refund policy</a>.{% endif %}</div>
+                <div class="faq-body">{{ item.a }}{% if item.q == 'Can I get a refund?' %} <a href="/refunds">Read the refund policy</a>.{% elif item.q.startswith('Can the API') %} <a href="/docs#checks">Read the API docs</a>.{% endif %}</div>
             </details>
             {% endfor %}
         </div>

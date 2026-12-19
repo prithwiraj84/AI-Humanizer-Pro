@@ -25,6 +25,7 @@ import db
 import engage
 import invoices
 import mailer
+import sitesettings
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +42,9 @@ _cleanups = []      # fn(conn, user_id): delete what a module keeps about the ac
 _exports = []       # fn(conn, user_id) -> {file name: JSON-able data} for "Download my data"
 
 
-def setup(limiter, too_many_requests, verify_password, secret_key, base_url, business_name, admin_emails):
+def setup(limiter, too_many_requests, verify_password, secret_key, base_url, admin_emails):
     _deps.update(limiter=limiter, too_many=too_many_requests, verify_password=verify_password, secret=secret_key,
-                 base_url=base_url, business_name=business_name, admin_emails=admin_emails)
+                 base_url=base_url, admin_emails=admin_emails)
 
 
 def on_delete(fn):
@@ -193,7 +194,7 @@ def send_delete_code():
         conn.commit()
     finally:
         conn.close()
-    message = mailer.build(user['email'], f"Code to delete your {_deps['business_name']} account: {code}", 'delete_code',
+    message = mailer.build(user['email'], f"Code to delete your {sitesettings.get('site_name')} account: {code}", 'delete_code',
                            username=user['username'], code=code, minutes=int(CODE_LIFETIME.total_seconds() // 60))
     if not mailer.deliver(message):
         return jsonify({'error': "We couldn't send the email. Please try again later."}), 503
@@ -248,7 +249,7 @@ def delete_own_account():
         conn.close()
     session.clear()
     logger.info('User %s deleted their account (%s)', user['id'], outcome)
-    mailer.send(user['email'], f"Your {_deps['business_name']} account has been deleted", 'account_deleted',
+    mailer.send(user['email'], f"Your {sitesettings.get('site_name')} account has been deleted", 'account_deleted',
                 username=user['username'], kept=outcome == 'anonymized')
     return jsonify({'success': True, 'outcome': outcome, 'redirect': '/',
                     'message': 'Your account has been deleted.' + (
@@ -355,7 +356,7 @@ def export_zip(user_id, now):
         conn.close()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr('README.txt', README.format(business=_deps.get('business_name', 'AI Humanizer'),
+        archive.writestr('README.txt', README.format(business=sitesettings.get('site_name'),
                                                      date=now.strftime('%Y-%m-%d %H:%M')))
         for name, data in files.items():
             archive.writestr(name, json.dumps(data, indent=2, ensure_ascii=False, default=str))

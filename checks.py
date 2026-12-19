@@ -4,11 +4,16 @@ The checkers: AI detector (/ai-detector), grammar checker (/grammar-checker) and
 history (kept 30 days) and the account's own spelling dictionary. The engines are toolmodels.py (detector and
 grammar models), grammar.py and plagiarism.py. They all run on this server; no text goes to an outside service.
 
-Limits (all can be changed in env):
-                       not signed in    free account                       Editor Pro / student / API plan
+Limits (defaults; all can be changed on the admin page, Site tab, or with the older env names):
+                       not signed in    free account                       Editor Pro / student plan
   AI detector          500 words        2,000 words, 20 checks a day       10,000 words, 200 a day
   grammar              1,000 words      5,000 words                        20,000 words
   plagiarism           (sign in)        3 checks a day, 1,500 words each   30 a day, 5,000 words each
+
+The REST API: an API key (X-API-Key) can call the same three checkers. Each check uses one request from the account's
+plan or pay-as-you-go requests, like a rewrite, and is given back if the check fails on our side. API checks have
+Editor Pro's word limits and no daily limit; 30 checks a minute per key. Long texts, and every plagiarism check, run as
+background jobs, polled at /api/tools/jobs/<id> with the same key.
 
 The AI detector's bands come from measurements on labelled texts (round 18, scratch notes in the README). They're
 shown on its page and never adjusted to favour our own humanizer.
@@ -18,33 +23,49 @@ import logging
 import re
 import statistics
 import threading
+import time
+from collections.abc import Mapping
 from datetime import timedelta
 
 from flask import Blueprint, Response, jsonify, render_template, request, session
 
 import accounts
+import billing
 import db
 import engage
 import grammar
 import paraphraser
 import plagiarism
+import sitesettings
 import toolmodels
 
 logger = logging.getLogger(__name__)
 
 bp = Blueprint('checks', __name__)
-env_int = engage.env_int
+TOOL_OF = {'detect': 'ai-detector', 'grammar': 'grammar', 'plagiarism': 'plagiarism'}
 
-LIMITS = {
-    'detect': {'guest_words': env_int('DETECTOR_WORDS_GUEST', 500), 'free_words': env_int('DETECTOR_WORDS_FREE', 2000),
-               'pro_words': env_int('DETECTOR_WORDS_PRO', 10000), 'free_daily': env_int('DETECTOR_DAILY_FREE', 20),
-               'pro_daily': env_int('DETECTOR_DAILY_PRO', 200), 'guest_daily': env_int('DETECTOR_DAILY_GUEST', 10)},
-    'grammar': {'guest_words': env_int('GRAMMAR_WORDS_GUEST', 1000), 'free_words': env_int('GRAMMAR_WORDS_FREE', 5000),
-                'pro_words': env_int('GRAMMAR_WORDS_PRO', 20000), 'free_daily': 0, 'pro_daily': 0, 'guest_daily': 0},
-    'plagiarism': {'guest_words': 0, 'free_words': env_int('PLAGIARISM_WORDS_FREE', 1500),
-                   'pro_words': env_int('PLAGIARISM_WORDS_PRO', 5000), 'free_daily': env_int('PLAGIARISM_DAILY_FREE', 3),
-                   'pro_daily': env_int('PLAGIARISM_DAILY_PRO', 30), 'guest_daily': 0},
-}
+
+class Limits(Mapping):
+    """LIMITS['detect']['free_words']: the checkers' limits, read live from the site settings (admin page, Site tab)."""
+
+    def __getitem__(self, kind):
+        if kind not in TOOL_OF:
+            raise KeyError(kind)
+        values = {}
+        for level in ('guest', 'free', 'pro'):
+            for what in ('words', 'daily'):
+                key = f'{kind}_{level}_{what}'
+                values[f'{level}_{what}'] = sitesettings.get(key) if key in sitesettings.REGISTRY else 0
+        return values
+
+    def __iter__(self):
+        return iter(TOOL_OF)
+
+    def __len__(self):
+        return len(TOOL_OF)
+
+
+LIMITS = Limits()
 MAX_CHARS = 200_000                 # whatever the word limit, a request this long is refused
 SYNC_WORDS = {'detect': 1500, 'grammar': 4000}      # longer texts (signed in) run as background jobs
 MAX_SOURCES = 10
@@ -78,8 +99,9 @@ GRAMMAR_MEASURED = {'false_alarms_per_1000': 4.0, 'planted': 261, 'caught': 255,
 _deps = {}
 
 
-def setup(jobs, limiter, too_many_requests, client_ip):
-    _deps.update(jobs=jobs, limiter=limiter, too_many=too_many_requests, client_ip=client_ip)
+def setup(jobs, limiter, too_many_requests, client_ip, api=None):
+    """api: the app's helpers for API keys: key_account, plan_required, quota_warning, quota_headers, log_usage, base_url."""
+    _deps.update(jobs=jobs, limiter=limiter, too_many=too_many_requests, client_ip=client_ip, api=api or {})
 
 
 def init_tables(conn):
@@ -236,22 +258,172 @@ def _busy():
     return response
 
 
-def _start_job(user_id, target, *args):
+# ==========================================
+#   THE REST API: CHECKS WITH AN API KEY
+# ==========================================
+
+API_ENDPOINTS = {'detect': '/api/tools/ai-detect', 'grammar': '/api/tools/grammar', 'plagiarism': '/api/checks/plagiarism'}
+API_PER_MINUTE = 30
+BUSY_TEXT = 'The checker is busy with other texts. Please try again in a minute.'
+RUNNING_TEXT = 'A check or rewrite of yours is still running. Please wait for it to finish.'
+
+
+def api_tools():
+    """Names of the checkers an API key can use here (switched on, and the detector's model installed)."""
+    names = []
+    if sitesettings.tool_enabled('ai-detector') and toolmodels.detector.available():
+        names.append('AI detector')
+    if sitesettings.tool_enabled('grammar'):
+        names.append('grammar')
+    if sitesettings.tool_enabled('plagiarism'):
+        names.append('plagiarism')
+    return names
+
+
+def api_info():
+    """The checkers an API key can call here, with their limits, for the OpenAPI document and the docs page."""
+    info = {}
+    if sitesettings.tool_enabled('ai-detector') and LIMITS['detect']['pro_words']:
+        info['detect'] = {'per_minute': API_PER_MINUTE, 'min_words': DETECT_MIN_WORDS, 'max_words': LIMITS['detect']['pro_words'],
+                          'sync_words': SYNC_WORDS['detect'], 'available': toolmodels.detector.available()}
+    if sitesettings.tool_enabled('grammar') and LIMITS['grammar']['pro_words']:
+        info['grammar'] = {'per_minute': API_PER_MINUTE, 'max_words': LIMITS['grammar']['pro_words'],
+                           'sync_words': SYNC_WORDS['grammar'], 'deep_available': toolmodels.grammar.available()}
+    if sitesettings.tool_enabled('plagiarism') and LIMITS['plagiarism']['pro_words']:
+        info['plagiarism'] = {'per_minute': API_PER_MINUTE, 'max_words': LIMITS['plagiarism']['pro_words'],
+                              'max_sources': MAX_SOURCES, 'index_available': plagiarism.index_available(),
+                              'history_days': HISTORY_DAYS}
+    return info
+
+
+def _api_key():
+    """For a request with an X-API-Key header (which decides, even with a session): (key row, None), or
+    (None, error response) for a wrong, revoked or unverified one; (None, None) without the header."""
+    api_key = request.headers.get('X-API-Key')
+    if not api_key:
+        return None, None
+    return _deps['api']['key_account'](api_key)
+
+
+def _owner():
+    """Whose check history: (user id, None) from an API key or the session, or (None, error response)."""
+    api_key, error = _api_key()
+    if error:
+        return None, error
+    if api_key:
+        return api_key['user_id'], None
+    if 'user_id' in session:
+        return session['user_id'], None
+    return None, (jsonify({'error': 'Sign in, or send an API key in the X-API-Key header.', 'code': 'unauthenticated'}), 401)
+
+
+def _api_text(kind, text):
+    """(words, None), or (words, error response) for a text that can't be checked with an API key."""
+    if not isinstance(text, str) or not text.strip():
+        return 0, (jsonify({'error': 'Send the text to check in "text".', 'code': 'missing_text'}), 400)
+    if len(text) > MAX_CHARS:
+        return 0, (jsonify({'error': f'Text too long (max {MAX_CHARS:,} characters).', 'code': 'too_long'}), 400)
+    words = engage.count_words(text)
+    limit = LIMITS[kind]['pro_words']
+    if not limit:
+        response = jsonify({'error': 'This checker is switched off for the API.', 'code': 'tool_disabled'})
+        response.status_code = 503
+        return words, response
+    if words > limit:
+        return words, (jsonify({'error': f'This text has {words:,} words; the API checks up to {limit:,} at a time.',
+                                'code': 'too_many_words', 'limit': limit}), 400)
+    return words, None
+
+
+def _bool_field(data, name, default=False):
+    value = data.get(name, default)
+    if not isinstance(value, bool):
+        return None, (jsonify({'error': f'{name} must be true or false', 'code': 'invalid_field'}), 400)
+    return value, None
+
+
+class ApiCheck:
+    """One check made with an API key: it uses one request up front, given back if the check fails on our side."""
+
+    def __init__(self, kind, key):
+        self.kind, self.key, self.user_id = kind, key, key['user_id']
+        self.charge, self.started = None, time.perf_counter()
+        self._lock = threading.Lock()
+
+    def take(self):
+        """None once the request is taken, or the answer to send instead (429, or 402 when none are left)."""
+        too_many = _limited(f"api_check:key:{self.key['id']}", API_PER_MINUTE, 60)
+        if too_many:
+            return too_many
+        charge = billing.consume_request(self.user_id, db.utcnow())
+        if not charge.allowed:
+            return _deps['api']['plan_required'](charge.row)
+        self.charge = charge
+        if charge.warn:
+            _deps['api']['quota_warning'](self.user_id, charge.row)
+        return None
+
+    def _log(self, status, error=None):
+        _deps['api']['log_usage'](self.key['id'], API_ENDPOINTS[self.kind], status,
+                                  (time.perf_counter() - self.started) * 1000, error)
+
+    def done(self):
+        self._log('success')
+
+    def failed(self, reason='error'):
+        """Give the request back (once) and log the failure."""
+        with self._lock:
+            charge, self.charge = self.charge, None
+        if charge:
+            billing.refund_request(self.user_id, charge)
+            self._log('error', reason)
+
+    def headers(self, response):
+        if isinstance(response, tuple):
+            response, status = response
+            response.status_code = status
+        if self.charge is not None:
+            _deps['api']['quota_headers'](response, self.charge)
+        return response
+
+    def start_job(self, target, *args):
+        started = _start_job(self.user_id, target, *args, base=_deps['api']['base_url']())
+        if started is None:
+            self.failed('job_running')
+            return jsonify({'error': RUNNING_TEXT, 'code': 'job_running'}), 409
+        return self.headers(started)
+
+
+def _start_job(user_id, target, *args, base=''):
     jobs = _deps['jobs']
     key = jobs.start(user_id)
     if key is None:
         return None
     threading.Thread(target=target, args=(key,) + args, daemon=True).start()
-    response = jsonify({'job': key, 'status': 'running', 'status_url': f'/api/tools/jobs/{key}'})
+    status_url = f'{base}/api/tools/jobs/{key}'
+    response = jsonify({'job': key, 'status': 'running', 'status_url': status_url})
     response.status_code = 202
+    if base:
+        response.headers['Location'] = status_url
     return response
 
 
 @bp.route('/api/tools/jobs/<key>')
 def check_job(key):
-    if 'user_id' not in session:
-        return jsonify({'error': 'Sign in first.'}), 401
-    job = _deps['jobs'].fetch(key, session['user_id'])
+    """How a background check is getting on, for the signed-in user or an API key of the account that started it."""
+    api_key, error = _api_key()
+    if error:
+        return error
+    if api_key:
+        owner = api_key['user_id']
+        too_many = _limited(f"jobs:key:{api_key['id']}", 120, 60)
+        if too_many:
+            return too_many
+    elif 'user_id' in session:
+        owner = session['user_id']
+    else:
+        return jsonify({'error': 'Sign in, or send an API key in the X-API-Key header.', 'code': 'unauthenticated'}), 401
+    job = _deps['jobs'].fetch(key, owner)
     if job is None:
         return jsonify({'error': 'This check has expired or does not exist. Please run it again.', 'code': 'job_not_found'}), 404
     if not job['finished']:
@@ -308,21 +480,73 @@ def _run_detect(text, progress=None, wait=None):
             return detector_result(text, toolmodels.detect(model, text, progress))
 
 
-def _detect_job(key, text, user_id):
+def _detect_job(key, text, on_fail, on_done=None):
+    """A background detection; on_fail(reason) gives back the day's check or the API request."""
     jobs = _deps['jobs']
     try:
-        jobs.finish(key, result=_run_detect(text, lambda p: jobs.progress(key, max(0.02, p))))
+        result = _run_detect(text, lambda p: jobs.progress(key, max(0.02, p)))
     except TimeoutError:
-        _give_back(user_id, 'detect', db.utcnow())
-        jobs.finish(key, error='The checker is busy with other texts. Please try again in a minute.')
+        on_fail('busy')
+        jobs.finish(key, error=BUSY_TEXT)
+        return
     except Exception as e:
         logger.error('AI detector job failed: %s', type(e).__name__)
-        _give_back(user_id, 'detect', db.utcnow())
+        on_fail(type(e).__name__)
         jobs.finish(key, error='The check failed. Please try again.')
+        return
+    if on_done:
+        on_done()
+    jobs.finish(key, result=result)
+
+
+def _daily_give_back(user_id, kind):
+    return lambda reason: _give_back(user_id, kind, db.utcnow())
+
+
+def _not_installed():
+    return jsonify({'error': "The AI detector isn't installed on this server yet.", 'code': 'not_installed'}), 503
+
+
+def _too_short():
+    return jsonify({'error': f'Add more text: the detector needs at least {DETECT_MIN_WORDS} words to say anything useful.',
+                    'code': 'too_short'}), 400
+
+
+def _api_detect(api_key, data):
+    words, error = _api_text('detect', data.get('text'))
+    background, bad = _bool_field(data, 'background')
+    error = error or bad
+    if error:
+        return error
+    if not toolmodels.detector.available():
+        return _not_installed()
+    if words < DETECT_MIN_WORDS:
+        return _too_short()
+    check = ApiCheck('detect', api_key)
+    refused = check.take()
+    if refused:
+        return refused
+    text = data['text']
+    if background or words > SYNC_WORDS['detect']:
+        return check.start_job(_detect_job, text, check.failed, check.done)
+    try:
+        result = _run_detect(text, wait=20)
+    except TimeoutError:
+        check.failed('busy')
+        return _busy()
+    except Exception as e:
+        logger.error('AI detector failed: %s', type(e).__name__)
+        check.failed(type(e).__name__)
+        return jsonify({'error': 'The check failed. Please try again.'}), 500
+    check.done()
+    return check.headers(jsonify(result))
 
 
 @bp.route('/ai-detector')
 def ai_detector_page():
+    off = sitesettings.tool_off('ai-detector')
+    if off:
+        return off
     user, level = _account()
     return render_template('ai_detector.html', available=toolmodels.detector.available(), limits=limits_for('detect', level),
                            all_limits=LIMITS['detect'], cal=CALIBRATION, min_words=DETECT_MIN_WORDS,
@@ -332,15 +556,21 @@ def ai_detector_page():
 @bp.route('/api/tools/ai-detect', methods=['POST'])
 def ai_detect():
     data = request.get_json(silent=True)
-    text = data.get('text') if isinstance(data, dict) else None
+    data = data if isinstance(data, dict) else {}
+    api_key, error = _api_key()
+    error = error or sitesettings.tool_off('ai-detector')
+    if error:
+        return error
+    if api_key:
+        return _api_detect(api_key, data)
+    text = data.get('text')
     user, level, words, error = _gate('detect', text)
     if error:
         return error
     if not toolmodels.detector.available():
-        return jsonify({'error': "The AI detector isn't installed on this server yet.", 'code': 'not_installed'}), 503
+        return _not_installed()
     if words < DETECT_MIN_WORDS:
-        return jsonify({'error': f'Add more text: the detector needs at least {DETECT_MIN_WORDS} words to say anything useful.',
-                        'code': 'too_short'}), 400
+        return _too_short()
     lim = limits_for('detect', level)
     now = db.utcnow()
     if user is None:
@@ -350,11 +580,10 @@ def ai_detect():
     elif not _take_daily(user['id'], 'detect', lim['daily'], now):
         return _daily_error('detect', level, lim)
     if user is not None and words > SYNC_WORDS['detect']:
-        started = _start_job(user['id'], _detect_job, text, user['id'])
+        started = _start_job(user['id'], _detect_job, text, _daily_give_back(user['id'], 'detect'))
         if started is None:
             _give_back(user['id'], 'detect', now)
-            return jsonify({'error': 'A check or rewrite of yours is still running. Please wait for it to finish.',
-                            'code': 'job_running'}), 409
+            return jsonify({'error': RUNNING_TEXT, 'code': 'job_running'}), 409
         return started
     try:
         return jsonify(_run_detect(text, wait=20))
@@ -390,20 +619,60 @@ def _run_grammar(text, extra, style, deep, progress=None, wait=None):
     return grammar.check(text, extra, style, None, progress)
 
 
-def _grammar_job(key, text, extra, style, deep):
+def _grammar_job(key, text, extra, style, deep, on_fail=None, on_done=None):
     jobs = _deps['jobs']
     try:
         result = _run_grammar(text, extra, style, deep, lambda p: jobs.progress(key, max(0.02, p)))
-        jobs.finish(key, result=dict(result, categories=grammar.CATEGORIES))
     except TimeoutError:
-        jobs.finish(key, error='The checker is busy with other texts. Please try again in a minute.')
+        if on_fail:
+            on_fail('busy')
+        jobs.finish(key, error=BUSY_TEXT)
+        return
     except Exception as e:
         logger.error('Grammar job failed: %s', type(e).__name__)
+        if on_fail:
+            on_fail(type(e).__name__)
         jobs.finish(key, error='The check failed. Please try again.')
+        return
+    if on_done:
+        on_done()
+    jobs.finish(key, result=dict(result, categories=grammar.CATEGORIES))
+
+
+def _api_grammar(api_key, data):
+    words, error = _api_text('grammar', data.get('text'))
+    style, bad_style = _bool_field(data, 'style')
+    deep, bad_deep = _bool_field(data, 'deep')
+    background, bad_background = _bool_field(data, 'background')
+    error = error or bad_style or bad_deep or bad_background
+    if error:
+        return error
+    deep = deep and toolmodels.grammar.available()
+    check = ApiCheck('grammar', api_key)
+    refused = check.take()
+    if refused:
+        return refused
+    text, extra = data['text'], _user_words(api_key['user_id'])
+    if background or words > SYNC_WORDS['grammar'] or (deep and words > 800):
+        return check.start_job(_grammar_job, text, extra, style, deep, check.failed, check.done)
+    try:
+        result = _run_grammar(text, extra, style, deep, wait=20)
+    except TimeoutError:
+        check.failed('busy')
+        return _busy()
+    except Exception as e:
+        logger.error('Grammar check failed: %s', type(e).__name__)
+        check.failed(type(e).__name__)
+        return jsonify({'error': 'The check failed. Please try again.'}), 500
+    check.done()
+    return check.headers(jsonify(dict(result, categories=grammar.CATEGORIES)))
 
 
 @bp.route('/grammar-checker')
 def grammar_page():
+    off = sitesettings.tool_off('grammar')
+    if off:
+        return off
     user, level = _account()
     return render_template('grammar_checker.html', limits=limits_for('grammar', level), all_limits=LIMITS['grammar'],
                            model_available=toolmodels.grammar.available(), measured=GRAMMAR_MEASURED,
@@ -414,6 +683,12 @@ def grammar_page():
 def grammar_api():
     data = request.get_json(silent=True)
     data = data if isinstance(data, dict) else {}
+    api_key, error = _api_key()
+    error = error or sitesettings.tool_off('grammar')
+    if error:
+        return error
+    if api_key:
+        return _api_grammar(api_key, data)
     text = data.get('text')
     user, level, words, error = _gate('grammar', text)
     if error:
@@ -424,8 +699,7 @@ def grammar_api():
     if user is not None and (words > SYNC_WORDS['grammar'] or (deep and words > 800)):
         started = _start_job(user['id'], _grammar_job, text, extra, style, deep)
         if started is None:
-            return jsonify({'error': 'A check or rewrite of yours is still running. Please wait for it to finish.',
-                            'code': 'job_running'}), 409
+            return jsonify({'error': RUNNING_TEXT, 'code': 'job_running'}), 409
         return started
     try:
         return jsonify(dict(_run_grammar(text, extra, style, deep, wait=20), categories=grammar.CATEGORIES))
@@ -475,7 +749,8 @@ def dictionary_remove(word):
 #   PLAGIARISM CHECKER
 # ==========================================
 
-def _plagiarism_job(key, user_id, text, sources, options, title, now):
+def _plagiarism_job(key, user_id, text, sources, options, title, now, on_fail, on_done=None):
+    """A plagiarism check (always in the background); on_fail(reason) gives back the day's check or the API request."""
     jobs = _deps['jobs']
     try:
         with toolmodels.heavy_slot():
@@ -498,19 +773,26 @@ def _plagiarism_job(key, user_id, text, sources, options, title, now):
                 conn.commit()
             finally:
                 conn.close()
-        jobs.finish(key, result=dict(report, text=text, history_id=history_id, title=title, saved=options['save'],
-                                     source_names=[s['name'] for s in sources]))
     except TimeoutError:
-        _give_back(user_id, 'plagiarism', now)
+        on_fail('busy')
         jobs.finish(key, error='The checker is busy with other texts. Please try again in a few minutes.')
+        return
     except Exception as e:
         logger.error('Plagiarism check failed: %s', type(e).__name__)
-        _give_back(user_id, 'plagiarism', now)
+        on_fail(type(e).__name__)
         jobs.finish(key, error='The check failed. Please try again.')
+        return
+    if on_done:
+        on_done()
+    jobs.finish(key, result=dict(report, text=text, history_id=history_id, title=title, saved=options['save'],
+                                 source_names=[s['name'] for s in sources]))
 
 
 @bp.route('/plagiarism-checker')
 def plagiarism_page():
+    off = sitesettings.tool_off('plagiarism')
+    if off:
+        return off
     user, level = _account()
     return render_template('plagiarism.html', limits=limits_for('plagiarism', level), all_limits=LIMITS['plagiarism'],
                            index=plagiarism.index_info(), meaning_check=paraphraser.entailment_available(),
@@ -527,9 +809,14 @@ def _flag(form, key, default=True):
 
 @bp.route('/api/checks/plagiarism', methods=['POST'])
 def plagiarism_api():
-    """JSON {text, sources: [{name, text}], quotes, references, site, save}, or a form with the same fields and
-    files (document, source_files)."""
-    if 'user_id' not in session:
+    """JSON {text, title, sources: [{name, text}], quotes, references, site, save}, or a form with the same fields and
+    files (document, source_files). With an API key it uses one request; "save" (keep the text's fingerprints for
+    later checks on this site) is then off unless asked for."""
+    api_key, error = _api_key()
+    error = error or sitesettings.tool_off('plagiarism')
+    if error:
+        return error
+    if api_key is None and 'user_id' not in session:
         return jsonify({'error': 'Sign in to check for plagiarism.', 'code': 'sign_in'}), 401
     if request.content_length and request.content_length > MAX_UPLOAD_BYTES + 512 * 1024:
         return jsonify({'error': 'Uploads are limited to 10 MB in all.'}), 413
@@ -553,7 +840,8 @@ def plagiarism_api():
         sources = []
         for item in (data.get('sources') or [])[:MAX_SOURCES]:
             if isinstance(item, dict) and isinstance(item.get('text'), str) and item['text'].strip():
-                sources.append({'name': str(item.get('name') or f'Source {len(sources) + 1}')[:120], 'text': item['text'][:MAX_CHARS]})
+                name = item.get('name') or item.get('title') or f'Source {len(sources) + 1}'
+                sources.append({'name': str(name)[:120], 'text': item['text'][:MAX_CHARS]})
         if files:
             for upload in files.getlist('source_files')[:MAX_SOURCES]:
                 if upload and upload.filename:
@@ -563,6 +851,8 @@ def plagiarism_api():
         return jsonify({'error': str(e)}), 400
     if len(sources) > MAX_SOURCES:
         return jsonify({'error': f'Up to {MAX_SOURCES} sources at a time.'}), 400
+    if api_key:
+        return _api_plagiarism(api_key, data, text, title, sources)
     user, level, words, error = _gate('plagiarism', text)
     if error:
         return error
@@ -573,22 +863,38 @@ def plagiarism_api():
     if not _take_daily(user['id'], 'plagiarism', lim['daily'], now):
         return _daily_error('plagiarism', level, lim)
     title = title or (' '.join(text.split()[:8]) + ('…' if len(text.split()) > 8 else ''))
-    started = _start_job(user['id'], _plagiarism_job, user['id'], text, sources, options, title, now)
+    started = _start_job(user['id'], _plagiarism_job, user['id'], text, sources, options, title, now,
+                         _daily_give_back(user['id'], 'plagiarism'))
     if started is None:
         _give_back(user['id'], 'plagiarism', now)
-        return jsonify({'error': 'A check or rewrite of yours is still running. Please wait for it to finish.',
-                        'code': 'job_running'}), 409
+        return jsonify({'error': RUNNING_TEXT, 'code': 'job_running'}), 409
     return started
+
+
+def _api_plagiarism(api_key, data, text, title, sources):
+    words, error = _api_text('plagiarism', text)
+    if error:
+        return error
+    options = {'quotes': _flag(data, 'quotes'), 'references': _flag(data, 'references'), 'site': _flag(data, 'site'),
+               'save': _flag(data, 'save', False), 'index': _flag(data, 'index') and plagiarism.index_available()}
+    check = ApiCheck('plagiarism', api_key)
+    refused = check.take()
+    if refused:
+        return refused
+    title = title or (' '.join(text.split()[:8]) + ('…' if len(text.split()) > 8 else ''))
+    return check.start_job(_plagiarism_job, api_key['user_id'], text, sources, options, title, db.utcnow(),
+                           check.failed, check.done)
 
 
 @bp.route('/api/checks/history')
 def history():
-    if 'user_id' not in session:
-        return jsonify({'error': 'Sign in first.'}), 401
+    user_id, error = _owner()
+    if error:
+        return error
     conn = db.connect()
     try:
         rows = conn.execute('''SELECT id, kind, created_at, title, words, score FROM check_history
-                               WHERE user_id = ? ORDER BY id DESC LIMIT 100''', (session['user_id'],)).fetchall()
+                               WHERE user_id = ? ORDER BY id DESC LIMIT 100''', (user_id,)).fetchall()
     finally:
         conn.close()
     return jsonify({'history': [{'id': r['id'], 'kind': r['kind'], 'created_at': db.timestamp_str(r['created_at']),
@@ -596,28 +902,29 @@ def history():
                     'days': HISTORY_DAYS})
 
 
-def _history_row(history_id):
+def _history_row(history_id, user_id):
     conn = db.connect()
     try:
         return conn.execute('SELECT * FROM check_history WHERE id = ? AND user_id = ?',
-                            (history_id, session['user_id'])).fetchone()
+                            (history_id, user_id)).fetchone()
     finally:
         conn.close()
 
 
 @bp.route('/api/checks/history/<int:history_id>', methods=['GET', 'DELETE'])
 def history_item(history_id):
-    if 'user_id' not in session:
-        return jsonify({'error': 'Sign in first.'}), 401
+    user_id, error = _owner()
+    if error:
+        return error
     if request.method == 'DELETE':
         conn = db.connect()
         try:
-            gone = conn.execute('DELETE FROM check_history WHERE id = ? AND user_id = ?', (history_id, session['user_id'])).rowcount
+            gone = conn.execute('DELETE FROM check_history WHERE id = ? AND user_id = ?', (history_id, user_id)).rowcount
             conn.commit()
         finally:
             conn.close()
         return (jsonify({'success': True}) if gone else (jsonify({'error': 'Not found.'}), 404))
-    row = _history_row(history_id)
+    row = _history_row(history_id, user_id)
     if row is None:
         return jsonify({'error': 'Not found.'}), 404
     data = json.loads(row['data'])
@@ -708,9 +1015,10 @@ def report_pdf(row):
 
 @bp.route('/api/checks/history/<int:history_id>.pdf')
 def history_pdf(history_id):
-    if 'user_id' not in session:
-        return jsonify({'error': 'Sign in first.'}), 401
-    row = _history_row(history_id)
+    user_id, error = _owner()
+    if error:
+        return error
+    row = _history_row(history_id, user_id)
     if row is None:
         return jsonify({'error': 'Not found.'}), 404
     pdf = report_pdf(row)

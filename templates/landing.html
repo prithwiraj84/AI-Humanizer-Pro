@@ -6,7 +6,7 @@
 {# Single source for the visible FAQ and its schema.org data, which must match word for word #}
 {% set faqs = [
     {'q': 'Does it guarantee my text will pass AI detectors?',
-     'a': "No, and no tool honestly can. Detectors differ and change often. AI Humanizer rewrites wording in the tone you choose and shows you every change, so the final text is something you've reviewed and are happy to put your name to."},
+     'a': "No, and no tool honestly can. Detectors differ and change often. " ~ site_name ~ " rewrites wording in the tone you choose and shows you every change, so the final text is something you've reviewed and are happy to put your name to."},
     {'q': 'Is my text stored anywhere?',
      'a': "Not unless you choose to. Text is processed in memory and isn't written to the database. Two things you control are the exception: a share link keeps the original and the rewrite until it expires after 30 days (or you delete it), and when you rate a result you can choose to send the text with your rating. Your six most recent results are kept only in your own browser."},
     {'q': 'How does the rewriting work?',
@@ -28,7 +28,7 @@
      'a': 'Yes. The AI phrase checker highlights phrases that sound machine-written and suggests plainer ones, and the word counter shows words, characters, reading and speaking time, readability and keyword density. Both are free and need no sign-up.'},
 ] %}
 
-{% block title %}AI Humanizer: Make AI Text Sound Human, Naturally{% endblock %}
+{% block title %}{{ site_name }}: Make AI Text Sound Human, Naturally{% endblock %}
 {% block description %}Free AI humanizer that rewrites stiff, AI-generated text in a natural voice. Pick a tone, review every highlighted change, and keep names and facts intact.{% endblock %}
 
 {% block head %}
@@ -40,7 +40,7 @@
 {% block body %}
 <header class="nav">
     <div class="container nav-inner">
-        <a href="/" class="brand">{{ logo() }}<span>AI Humanizer</span><span class="brand-tag">PRO</span></a>
+        <a href="/" class="brand">{{ logo() }}<span>{{ site_name }}</span>{% if site.brand_tag %}<span class="brand-tag">{{ site.brand_tag }}</span>{% endif %}</a>
         <nav class="lp-nav-links" aria-label="Sections">
             <a href="#features">Features</a>
             <a href="#tools">Free tools</a>
@@ -66,8 +66,8 @@
     <section class="hero">
         <div class="container">
             <a href="#features" class="hero-badge reveal"><span class="tag">New</span>Tone control and a developer API {{ icon('arrow-right') }}</a>
-            <h1 class="reveal" style="--d: 1">Make AI drafts sound like <em>you</em> wrote them.</h1>
-            <p class="lede reveal" style="--d: 2">AI Humanizer rewrites stiff, machine-sounding text in the tone you choose, then highlights every change so you stay in control of the final words.</p>
+            <h1 class="reveal" style="--d: 1">{% if site.landing_headline %}{{ site.landing_headline }}{% else %}Make AI drafts sound like <em>you</em> wrote them.{% endif %}</h1>
+            <p class="lede reveal" style="--d: 2">{% if site.landing_subheadline %}{{ site.landing_subheadline }}{% else %}{{ site_name }} rewrites stiff, machine-sounding text in the tone you choose, then highlights every change so you stay in control of the final words.{% endif %}</p>
             <div class="hero-ctas reveal" style="--d: 3">
                 {% if logged_in %}
                 <a href="/editor" class="btn btn-primary btn-lg">Open the editor {{ icon('arrow-right') }}</a>
@@ -258,6 +258,7 @@
                 <p class="lede">Check a draft for AI, grammar and plagiarism, all on our own server. Most tools work without an account; send your text straight to the humanizer when you're ready.</p>
             </div>
             <div class="tools-row">
+                {% if tool_enabled('ai-detector') %}
                 <a class="tool-promo sr" href="/ai-detector">
                     <span class="tool-promo-icon">{{ icon('bot', 'icon-lg') }}</span>
                     <h3>AI detector</h3>
@@ -265,6 +266,8 @@
                     <span class="tool-promo-sample"><b>Likely AI</b> · <b>Unclear</b> · <b>Likely human</b></span>
                     <span class="tool-promo-link">Check a text {{ icon('arrow-right') }}</span>
                 </a>
+                {% endif %}
+                {% if tool_enabled('grammar') %}
                 <a class="tool-promo sr" style="--d: 1" href="/grammar-checker">
                     <span class="tool-promo-icon">{{ icon('spell-check', 'icon-lg') }}</span>
                     <h3>Grammar checker</h3>
@@ -272,6 +275,8 @@
                     <span class="tool-promo-sample"><mark>Their</mark> are many <mark>reason</mark> to write clearly…</span>
                     <span class="tool-promo-link">Check grammar {{ icon('arrow-right') }}</span>
                 </a>
+                {% endif %}
+                {% if tool_enabled('plagiarism') %}
                 <a class="tool-promo sr" style="--d: 2" href="/plagiarism-checker">
                     <span class="tool-promo-icon">{{ icon('file-search', 'icon-lg') }}</span>
                     <h3>Plagiarism checker</h3>
@@ -279,6 +284,8 @@
                     <span class="tool-promo-sample"><b>12%</b> similar · <b>3</b> sources, with authors and links</span>
                     <span class="tool-promo-link">Check for plagiarism {{ icon('arrow-right') }}</span>
                 </a>
+                {% endif %}
+                {% if tool_enabled('ai-phrases') %}
                 <a class="tool-promo sr" href="/ai-phrase-checker">
                     <span class="tool-promo-icon">{{ icon('highlighter', 'icon-lg') }}</span>
                     <h3>AI phrase checker</h3>
@@ -286,6 +293,8 @@
                     <span class="tool-promo-sample"><mark>Moreover,</mark> it is <mark>crucial</mark> to <mark>delve</mark> into…</span>
                     <span class="tool-promo-link">Check your text {{ icon('arrow-right') }}</span>
                 </a>
+                {% endif %}
+                {% if tool_enabled('word-counter') %}
                 <a class="tool-promo sr" style="--d: 1" href="/word-counter">
                     <span class="tool-promo-icon">{{ icon('type', 'icon-lg') }}</span>
                     <h3>Word counter</h3>
@@ -293,6 +302,7 @@
                     <span class="tool-promo-sample"><b>1,284</b> words · <b>5 min</b> read · <b>62</b> readability</span>
                     <span class="tool-promo-link">Count words {{ icon('arrow-right') }}</span>
                 </a>
+                {% endif %}
                 <a class="tool-promo sr" style="--d: 2" href="{{ '/dashboard#invite' if logged_in else '/signup' }}">
                     <span class="tool-promo-icon">{{ icon('gift', 'icon-lg') }}</span>
                     <h3>Invite friends, earn words</h3>
@@ -380,8 +390,8 @@
         <div class="container">
             <div class="lp-head sr">
                 <span class="eyebrow">Pricing</span>
-                <h2 class="lp-title">API plans that <em>fit your budget</em>.</h2>
-                <p class="lede">The editor is free. When you're ready to call the API from your own apps, pick a 30-day plan priced for where you are.</p>
+                <h2 class="lp-title">Plans that <em>fit your budget</em>.</h2>
+                <p class="lede">The editor is free, Editor Pro makes it unlimited, and students get it free. Developers can call the API from their own apps, with plans priced for where you are.</p>
             </div>
             <div class="sr">
                 {% include '_pricing_cards.html' %}
@@ -429,18 +439,15 @@
     <div class="container">
         <div class="lp-footer-grid">
             <div>
-                <a href="/" class="brand">{{ logo() }}<span>AI Humanizer</span></a>
+                <a href="/" class="brand">{{ logo() }}<span>{{ site_name }}</span></a>
                 <p>Rewrite AI-generated drafts in a natural, human voice, with every change visible.</p>
             </div>
             <div>
                 <h4>Product</h4>
                 <ul>
                     <li><a href="/editor">Editor</a></li>
-                    <li><a href="/ai-detector">AI detector</a></li>
-                    <li><a href="/grammar-checker">Grammar checker</a></li>
-                    <li><a href="/plagiarism-checker">Plagiarism checker</a></li>
-                    <li><a href="/ai-phrase-checker">AI phrase checker</a></li>
-                    <li><a href="/word-counter">Word counter</a></li>
+                    {% for tool in nav_tools %}<li><a href="{{ tool.href }}">{{ tool.name }}</a></li>
+                    {% endfor %}
                     <li><a href="/pricing">Pricing</a></li>
                     <li><a href="/dashboard">Dashboard</a></li>
                     <li><a href="/signup">Create account</a></li>
@@ -466,7 +473,8 @@
         </div>
         <div class="lp-footer-bottom">
             <span>© {{ current_year }} {{ business_name }}</span>
-            <span>Developed by <strong>Prithwiraj Das</strong></span>
+            {% set social = site.social %}{% if social %}<nav class="footer-social lp-social" aria-label="Social media">{% for link in social %}<a href="{{ link.url }}" target="_blank" rel="noopener me">{{ link.name }}</a>{% endfor %}</nav>{% endif %}
+            <span>Developed by <strong>Prithwiraj Das</strong>{% if site.footer_note %} · {{ site.footer_note }}{% endif %}</span>
         </div>
     </div>
 </footer>
