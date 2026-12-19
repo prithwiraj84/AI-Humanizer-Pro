@@ -2,14 +2,18 @@
 // It caches only the app's own files (styles, script, icons, the offline page): never pages with your
 // account on them, never your text, never API calls.
 {% set shell = [url_for('engage.offline'), asset('css/main.css'), asset('js/app.js'), asset('img/favicon.svg'),
-                asset('img/icon-192.png'), asset('img/icon-512.png')] %}
+                asset('img/icon-192.png'), asset('img/icon-512.png'), asset('img/icon-maskable-192.png')] %}
 const SHELL = {{ shell | tojson }};
 // A new cache whenever a file changes (the URLs carry content hashes)
 const CACHE = 'humanizer-' + [...SHELL.join('|')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36).replace('-', 'n');
 const OFFLINE = SHELL[0];
 
+// Each file on its own: one that fails to load (a proxy hiccup) must not stop the worker installing, or the
+// browser would not offer to install the app
 self.addEventListener('install', (event) => {
-    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+    event.waitUntil(caches.open(CACHE)
+        .then(cache => Promise.allSettled(SHELL.map(url => cache.add(new Request(url, { cache: 'reload' })))))
+        .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

@@ -12,11 +12,12 @@ import logging
 import os
 import re
 import secrets
+import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from functools import wraps
 
-from flask import Blueprint, Response, abort, jsonify, render_template, request, session
+from flask import Blueprint, Response, abort, g, jsonify, render_template, request, session
 
 import billing
 import db
@@ -49,6 +50,7 @@ REFERRAL_WORDS_LIMIT = env_int('REFERRAL_WORDS_LIMIT', 50)     # rewarded friend
 SHARE_LIFETIME = timedelta(days=env_int('SHARE_DAYS', 30, 1))
 MAX_SHARES = 50                     # live share links per account
 MAX_TEXT = 20000                    # characters, like the editor
+MAX_STATS_TEXT = MAX_TEXT * 5       # the word counter takes longer texts
 WORDS_PER_MINUTE_BY_HAND = 25       # the "time saved" estimate: rewriting by hand at 25 words a minute
 FEEDBACK_REASONS = {
     'natural': 'Reads naturally', 'meaning': 'Changed the meaning', 'awkward': 'Awkward wording',
@@ -56,12 +58,13 @@ FEEDBACK_REASONS = {
 }
 SHARE_ID = re.compile(r'^[A-Za-z0-9_-]{8,24}$')
 
-# Set by app.setup_engage(): the rate limiter, its 429 reply, and the site's public address
+# Set by app (engage.setup): the rate limiter, its 429 reply, the site's public address, and who is asking
 _deps = {}
 
 
-def setup(limiter, too_many_requests, base_url, business_name):
-    _deps.update(limiter=limiter, too_many=too_many_requests, base_url=base_url, business_name=business_name)
+def setup(limiter, too_many_requests, base_url, business_name, account=None):
+    _deps.update(limiter=limiter, too_many=too_many_requests, base_url=base_url, business_name=business_name,
+                 account=account)
 
 
 def limited(bucket, limit, window):
@@ -80,8 +83,32 @@ def signed_in(f):
     return wrapped
 
 
+def account_required(f):
+    """Signed in, or (for the API) a working key in X-API-Key, which decides when present. Sets g.account_id, and
+    g.api_key_id for a key (else None)."""
+    @wraps(f)
+    def wrapped(*args, **kwargs):
+        user_id, key_id, error = _deps['account']()
+        if error:
+            return error
+        g.account_id, g.api_key_id = user_id, key_id
+        return f(*args, **kwargs)
+    return wrapped
+
+
 def client_ip():
     return request.remote_addr or 'unknown'
+
+
+def tools_limited():
+    """The free tools' rate limit: per API key when one is sent (a wrong key gets its 401), else per address.
+    Returns an error response, or None."""
+    if request.headers.get('X-API-Key'):
+        _user_id, key_id, error = _deps['account']()
+        if error:
+            return error
+        return limited(f'tools:key:{key_id}', 60, 60)
+    return limited(f'tools:{client_ip()}', 40, 60)
 
 
 # ==========================================
@@ -410,9 +437,9 @@ def bounded_text(value):
 
 
 @bp.route('/api/feedback', methods=['POST'])
-@signed_in
+@account_required
 def feedback():
-    blocked = limited(f"feedback:{session['user_id']}", 60, 3600)
+    blocked = limited(f"feedback:{g.account_id}", 60, 3600)
     if blocked:
         return blocked
     data = request.get_json(silent=True)
@@ -436,7 +463,7 @@ def feedback():
     try:
         conn.execute('''INSERT INTO feedback (user_id, created_at, rating, reasons, comment, tone, ultimate, words, changed,
                                               input_text, output_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                     (session['user_id'], db.utcnow(), rating, json.dumps(sorted(set(reasons))), comment.strip() or None,
+                     (g.account_id, db.utcnow(), rating, json.dumps(sorted(set(reasons))), comment.strip() or None,
                       tone, int(data.get('ultimate') is True), number('words'), number('changed'), source, result))
         conn.commit()
     finally:
@@ -468,9 +495,9 @@ def share_url(share_id):
 
 
 @bp.route('/api/shares', methods=['POST'])
-@signed_in
+@account_required
 def create_share():
-    blocked = limited(f"share:{session['user_id']}", 30, 3600)
+    blocked = limited(f"share:{g.account_id}", 30, 3600)
     if blocked:
         return blocked
     data = request.get_json(silent=True)
@@ -483,31 +510,31 @@ def create_share():
     metrics = humanizer.calculate_diff_metrics(source, result)
     conn = db.connect()
     try:
-        conn.execute('DELETE FROM shares WHERE user_id = ? AND expires_at <= ?', (session['user_id'], now))
-        live = conn.execute('SELECT COUNT(*) AS n FROM shares WHERE user_id = ?', (session['user_id'],)).fetchone()['n']
+        conn.execute('DELETE FROM shares WHERE user_id = ? AND expires_at <= ?', (g.account_id, now))
+        live = conn.execute('SELECT COUNT(*) AS n FROM shares WHERE user_id = ?', (g.account_id,)).fetchone()['n']
         if live >= MAX_SHARES:
             conn.commit()
             return jsonify({'error': f'You have {MAX_SHARES} share links. Delete some from your dashboard first.'}), 400
         share_id = secrets.token_urlsafe(9)
         conn.execute('''INSERT INTO shares (id, user_id, created_at, expires_at, tone, ultimate, input_text, output_text,
                                             diff_html, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                     (share_id, session['user_id'], now, now + SHARE_LIFETIME, tone, int(data.get('ultimate') is True),
+                     (share_id, g.account_id, now, now + SHARE_LIFETIME, tone, int(data.get('ultimate') is True),
                       source, result, metrics['diff_html'], metrics['structural_score']))
         conn.commit()
     finally:
         conn.close()
     return jsonify({'success': True, 'id': share_id, 'url': share_url(share_id),
-                    'expires_at': db.timestamp_str(now + SHARE_LIFETIME)})
+                    'created_at': db.timestamp_str(now), 'expires_at': db.timestamp_str(now + SHARE_LIFETIME)})
 
 
 @bp.route('/api/shares', methods=['GET'])
-@signed_in
+@account_required
 def list_shares():
     conn = db.connect()
     try:
         rows = conn.execute('''SELECT id, created_at, expires_at, views, output_text FROM shares
                                WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC''',
-                            (session['user_id'], db.utcnow())).fetchall()
+                            (g.account_id, db.utcnow())).fetchall()
     finally:
         conn.close()
     return jsonify({'shares': [{'id': r['id'], 'url': share_url(r['id']), 'created_at': db.timestamp_str(r['created_at']),
@@ -516,16 +543,16 @@ def list_shares():
 
 
 @bp.route('/api/shares/<share_id>', methods=['DELETE'])
-@signed_in
+@account_required
 def delete_share(share_id):
     conn = db.connect()
     try:
-        deleted = conn.execute('DELETE FROM shares WHERE id = ? AND user_id = ?', (share_id, session['user_id'])).rowcount
+        deleted = conn.execute('DELETE FROM shares WHERE id = ? AND user_id = ?', (share_id, g.account_id)).rowcount
         conn.commit()
     finally:
         conn.close()
     if not deleted:
-        return jsonify({'error': 'Share link not found.'}), 404
+        return jsonify({'error': 'Share link not found.', 'code': 'share_not_found'}), 404
     return jsonify({'success': True})
 
 
@@ -704,12 +731,12 @@ def ai_phrase_checker():
 
 @bp.route('/word-counter')
 def word_counter():
-    return render_template('tools_word_counter.html', max_chars=MAX_TEXT * 5)
+    return render_template('tools_word_counter.html', max_chars=MAX_STATS_TEXT)
 
 
 @bp.route('/api/tools/ai-phrases', methods=['POST'])
 def ai_phrases_api():
-    blocked = limited(f'tools:{client_ip()}', 40, 60)
+    blocked = tools_limited()
     if blocked:
         return blocked
     data = request.get_json(silent=True)
@@ -723,6 +750,104 @@ def ai_phrases_api():
     except Exception as e:
         logger.error('AI-phrase check failed: %s', type(e).__name__)
         return jsonify({'error': 'The check failed. Please try again.'}), 500
+
+
+# The word counter's figures, as the page (tools_word_counter.html) computes them in the browser
+STATS_WORD = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*")      # letters or digits, joined by ' or - ("don't", "well-known")
+STATS_SENTENCE_BREAK = re.compile(r"(?<=[.!?…])[\"”’)\]]*\s+|\n+")
+READ_WPM, SPEAK_WPM = 238, 150
+STOP_WORDS = frozenset((
+    "a an and are as at be been but by can could did do does for from had has have he her his i if in into is it its "
+    "it's me my no not of on or our she so than that the their them then there these they this those to too us was we "
+    "were what when which who will with would you your yours just also more most very about after all any because "
+    "before being both each few how only other out over own same should some such through under until up while why "
+    "can't don't won't i'm you're we're they're").split())
+
+
+def syllables(word):
+    word = re.sub(r'[^a-z]', '', word.lower())
+    if not word:
+        return 0
+    if len(word) <= 3:
+        return 1
+    word = re.sub(r'^y', '', re.sub(r'(?:[^laeiouy]es|ed|[^laeiouy]e)$', '', word))
+    return max(1, len(re.findall(r'[aeiouy]{1,2}', word)) or 1)
+
+
+def duration(words, wpm):
+    seconds = round(words / wpm * 60)
+    if seconds < 60:
+        return f'{seconds} sec'
+    m, s = divmod(seconds, 60)
+    return f"{m} min{f' {s} sec' if s else ''}" if m < 60 else f'{m // 60} h {m % 60} min'
+
+
+def _base_letters(text):
+    return ''.join(c for c in unicodedata.normalize('NFKD', text) if not unicodedata.combining(c)).casefold()
+
+
+def keyword_counts(lower, n, top=12):
+    counts = Counter()
+    for i in range(len(lower) - n + 1):
+        gram = lower[i:i + n]
+        if n == 1:
+            if gram[0] in STOP_WORDS or len(gram[0]) < 3 or gram[0].isdigit():
+                continue
+        elif gram[0] in STOP_WORDS or gram[-1] in STOP_WORDS:
+            continue
+        counts[' '.join(gram)] += 1
+    total = len(lower)
+    # ties in alphabetical order with accents as their base letter, like the page's localeCompare ("ünï" before "wör")
+    ranked = sorted(((k, c) for k, c in counts.items() if n == 1 or c > 1),
+                    key=lambda kc: (-kc[1], _base_letters(kc[0]), kc[0]))[:top]
+    return [{'keyword': k, 'count': c, 'density': round(c * n / total * 100, 1) if total else 0} for k, c in ranked]
+
+
+def text_stats(text):
+    words = STATS_WORD.findall(text)
+    sentences = [s.strip() for s in STATS_SENTENCE_BREAK.split(text) if s and STATS_WORD.search(s)]
+    sentence_words = [len(STATS_WORD.findall(s)) for s in sentences]
+    lower = [w.lower().replace('’', "'") for w in words]
+    n = len(words)
+    readability = None
+    if n >= 10 and sentences:
+        wps, spw = n / len(sentences), sum(syllables(w) for w in words) / n
+        ease = max(0.0, min(100.0, 206.835 - 1.015 * wps - 84.6 * spw))
+        grade = max(0.0, 0.39 * wps + 11.8 * spw - 15.59)
+        label = ('Very easy to read' if ease >= 80 else 'Easy to read' if ease >= 65 else 'Fairly difficult' if ease >= 50
+                 else 'Difficult' if ease >= 30 else 'Very difficult')
+        readability = {'flesch_reading_ease': round(ease, 1), 'grade_level': round(grade, 1), 'label': label}
+    return {
+        'words': n,
+        'characters': len(text),
+        'characters_no_spaces': len(re.sub(r'\s', '', text)),
+        'sentences': len(sentences),
+        'paragraphs': len([p for p in re.split(r'\n\s*\n', text) if p.strip()]),
+        'unique_words': len(set(lower)),
+        'reading_time_seconds': round(n / READ_WPM * 60), 'reading_time': duration(n, READ_WPM),
+        'speaking_time_seconds': round(n / SPEAK_WPM * 60), 'speaking_time': duration(n, SPEAK_WPM),
+        'reading_wpm': READ_WPM, 'speaking_wpm': SPEAK_WPM,
+        'average_sentence_words': round(n / len(sentences), 1) if sentences else None,
+        'longest_sentence_words': max(sentence_words) if sentences else None,
+        'average_word_letters': round(sum(len(w) for w in words) / n, 1) if n else None,
+        'readability': readability,
+        'keywords': {'words': keyword_counts(lower, 1), 'two_word_phrases': keyword_counts(lower, 2),
+                     'three_word_phrases': keyword_counts(lower, 3)},
+    }
+
+
+@bp.route('/api/tools/text-stats', methods=['POST'])
+def text_stats_api():
+    blocked = tools_limited()
+    if blocked:
+        return blocked
+    data = request.get_json(silent=True)
+    text = data.get('text') if isinstance(data, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({'error': 'Send some text to count.'}), 400
+    if len(text) > MAX_STATS_TEXT:
+        return jsonify({'error': f'Text too long (max {MAX_STATS_TEXT:,} characters).'}), 400
+    return jsonify(text_stats(text))
 
 
 # ==========================================

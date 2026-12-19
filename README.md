@@ -79,8 +79,12 @@ Razorpay, priced by region so it stays affordable everywhere.
 - Invite friends: a personal link; when a friend signs up with it and confirms their email, the inviter
   gets 5,000 bonus words and the friend 2,000 (`REFERRER_BONUS_WORDS`, `REFERRED_BONUS_WORDS`), for up
   to 50 friends (`REFERRAL_WORDS_LIMIT`). The API credits for a friend's first purchase still apply.
-- Install as an app (a progressive web app): an "Install app" button where the browser supports it, an
-  offline page with a small word counter, and cached styles and scripts.
+- Install as an app (a progressive web app): "Install app" in the account menu and the phone menu. Chrome,
+  Edge and Samsung Internet install in one click; on iPhone and iPad (Safari's Share, then Add to Home
+  Screen), Firefox and Safari on a Mac it shows the steps for that browser. Browsers install only from an
+  `https://` address, so the server needs HTTPS. Includes maskable icons for Android, app shortcuts (Editor,
+  phrase checker, word counter, dashboard), an offline page with a small word counter, and cached styles and
+  scripts.
 - AI phrase checker (`/ai-phrase-checker`, free, no account): highlights stock openers, filler,
   AI-favourite words, empty intensifiers, "not just X, but Y" contrasts and heavy use of dashes, with
   plainer options for each and a "Fix with humanizer" button that opens the text in the editor. It is
@@ -289,7 +293,12 @@ Razorpay, priced by region so it stays affordable everywhere.
 - Text is processed in memory and never stored or logged.
 
 **Developer API**
-- `POST /humanize` for one text and `POST /humanize/batch` for up to 25 texts per call.
+- `POST /humanize` for one text (with `ultimate` for Ultimate Humanized Mode) and `POST /humanize/batch` for up to 25 texts per call.
+- Background jobs: `"background": true` answers at once with a job to poll at `GET /humanize/jobs/<id>`, for slow
+  Deep Rewrites behind proxies that cut long requests.
+- `GET /api/quota`, share links (`/api/shares`), ratings (`/api/feedback`) and the two free tools
+  (`/api/tools/ai-phrases`, `/api/tools/text-stats`, no key needed) with an API key too.
+- Machine-readable error `code`s, an OpenAPI 3.1 file at `/openapi.json`, and the full guide at `/docs`.
 - API keys stored as hashes, rate limits per key, quota headers on every response.
 - Dashboard with usage charts (requests per day and per key), recent activity and key management.
 
@@ -533,11 +542,24 @@ curl -X POST https://your-domain.com/humanize \
   -d '{"text": "Your text here", "tone": "professional"}'
 ```
 
-Optional switches: `"deep_mode": true` for Chaos Mode, `"deep_rewrite": true` for Deep Rewrite (where
-the models are installed) and `"max_change": true` for Maximum change (read its results before use).
+Optional switches: `"ultimate": true` for Ultimate Humanized Mode (Chaos Mode and Maximum change, plus Deep
+Rewrite where the models are installed; read its results before use), or one at a time: `"deep_mode": true` for
+Chaos Mode, `"deep_rewrite": true` for Deep Rewrite and `"max_change": true` for Maximum change.
+
+Slow rewrites (Deep Rewrite, Ultimate) can run in the background: send `"background": true`, get `202` with a
+`status_url`, and poll it with the same key until `"status"` is `"done"` (one job per account at a time; a failed
+job gives the request back):
+
+```bash
+curl -X POST https://your-domain.com/humanize \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -d '{"text": "Your text here", "ultimate": true, "background": true}'
+curl https://your-domain.com/humanize/jobs/JOB_ID -H "X-API-Key: YOUR_API_KEY"
+```
 
 Batch requests send `items`, a list of strings or objects with `text`, `tone`, `deep_mode`,
-`max_change` and `id` (batches use the rules only, where Maximum change adds little to Chaos Mode):
+`max_change` and `id` (batches use the rules only, so `deep_rewrite` and `ultimate` are refused there):
 
 ```bash
 curl -X POST https://your-domain.com/humanize/batch \
@@ -546,8 +568,13 @@ curl -X POST https://your-domain.com/humanize/batch \
   -d '{"items": ["First text", {"id": "faq-2", "text": "Second text", "tone": "casual"}]}'
 ```
 
-Responses include `X-Quota-Limit`, `X-Quota-Remaining` and `X-Credits-Remaining`. The full reference,
-with error codes and examples in several languages, is at `/docs` on the running site.
+Responses include `X-Quota-Limit`, `X-Quota-Remaining` and `X-Credits-Remaining`; `GET /api/quota` returns
+the same without using a request. Other endpoints that take the key, all free: share links (`POST`/`GET
+/api/shares`, `DELETE /api/shares/<id>`), ratings (`POST /api/feedback`), and the free tools
+(`POST /api/tools/ai-phrases`, `POST /api/tools/text-stats`), which also work without a key. Errors carry a
+`code` such as `invalid_api_key`, `plan_required`, `rate_limited` or `job_running`. The full reference, with
+examples in several languages, is at `/docs` on the running site, and an OpenAPI 3.1 file at `/openapi.json`
+(import it into Postman or Insomnia).
 
 ## Credits
 

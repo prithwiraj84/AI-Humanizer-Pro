@@ -3,8 +3,8 @@
 {% set active_page = 'docs' %}
 {% set base_url = request.url_root %}
 
-{% block title %}Humanizer API Documentation: Endpoint, Examples &amp; Limits · AI Humanizer{% endblock %}
-{% block description %}Add AI text humanizing to your app with one REST endpoint: authentication, request and response fields, errors, limits and code examples in four languages.{% endblock %}
+{% block title %}Humanizer API Documentation: Endpoints, Examples &amp; Limits · AI Humanizer{% endblock %}
+{% block description %}REST API for humanizing AI text: Ultimate mode, background jobs, batches, quota, share links, free tools, errors, limits, code examples and an OpenAPI file.{% endblock %}
 {% block body_class %}app{% endblock %}
 
 {% block head %}
@@ -14,7 +14,7 @@
         {
             '@type': 'TechArticle',
             'headline': 'Humanizer API Documentation',
-            'description': 'How to call the AI Humanizer REST API: authentication, request and response fields, errors, limits and code examples.',
+            'description': 'How to call the AI Humanizer REST API: authentication, rewriting, background jobs, batches, quota, share links, free tools, errors, limits and code examples.',
             'url': canonical_url,
             'inLanguage': 'en',
             'isPartOf': {'@id': site_url ~ '/#website'},
@@ -38,16 +38,27 @@
     <aside class="docs-nav">
         <div class="docs-nav-title">On this page</div>
         <ul>
+            <li class="docs-nav-label">Get started</li>
             <li><a href="#introduction" class="active">Introduction</a></li>
             <li><a href="#authentication">Authentication</a></li>
             <li><a href="#plans">Plans &amp; quota</a></li>
-            <li><a href="#endpoint">Endpoint</a></li>
+            <li class="docs-nav-label">Rewrite</li>
+            <li><a href="#endpoint">Rewrite a text</a></li>
             <li><a href="#request">Request</a></li>
             <li><a href="#response">Response</a></li>
+            <li><a href="#jobs">Background jobs</a></li>
             <li><a href="#batch">Batch requests</a></li>
+            <li class="docs-nav-label">Account &amp; sharing</li>
+            <li><a href="#quota-endpoint">Check your quota</a></li>
+            <li><a href="#shares">Share links</a></li>
+            <li><a href="#feedback">Ratings</a></li>
+            <li class="docs-nav-label">Free tools</li>
+            <li><a href="#tools">Phrase check &amp; text stats</a></li>
+            <li class="docs-nav-label">Reference</li>
             <li><a href="#errors">Errors</a></li>
             <li><a href="#limits">Limits</a></li>
             <li><a href="#examples">Code examples</a></li>
+            <li><a href="#openapi">OpenAPI file</a></li>
         </ul>
     </aside>
 
@@ -55,11 +66,14 @@
         <section id="introduction" class="doc-section docs-hero reveal">
             <span class="eyebrow">API reference</span>
             <h1 class="display" style="margin-top: 14px;">Humanizer <em>API</em></h1>
-            <p class="lede">Rewrite text programmatically with the same engine as the editor. One endpoint, JSON in and JSON out.</p>
-            <div class="base-url">
-                <span class="label-sm">Base URL</span>
-                <span id="baseUrl">{{ base_url }}</span>
-                <button class="icon-btn" type="button" title="Copy base URL" onclick="copyText(document.getElementById('baseUrl').textContent, this)">{{ icon('copy') }}</button>
+            <p class="lede">Rewrite text from your own app with the same engine as the editor, including Ultimate Humanized Mode. JSON in, JSON out, with an OpenAPI file for Postman and code generators.</p>
+            <div class="docs-hero-actions">
+                <div class="base-url">
+                    <span class="label-sm">Base URL</span>
+                    <span id="baseUrl">{{ base_url }}</span>
+                    <button class="icon-btn" type="button" title="Copy base URL" onclick="copyText(document.getElementById('baseUrl').textContent, this)">{{ icon('copy') }}</button>
+                </div>
+                <a class="btn btn-secondary btn-sm" href="/openapi.json" download="ai-humanizer-openapi.json">{{ icon('download') }}OpenAPI file</a>
             </div>
 
             <div class="overview-grid">
@@ -70,30 +84,52 @@
                 </div>
                 <div class="card overview-card">
                     <span class="kpi-icon">{{ icon('zap') }}</span>
-                    <strong>One endpoint</strong>
-                    <span>POST /humanize returns the result instantly.</span>
+                    <strong>Ultimate &amp; background</strong>
+                    <span>The strongest rewrite in one switch; start long ones and poll.</span>
                 </div>
                 <div class="card overview-card">
                     <span class="kpi-icon">{{ icon('file') }}</span>
-                    <strong>20,000 characters</strong>
+                    <strong>{{ '{:,}'.format(max_text) }} characters</strong>
                     <span>Maximum text length per request.</span>
+                </div>
+            </div>
+
+            <h3>Endpoints at a glance</h3>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table endpoint-table">
+                        <thead><tr><th>Endpoint</th><th>What it does</th><th>Uses</th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="endpoint-cell"><span class="method">POST</span>/humanize</span></td><td><a href="#endpoint" class="text-link">Rewrite a text</a></td><td>1 request</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/humanize/jobs/{job}</span></td><td><a href="#jobs" class="text-link">Poll a background rewrite</a></td><td>Free</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method">POST</span>/humanize/batch</span></td><td><a href="#batch" class="text-link">Rewrite up to {{ max_batch_items }} texts</a></td><td>1 request per text</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/api/quota</span></td><td><a href="#quota-endpoint" class="text-link">See what's left</a></td><td>Free</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/shares</span></td><td><a href="#shares" class="text-link">Create a share link</a></td><td>Free</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method method-get">GET</span>/api/shares</span></td><td><a href="#shares" class="text-link">List your share links</a></td><td>Free</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method method-delete">DELETE</span>/api/shares/{id}</span></td><td><a href="#shares" class="text-link">Delete a share link</a></td><td>Free</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/feedback</span></td><td><a href="#feedback" class="text-link">Rate a result</a></td><td>Free</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/tools/ai-phrases</span></td><td><a href="#tools" class="text-link">Find AI-sounding phrases</a></td><td>Free, no key needed</td></tr>
+                            <tr><td><span class="endpoint-cell"><span class="method">POST</span>/api/tools/text-stats</span></td><td><a href="#tools" class="text-link">Count words, reading time, keywords</a></td><td>Free, no key needed</td></tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </section>
 
         <section id="authentication" class="doc-section">
             <h2>Authentication</h2>
-            <p>Every request needs an API key. Create one on the <a href="/dashboard" style="color: var(--accent-ink); font-weight: 500;">Dashboard</a> and send it in the <code class="inline">X-API-Key</code> header.</p>
+            <p>Every request needs an API key, except the two free tools. Create one on the <a href="/dashboard?tab=api" class="text-link">Dashboard</a> and send it in the <code class="inline">X-API-Key</code> header.</p>
             <div class="code">
                 <div class="code-head"><span class="code-lang">Header</span></div>
                 <pre>X-API-Key: hmnz_your_api_key_here</pre>
             </div>
+            <p>A key stops working as soon as you delete it, or if the account is suspended (<code class="inline">401</code>). An account whose email address isn't confirmed yet gets <code class="inline">403</code> with the code <code class="inline">email_unverified</code> until it enters the 6-digit code we emailed.</p>
             <div class="callout callout-warning">{{ icon('alert') }}<span>Treat your key like a password. Keep it out of client-side code and version control. Keys are shown only once, so store them in a secrets manager or environment variable.</span></div>
         </section>
 
         <section id="plans" class="doc-section">
             <h2>Plans &amp; quota</h2>
-            <p>The REST API is a paid service.{% if api_trial_requests %} Every account with a confirmed email address starts with {{ api_trial_requests }} free requests to test your integration;{% endif %} after that you need an API plan or a top-up. Plans cover 30 days, or a year at the price of 10 months; buying again while a plan is active adds the new period and carries over unused requests. See <a href="/pricing" style="color: var(--accent-ink); font-weight: 500;">Pricing</a> for the price in your region.</p>
+            <p>The REST API is a paid service.{% if api_trial_requests %} Every account with a confirmed email address starts with {{ api_trial_requests }} free requests to test your integration;{% endif %} after that you need an API plan or a top-up. Plans cover 30 days, or a year at the price of 10 months; buying again while a plan is active adds the new period and carries over unused requests. See <a href="/pricing" class="text-link">Pricing</a> for the price in your region.</p>
             <div class="card">
                 <div class="table-wrap">
                     <table class="table">
@@ -106,19 +142,19 @@
                 </div>
             </div>
             <p><strong>Top-ups</strong> add requests that never expire. Each request uses your plan's requests first and top-up requests only after those run out (or once the plan ends), so a top-up also works on its own, without a plan.</p>
-            <p>Every successful response includes what's left, so you can warn users before it runs out. Only valid requests count: requests rejected with a 4xx error or failing on our side are not charged. We also email you when 80% is used.</p>
+            <p>Only rewrites use requests: one per <code class="inline">/humanize</code> call and one per batch item. Requests rejected with a 4xx error or failing on our side are not charged, and everything else (polling, quota checks, share links, ratings, the free tools) is free. Every rewrite response includes what's left, <a href="#quota-endpoint" class="text-link">GET /api/quota</a> tells you at any time, and we email you when 80% is used.</p>
             <div class="code">
                 <div class="code-head"><span class="code-lang">Response headers</span></div>
                 <pre>X-Quota-Limit: 30000
 X-Quota-Remaining: 28451
 X-Credits-Remaining: 2000</pre>
             </div>
-            <p>When the plan's requests and top-up requests are both used up, the API answers with <code class="inline">402 Payment Required</code> and a link to the pricing page. The web editor is free and never uses API quota.</p>
+            <p>When the plan's requests and top-up requests are both used up, the API answers with <code class="inline">402 Payment Required</code>, the code <code class="inline">plan_required</code> and a link to the pricing page. The web editor never uses API requests: it has its own {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day, unlimited with a paid plan{% else %}free, unlimited words{% endif %}.</p>
         </section>
 
         <section id="endpoint" class="doc-section">
-            <h2>Endpoint</h2>
-            <p>Rewrites the submitted text and returns the result with change statistics.</p>
+            <h2>Rewrite a text</h2>
+            <p>Rewrites the submitted text and returns the result with change statistics, or, with <code class="inline">background</code>, a job to poll.</p>
             <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}humanize</span></div>
         </section>
 
@@ -145,7 +181,7 @@ X-Credits-Remaining: 2000</pre>
                         <tbody>
                             <tr>
                                 <td><span class="param">text</span><br><span class="type">string</span></td>
-                                <td>The text to humanize. Up to 20,000 characters.</td>
+                                <td>The text to humanize. Up to {{ '{:,}'.format(max_text) }} characters.</td>
                                 <td><span class="req req-required">Required</span></td>
                             </tr>
                             <tr>
@@ -154,18 +190,28 @@ X-Credits-Remaining: 2000</pre>
                                 <td><span class="req req-optional">Optional</span></td>
                             </tr>
                             <tr>
+                                <td><span class="param">ultimate</span><br><span class="type">boolean</span><br><span class="badge-new">New</span></td>
+                                <td>Ultimate Humanized Mode, the editor's strongest setting in one switch: <code class="inline">deep_mode</code> and <code class="inline">max_change</code>, plus <code class="inline">deep_rewrite</code> where it is installed{% if deep_rewrite_available %} (then up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters){% endif %}. It overrides those three. It changes the most wording, and sometimes what a sentence says (about 4 sentences in 10 in a blind review with Deep Rewrite), so read the result before you use it. With Deep Rewrite it can take a few minutes: send it with <code class="inline">background</code>. Default: false.</td>
+                                <td><span class="req req-optional">Optional</span></td>
+                            </tr>
+                            <tr>
                                 <td><span class="param">deep_mode</span><br><span class="type">boolean</span></td>
-                                <td>Chaos Mode: a much stronger rewrite: more word choices and restructuring, more varied sentence lengths, and some filler openers ("Moreover,", "In conclusion,") left out. Combine it with <code class="inline">deep_rewrite</code> for the strongest rewrite. Default: false.</td>
+                                <td>Chaos Mode: a much stronger rewrite: more word choices and restructuring, more varied sentence lengths, and some filler openers ("Moreover,", "In conclusion,") left out. Default: false.</td>
                                 <td><span class="req req-optional">Optional</span></td>
                             </tr>
                             <tr>
                                 <td><span class="param">deep_rewrite</span><br><span class="type">boolean</span></td>
-                                <td>Deep Rewrite (beta): small models running on our server reword whole sentences before the other layers run, and again on any sentence that still keeps a long stretch of your wording: a paraphrasing model and, where installed, translation into French and back with OPUS-MT models (University of Helsinki, CC BY 4.0). A rewrite is used only if it keeps every name, number and date, the claims and negations, and still reads as the same sentence (where installed, an entailment model also checks that the rewrite and the sentence each imply the other); otherwise that sentence keeps its wording. Slower (often 40 to 70 seconds per 2,500 characters, so allow a client timeout of 4 minutes), up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters, 10 requests a minute (a text over 2,500 characters counts once per 2,500), and not available for batch requests. {% if not deep_rewrite_available %}Not installed on this server at the moment, so requests with it return 400. {% endif %}Default: false.</td>
+                                <td>Deep Rewrite (beta): small models running on our server reword whole sentences before the other layers run, and again on any sentence that still keeps a long stretch of your wording: a paraphrasing model and, where installed, translation into French and back with OPUS-MT models (University of Helsinki, CC BY 4.0). A rewrite is used only if it keeps every name, number and date, the claims and negations, and still reads as the same sentence (where installed, an entailment model also checks that the rewrite and the sentence each imply the other); otherwise that sentence keeps its wording. Slower (often 40 to 70 seconds per 2,500 characters, so allow a client timeout of 4 minutes or use <code class="inline">background</code>), up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters, {{ limits.deep_rewrite[0] }} requests a minute (a text over 2,500 characters counts once per 2,500), and not available for batch requests. {% if not deep_rewrite_available %}Not installed on this server at the moment, so requests with it return 400 (<code class="inline">ultimate</code> then runs without it). {% endif %}Default: false.</td>
                                 <td><span class="req req-optional">Optional</span></td>
                             </tr>
                             <tr>
                                 <td><span class="param">max_change</span><br><span class="type">boolean</span></td>
                                 <td>Maximum change: turns on Chaos Mode and, with <code class="inline">deep_rewrite</code>, rewrites much more than it. Without <code class="inline">deep_rewrite</code> (and in batches) it adds little to Chaos Mode: the rule layers only break up long unchanged stretches a little more. With it, the models' rewrites face looser checks of length and wording (only where the meaning-check model is installed, and it still checks every rewrite both ways; every check of names, numbers, negations and claims stays), so more sentences are rewritten, and rewritten further. It changes what a sentence says far more often: in a blind review, about 4 sentences in 10 (against about 1 in 7 with <code class="inline">deep_mode</code> and <code class="inline">deep_rewrite</code> alone). Read the result before you use it. Same time limits as Deep Rewrite. Default: false.</td>
+                                <td><span class="req req-optional">Optional</span></td>
+                            </tr>
+                            <tr>
+                                <td><span class="param">background</span><br><span class="type">boolean</span><br><span class="badge-new">New</span></td>
+                                <td>Answer at once with <code class="inline">202 Accepted</code> and a job to poll, instead of keeping the connection open until the rewrite is done. Use it for Deep Rewrite and Ultimate, or whenever your platform cuts long requests. See <a href="#jobs" class="text-link">Background jobs</a>. Default: false.</td>
                                 <td><span class="req req-optional">Optional</span></td>
                             </tr>
                         </tbody>
@@ -182,14 +228,14 @@ X-Credits-Remaining: 2000</pre>
                 <pre data-lang="json">{
   "text": "The quick brown fox jumps over the lazy dog.",
   "tone": "professional",
-  "deep_mode": true
+  "ultimate": true
 }</pre>
             </div>
         </section>
 
         <section id="response" class="doc-section">
             <h2>Response</h2>
-            <p>A successful request returns <code class="inline">200 OK</code> with this JSON body.</p>
+            <p>A successful request returns <code class="inline">200 OK</code> with this JSON body (or <code class="inline">202</code> with a job when you sent <code class="inline">background</code>).</p>
             <div class="code">
                 <div class="code-head">
                     <span class="code-lang">200 OK</span>
@@ -231,9 +277,38 @@ X-Credits-Remaining: 2000</pre>
             </div>
         </section>
 
+        <section id="jobs" class="doc-section">
+            <h2>Background jobs</h2>
+            <p>Deep Rewrite and Ultimate Humanized Mode can take a few minutes, longer than many proxies and serverless platforms keep a request open. Send <code class="inline">"background": true</code> and the API answers at once with a job; then ask for it every few seconds until it's done. The request is charged when the job starts and given back if it fails.</p>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">202 Accepted</span></div>
+                <pre data-lang="json">{
+  "job": "Zr3q0p1mT8yQ2aW6vB9xKg",
+  "status": "running",
+  "status_url": "{{ site_url }}/humanize/jobs/Zr3q0p1mT8yQ2aW6vB9xKg"
+}</pre>
+            </div>
+            <p>The same URL is in the <code class="inline">Location</code> header, next to the usual quota headers. Poll it with the same API key:</p>
+            <div class="endpoint-line"><span class="method method-get">GET</span><span>{{ base_url }}humanize/jobs/{job}</span></div>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table table-stack">
+                        <thead><tr><th>Answer</th><th>Meaning</th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="pill pill-success">200</span> <code class="inline">"status": "running"</code></td><td>Still working; <span class="param">progress</span> goes from 0 to 1. Ask again in 2 or 3 seconds.</td></tr>
+                            <tr><td><span class="pill pill-success">200</span> <code class="inline">"status": "done"</code></td><td>Finished: the same fields as a <a href="#response" class="text-link">normal response</a>. A result is handed out once.</td></tr>
+                            <tr><td><span class="pill pill-danger">500</span> <code class="inline">"status": "failed"</code></td><td>The rewrite failed on our side, and the request was given back. Send it again.</td></tr>
+                            <tr><td><span class="pill pill-danger">404</span> <code class="inline">job_not_found</code></td><td>Unknown, already fetched, or not fetched within {{ job_minutes }} minutes of finishing.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <p>Each account runs one background job at a time: starting another while one is running returns <code class="inline">409</code> with the code <code class="inline">job_running</code> (and isn't charged). Polling allows {{ limits.job_status[0] }} requests a minute per key. Jobs are kept in the server's memory only, so a server restart drops a running job: if polling returns <code class="inline">404</code> before the job finished, send the text again.</p>
+        </section>
+
         <section id="batch" class="doc-section">
             <h2>Batch requests</h2>
-            <p>Rewrite up to 25 texts in one call. Each item uses one request from your quota, so a batch costs the same as sending the items one by one, with a single round trip. Items that fail on our side are not charged.</p>
+            <p>Rewrite up to {{ max_batch_items }} texts in one call. Each item uses one request from your quota, so a batch costs the same as sending the items one by one, with a single round trip. Items that fail on our side are not charged.</p>
             <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}humanize/batch</span></div>
             <p>Send <code class="inline">items</code>: a list of strings, or of objects with <code class="inline">text</code> and optional <code class="inline">tone</code>, <code class="inline">deep_mode</code>, <code class="inline">max_change</code> and <code class="inline">id</code> (echoed back, up to 100 characters). Top-level <code class="inline">tone</code>, <code class="inline">deep_mode</code> and <code class="inline">max_change</code> set the defaults. Batch requests need an API key.</p>
             <div class="code">
@@ -259,33 +334,183 @@ X-Credits-Remaining: 2000</pre>
   ]
 }</pre>
             </div>
-            <p>A batch is checked as a whole before anything is charged: if any item is invalid, the response is a <code class="inline">400</code> naming the item (for example <span class="type">Item 3: text too long</span>) and nothing is used. Limits: 25 items and 50,000 characters per batch, each item up to 20,000 characters. Each item counts toward the per-key rate limit. Deep Rewrite is too slow for batches, so <code class="inline">deep_rewrite</code> is refused here; send those texts to <code class="inline">/humanize</code> one at a time.</p>
+            <p>A batch is checked as a whole before anything is charged: if any item is invalid, the response is a <code class="inline">400</code> naming the item (for example <span class="type">Item 3: text too long</span>) and nothing is used. Limits: {{ max_batch_items }} items and {{ '{:,}'.format(max_batch_chars) }} characters per batch, each item up to {{ '{:,}'.format(max_text) }} characters. Each item counts toward the per-key rate limit. Deep Rewrite is too slow for batches, so <code class="inline">deep_rewrite</code> and <code class="inline">ultimate</code> are refused here; send those texts to <code class="inline">/humanize</code> one at a time, with <code class="inline">background</code>.</p>
         </section>
 
-        <section id="errors" class="doc-section">
-            <h2>Errors</h2>
-            <p>Errors return a JSON body with a single <code class="inline">error</code> message.</p>
+        <section id="quota-endpoint" class="doc-section">
+            <h2>Check your quota</h2>
+            <p>What the account has left, without using any of it: handy for a usage meter in your app, or a check before a large batch.</p>
+            <div class="endpoint-line"><span class="method method-get">GET</span><span>{{ base_url }}api/quota</span></div>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">200 OK</span></div>
+                <pre data-lang="json">{
+  "api": {
+    "plan": {
+      "id": "pro", "name": "Pro", "cycle": "monthly",
+      "requests_limit": 30000, "requests_used": 1549, "requests_remaining": 28451,
+      "period_end": "2027-01-18 09:12:44", "active": true
+    },
+    "credits": 2000,
+    "requests_available": 30451
+  },
+  "editor": {
+    "unlimited": true, "daily_limit": 5000, "used_today": 0, "daily_left": 5000,
+    "bonus": 0, "left": null, "resets_in": 52310
+  }
+}</pre>
+            </div>
+            <p><span class="param">requests_available</span> is what your next requests can use: the active plan's requests plus top-up <span class="param">credits</span>. <span class="param">plan</span> is <code class="inline">null</code> without one, and <span class="param">period_end</span> is in UTC. <span class="param">editor</span> is the same account's words in the web editor, which the API never uses. {{ limits.account_api[0] }} checks a minute per key.</p>
+        </section>
+
+        <section id="shares" class="doc-section">
+            <h2>Share links</h2>
+            <p>Publish a before-and-after page for a result, like the editor's Share button: a public page showing the original and the rewrite with the changes highlighted, kept for {{ share_days }} days or until you delete it. Search engines are asked not to index it. Up to {{ max_shares }} live links per account; free.</p>
+            <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/shares</span></div>
             <div class="card">
                 <div class="table-wrap">
                     <table class="table">
-                        <thead><tr><th>Status</th><th>Meaning</th><th>Example message</th></tr></thead>
+                        <thead><tr><th>Parameter</th><th>Description</th><th></th></tr></thead>
                         <tbody>
-                            <tr><td><span class="pill pill-danger">400</span></td><td>Missing or invalid parameters</td><td><span class="type">No text provided · Text too long (max 20000 characters) · Invalid tone · Deep Rewrite handles up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters at a time</span></td></tr>
-                            <tr><td><span class="pill pill-danger">401</span></td><td>Missing, wrong or revoked API key</td><td><span class="type">Invalid or inactive API key</span></td></tr>
-                            <tr><td><span class="pill pill-danger">402</span></td><td>No API plan or top-up requests left: none bought, the plan expired, or everything is used</td><td><span class="type">Your API plan has used all its requests. Buy a top-up or upgrade at …/pricing</span></td></tr>
-                            <tr><td><span class="pill pill-danger">403</span></td><td>The account's email address hasn't been confirmed yet</td><td><span class="type">Verify your email address first. …</span></td></tr>
-                            <tr><td><span class="pill pill-danger">413</span></td><td>Request body over 1 MB</td><td><span class="type">Request too large (max 1 MB).</span></td></tr>
-                            <tr><td><span class="pill pill-danger">429</span></td><td>Rate limit reached; wait for the number of seconds in the <code class="inline">Retry-After</code> header</td><td><span class="type">Too many requests. Please try again in 20 seconds.</span></td></tr>
-                            <tr><td><span class="pill pill-danger">500</span></td><td>Unexpected server error</td><td><span class="type">Processing failed.</span></td></tr>
-                            <tr><td><span class="pill pill-danger">503</span></td><td>Deep Rewrite is busy with other texts (not charged); retry after the <code class="inline">Retry-After</code> seconds or send it without <code class="inline">deep_rewrite</code></td><td><span class="type">Deep Rewrite is busy with other texts. …</span></td></tr>
+                            <tr><td><span class="param">input</span><br><span class="type">string</span></td><td>The original text, up to {{ '{:,}'.format(tools_max) }} characters.</td><td><span class="req req-required">Required</span></td></tr>
+                            <tr><td><span class="param">output</span><br><span class="type">string</span></td><td>Its rewrite (the <span class="param">humanized</span> field), up to {{ '{:,}'.format(tools_max) }} characters.</td><td><span class="req req-required">Required</span></td></tr>
+                            <tr><td><span class="param">tone</span><br><span class="type">string</span></td><td>The tone it was written in, shown on the page.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">ultimate</span><br><span class="type">boolean</span></td><td>Show that it was made in Ultimate Humanized Mode.</td><td><span class="req req-optional">Optional</span></td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
             <div class="code">
-                <div class="code-head"><span class="code-lang">400 Bad Request</span></div>
+                <div class="code-head"><span class="code-lang">200 OK</span></div>
                 <pre data-lang="json">{
-  "error": "Text too long (max 20000 characters)"
+  "success": true,
+  "id": "q3V9xLm2aPc",
+  "url": "{{ site_url }}/s/q3V9xLm2aPc",
+  "created_at": "2026-12-19 10:04:31",
+  "expires_at": "2027-01-18 10:04:31"
+}</pre>
+            </div>
+            <div class="endpoint-line"><span class="method method-get">GET</span><span>{{ base_url }}api/shares</span></div>
+            <p class="after-endpoint">Your live links, newest first, as <code class="inline">shares</code>: each with <code class="inline">id</code>, <code class="inline">url</code>, <code class="inline">created_at</code>, <code class="inline">expires_at</code>, <code class="inline">views</code> and a short <code class="inline">preview</code>.</p>
+            <div class="endpoint-line"><span class="method method-delete">DELETE</span><span>{{ base_url }}api/shares/{id}</span></div>
+            <p class="after-endpoint">Deletes a link, and its page is gone at once. A link of another account answers <code class="inline">404</code> with the code <code class="inline">share_not_found</code>.</p>
+        </section>
+
+        <section id="feedback" class="doc-section">
+            <h2>Ratings</h2>
+            <p>Tell us whether a result was good or bad, with optional reasons; ratings help improve the rewrites. Free.</p>
+            <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/feedback</span></div>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Parameter</th><th>Description</th><th></th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="param">rating</span><br><span class="type">string</span></td><td>"up" or "down".</td><td><span class="req req-required">Required</span></td></tr>
+                            <tr><td><span class="param">reasons</span><br><span class="type">array of strings</span></td><td>Any of: {% for key, label in feedback_reasons.items() %}"{{ key }}" ({{ label | lower }}){{ ', ' if not loop.last }}{% endfor %}.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">comment</span><br><span class="type">string</span></td><td>Up to 500 characters.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">tone</span>, <span class="param">ultimate</span></td><td>The settings the result was made with.</td><td><span class="req req-optional">Optional</span></td></tr>
+                            <tr><td><span class="param">include_text</span><br><span class="type">boolean</span></td><td>With true, <span class="param">input</span> and <span class="param">output</span> (the texts) are kept with the rating for up to 180 days so we can look at the problem; otherwise no text is stored. Default: false.</td><td><span class="req req-optional">Optional</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">Request body</span></div>
+                <pre data-lang="json">{
+  "rating": "down",
+  "reasons": ["meaning"],
+  "comment": "The second sentence says the opposite.",
+  "tone": "standard",
+  "ultimate": true
+}</pre>
+            </div>
+        </section>
+
+        <section id="tools" class="doc-section">
+            <h2>Free tools</h2>
+            <p>The two free tools on the site are also endpoints. They need no key and use no requests: 40 calls a minute per IP address, or 60 a minute per key if you send one.</p>
+
+            <h3>Find AI-sounding phrases</h3>
+            <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/tools/ai-phrases</span></div>
+            <p class="after-endpoint">Send <code class="inline">{"text": "…"}</code> (up to {{ '{:,}'.format(tools_max) }} characters). It flags wording that AI drafts overuse (stock openers, filler, overused phrases and words, "not X but Y" contrasts, many dashes) with a tip and suggestions, like the <a href="/ai-phrase-checker" class="text-link">AI phrase checker</a>. It is a style check, not an AI detector.</p>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">200 OK · for "Moreover, it is important to note that the results are clear."</span></div>
+                <pre data-lang="json">{
+  "total": 2,
+  "words": 11,
+  "per_100_words": 18.2,
+  "level": "high",
+  "counts": [
+    {"kind": "opener", "label": "Stock opener", "count": 1},
+    {"kind": "filler", "label": "Empty filler", "count": 1}
+  ],
+  "segments": [
+    {"text": "Moreover", "kind": "opener", "label": "Stock opener",
+     "tip": "AI drafts open many sentences with this. Often you can drop it or use a plainer word.",
+     "suggestions": ["Also", "Plus", "On top of that"]},
+    {"text": ", "},
+    {"text": "it is important to note that", "kind": "filler", "label": "Empty filler",
+     "tip": "It adds nothing: state the point directly.", "suggestions": []},
+    {"text": " the results are clear."}
+  ]
+}</pre>
+            </div>
+            <p>Join the <span class="param">segments</span>' text and you get the input back, so you can highlight the flagged parts in your own interface.</p>
+
+            <h3>Word count and text stats</h3>
+            <div class="endpoint-line"><span class="method">POST</span><span>{{ base_url }}api/tools/text-stats</span></div>
+            <p class="after-endpoint">Send <code class="inline">{"text": "…"}</code> (up to {{ '{:,}'.format(stats_max) }} characters) for the figures the <a href="/word-counter" class="text-link">word counter</a> shows: words, characters, sentences, paragraphs, reading time (238 words a minute) and speaking time (150), Flesch reading ease from 10 words up, and the most frequent words and two- and three-word phrases (up to 12 of each), without common words like "the".</p>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">200 OK · a 32-word text (keywords cut to the first few)</span></div>
+                <pre data-lang="json">{
+  "words": 32, "characters": 189, "characters_no_spaces": 157,
+  "sentences": 3, "paragraphs": 2, "unique_words": 26,
+  "reading_time_seconds": 8, "reading_time": "8 sec",
+  "speaking_time_seconds": 13, "speaking_time": "13 sec",
+  "reading_wpm": 238, "speaking_wpm": 150,
+  "average_sentence_words": 10.7, "longest_sentence_words": 17, "average_word_letters": 4.8,
+  "readability": {"flesch_reading_ease": 71.8, "grade_level": 5.9, "label": "Easy to read"},
+  "keywords": {
+    "words": [
+      {"keyword": "sleep", "count": 4, "density": 12.5},
+      {"keyword": "quality", "count": 2, "density": 6.2},
+      {"keyword": "adults", "count": 1, "density": 3.1}
+    ],
+    "two_word_phrases": [{"keyword": "sleep quality", "count": 2, "density": 12.5}],
+    "three_word_phrases": []
+  }
+}</pre>
+            </div>
+        </section>
+
+        <section id="errors" class="doc-section">
+            <h2>Errors</h2>
+            <p>Errors return JSON with an <code class="inline">error</code> message in plain words. Errors your code may want to handle differently also carry a <code class="inline">code</code>.</p>
+            <div class="card">
+                <div class="table-wrap">
+                    <table class="table table-stack">
+                        <thead><tr><th>Status</th><th>code</th><th>Meaning</th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="pill pill-danger">400</span></td><td>—</td><td>Missing or invalid parameters: <span class="type">No text provided · Text too long (max {{ '{:,}'.format(max_text) }} characters) · Invalid tone · Deep Rewrite handles up to {{ '{:,}'.format(deep_rewrite_max_chars) }} characters at a time</span></td></tr>
+                            <tr><td><span class="pill pill-danger">401</span></td><td><code class="inline">unauthenticated</code></td><td>No API key sent</td></tr>
+                            <tr><td><span class="pill pill-danger">401</span></td><td><code class="inline">invalid_api_key</code></td><td>Wrong or deleted key, or the key of a suspended account</td></tr>
+                            <tr><td><span class="pill pill-danger">402</span></td><td><code class="inline">plan_required</code></td><td>No API plan or top-up requests left: none bought, the plan expired, or everything is used. The message links to the pricing page</td></tr>
+                            <tr><td><span class="pill pill-danger">403</span></td><td><code class="inline">email_unverified</code></td><td>The account's email address hasn't been confirmed with its 6-digit code yet</td></tr>
+                            <tr><td><span class="pill pill-danger">404</span></td><td><code class="inline">job_not_found</code></td><td>The background job is unknown, already fetched or expired</td></tr>
+                            <tr><td><span class="pill pill-danger">404</span></td><td><code class="inline">share_not_found</code></td><td>No such share link on this account</td></tr>
+                            <tr><td><span class="pill pill-danger">409</span></td><td><code class="inline">job_running</code></td><td>Another background job of this account is still running (not charged)</td></tr>
+                            <tr><td><span class="pill pill-danger">413</span></td><td>—</td><td>Request body over 1 MB</td></tr>
+                            <tr><td><span class="pill pill-danger">429</span></td><td><code class="inline">rate_limited</code></td><td>Rate limit reached; wait for the number of seconds in the <code class="inline">Retry-After</code> header</td></tr>
+                            <tr><td><span class="pill pill-danger">500</span></td><td>—</td><td>Processing failed on our side (not charged)</td></tr>
+                            <tr><td><span class="pill pill-danger">503</span></td><td><code class="inline">models_busy</code></td><td>The Deep Rewrite models are busy with other texts (not charged); retry after the <code class="inline">Retry-After</code> seconds, or send it without <code class="inline">deep_rewrite</code></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="code">
+                <div class="code-head"><span class="code-lang">402 Payment Required</span></div>
+                <pre data-lang="json">{
+  "error": "Your API plan has used all its requests. Buy a top-up or upgrade at {{ site_url }}/pricing",
+  "code": "plan_required"
 }</pre>
             </div>
         </section>
@@ -296,21 +521,28 @@ X-Credits-Remaining: 2000</pre>
                 <div class="table-wrap">
                     <table class="table">
                         <tbody>
-                            <tr><td>Maximum text length</td><td class="num">20,000 characters</td></tr>
+                            <tr><td>Maximum text length</td><td class="num">{{ '{:,}'.format(max_text) }} characters</td></tr>
                             <tr><td>Maximum request size</td><td class="num">1 MB</td></tr>
-                            <tr><td>Monthly requests</td><td class="num">Set by your plan</td></tr>
-                            <tr><td>Rate limit</td><td class="num">30 requests per minute per API key</td></tr>
-                            <tr><td>Deep Rewrite</td><td class="num">{{ '{:,}'.format(deep_rewrite_max_chars) }} characters, 10 requests per minute per API key</td></tr>
+                            <tr><td>Requests per 30 days</td><td class="num">Set by your plan</td></tr>
+                            <tr><td>Rewrites (single and batch items)</td><td class="num">{{ limits.humanize[0] }} per minute per API key</td></tr>
+                            <tr><td>Deep Rewrite and Ultimate</td><td class="num">{{ '{:,}'.format(deep_rewrite_max_chars) }} characters, {{ limits.deep_rewrite[0] }} per minute per API key</td></tr>
+                            <tr><td>Batch</td><td class="num">{{ max_batch_items }} items, {{ '{:,}'.format(max_batch_chars) }} characters</td></tr>
+                            <tr><td>Background jobs</td><td class="num">1 running per account; results kept {{ job_minutes }} minutes</td></tr>
+                            <tr><td>Polling a job</td><td class="num">{{ limits.job_status[0] }} per minute per API key</td></tr>
+                            <tr><td>Quota checks</td><td class="num">{{ limits.account_api[0] }} per minute per API key</td></tr>
+                            <tr><td>Share links</td><td class="num">{{ max_shares }} live, {{ share_days }} days each, 30 new per hour</td></tr>
+                            <tr><td>Free tools</td><td class="num">40 per minute per IP, or 60 per API key</td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
-            <p style="margin-top: 14px;">Every request is logged against its key and shows up in your dashboard.</p>
+            <p style="margin-top: 14px;">Every rewrite request is logged against its key and shows up in your dashboard.</p>
         </section>
 
         <section id="examples" class="doc-section">
             <h2>Code examples</h2>
             <p>Replace <code class="inline">hmnz_your_api_key_here</code> with a key from your dashboard.</p>
+            <h3>Rewrite a text</h3>
             <div class="code" data-tabs>
                 <div class="code-head">
                     <div class="code-tabs" role="tablist">
@@ -342,11 +574,14 @@ payload = {
     "deep_mode": True
 }
 
-response = requests.post(url, json=payload, headers=headers)
+response = requests.post(url, json=payload, headers=headers, timeout=60)
 data = response.json()
+if not response.ok:
+    raise RuntimeError(f"{data.get('code', response.status_code)}: {data['error']}")
 
 print(f"Humanized: {data['humanized']}")
-print(f"Changed words: {data['changed_words']}")</pre>
+print(f"Changed words: {data['changed_words']}")
+print(f"Requests left: {response.headers['X-Quota-Remaining']}")</pre>
 <pre data-panel="node" data-lang="code" hidden>const response = await fetch('{{ base_url }}humanize', {
   method: 'POST',
   headers: {
@@ -361,6 +596,7 @@ print(f"Changed words: {data['changed_words']}")</pre>
 });
 
 const data = await response.json();
+if (!response.ok) throw new Error(`${data.code ?? response.status}: ${data.error}`);
 console.log('Humanized:', data.humanized);
 console.log('Changed words:', data.changed_words);</pre>
 <pre data-panel="php" data-lang="code" hidden>&lt;?php
@@ -376,7 +612,8 @@ $options = array(
         'header'  => "Content-type: application/json\r\n" .
                      "X-API-Key: hmnz_your_api_key_here\r\n",
         'method'  => 'POST',
-        'content' => json_encode($data)
+        'content' => json_encode($data),
+        'ignore_errors' => true
     )
 );
 
@@ -384,10 +621,90 @@ $context  = stream_context_create($options);
 $result = file_get_contents($url, false, $context);
 $response = json_decode($result);
 
+if (isset($response->error)) {
+    die("Error: " . $response->error . "\n");
+}
 echo "Humanized: " . $response->humanized . "\n";
 echo "Changed words: " . $response->changed_words . "\n";
 ?&gt;</pre>
             </div>
+
+            <h3>Ultimate Humanized Mode in the background</h3>
+            <div class="code" data-tabs>
+                <div class="code-head">
+                    <div class="code-tabs" role="tablist">
+                        <button class="code-tab active" type="button" data-tab="python" role="tab">Python</button>
+                        <button class="code-tab" type="button" data-tab="node" role="tab">Node.js</button>
+                        <button class="code-tab" type="button" data-tab="curl" role="tab">cURL</button>
+                    </div>
+                    <button class="code-copy" type="button" onclick="copyCode(this)">{{ icon('copy') }}<span>Copy</span></button>
+                </div>
+<pre data-panel="python" data-lang="code">import time
+import requests
+
+API = "{{ base_url }}"
+HEADERS = {"X-API-Key": "hmnz_your_api_key_here"}
+
+start = requests.post(API + "humanize", headers=HEADERS, timeout=30,
+                      json={"text": "Your AI-generated text here", "ultimate": True, "background": True})
+start.raise_for_status()
+status_url = start.json()["status_url"]
+
+while True:
+    time.sleep(3)
+    r = requests.get(status_url, headers=HEADERS, timeout=30)
+    data = r.json()
+    if r.status_code != 200:
+        raise RuntimeError(data["error"])     # failed (request given back) or expired: send it again
+    if data["status"] == "done":
+        print(data["humanized"])
+        break
+    print(f"{data['progress']:.0%}")</pre>
+<pre data-panel="node" data-lang="code" hidden>const API = '{{ base_url }}';
+const headers = { 'Content-Type': 'application/json', 'X-API-Key': 'hmnz_your_api_key_here' };
+
+const start = await fetch(API + 'humanize', {
+  method: 'POST', headers,
+  body: JSON.stringify({ text: 'Your AI-generated text here', ultimate: true, background: true })
+});
+if (!start.ok) throw new Error((await start.json()).error);
+const { status_url } = await start.json();
+
+let data;
+do {
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  const r = await fetch(status_url, { headers });
+  data = await r.json();
+  if (!r.ok) throw new Error(data.error);   // failed (request given back) or expired: send it again
+} while (data.status === 'running');
+
+console.log(data.humanized);</pre>
+<pre data-panel="curl" data-lang="code" hidden># 1. Start the job
+curl -X POST {{ base_url }}humanize \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: hmnz_your_api_key_here" \
+  -d '{"text": "Your AI-generated text here", "ultimate": true, "background": true}'
+
+# 2. Poll the status_url from the answer until "status" is "done"
+curl {{ base_url }}humanize/jobs/JOB_ID \
+  -H "X-API-Key: hmnz_your_api_key_here"</pre>
+            </div>
+
+            <h3>Check what's left</h3>
+            <div class="code">
+                <div class="code-head">
+                    <span class="code-lang">cURL</span>
+                    <button class="code-copy" type="button" onclick="copyCode(this)">{{ icon('copy') }}<span>Copy</span></button>
+                </div>
+                <pre data-lang="code">curl {{ base_url }}api/quota -H "X-API-Key: hmnz_your_api_key_here"</pre>
+            </div>
+        </section>
+
+        <section id="openapi" class="doc-section">
+            <h2>OpenAPI file</h2>
+            <p>The whole API is described in an OpenAPI 3.1 file, with this server's limits filled in. Import it into Postman (Import, then Link) or Insomnia to try every endpoint, or generate a typed client with a tool such as OpenAPI Generator.</p>
+            <div class="endpoint-line"><span class="method method-get">GET</span><span>{{ base_url }}openapi.json</span></div>
+            <p style="margin-top: 16px;"><a class="btn btn-secondary" href="/openapi.json" download="ai-humanizer-openapi.json">{{ icon('download') }}Download the OpenAPI file</a></p>
         </section>
     </main>
 </div>

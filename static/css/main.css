@@ -1987,3 +1987,47 @@ mark.phrase:hover, mark.phrase:focus-visible, mark.phrase.is-open { background: 
     #toneControl { display: flex; width: 100%; }
     #toneControl label { flex: 1 1 auto; justify-content: center; padding: 0 4px; font-size: 12px; }
 }
+
+/* --- INSTALL HELP (app.js showInstallHelp) --- */
+.install-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.install-steps li { position: relative; padding-left: 34px; font-size: 14px; line-height: 1.5; color: var(--ink-2); counter-increment: step; }
+.install-steps li::before {
+    content: counter(step);
+    position: absolute; left: 0; top: 0;
+    display: flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--bg-subtle); color: var(--ink); font-size: 12px; font-weight: 600;
+}
+.install-steps strong { color: var(--ink); font-weight: 600; }
+.install-help .hint { margin-top: 14px; }
+
+/* --- API DOCS: groups, methods, new badges --- */
+.docs-nav ul { max-height: calc(100vh - 140px); overflow-y: auto; }
+.docs-nav-label { margin: 18px 0 6px; padding-left: 16px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); }
+.docs-nav-label:first-child { margin-top: 0; }
+.docs-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 22px; }
+.docs-hero-actions .base-url { margin-top: 0; }
+.method-get { background: var(--success-soft); color: var(--success); }
+.method-delete { background: var(--danger-soft); color: var(--danger); }
+.badge-new { display: inline-block; margin-top: 4px; padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-ink); font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+.text-link { color: var(--accent-ink); font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent-ink) 30%, transparent); text-underline-offset: 2px; }
+.text-link:hover { text-decoration-color: currentColor; }
+.doc-section .endpoint-line { margin: 14px 0; }
+.doc-section p.after-endpoint { margin-top: -2px; }
+.endpoint-table .endpoint-cell { white-space: nowrap; }
+@media (max-width: 1024px) {
+    .docs-nav ul { display: flex; gap: 4px; max-height: none; overflow-x: auto; padding-bottom: 4px; }
+    .docs-nav-label { display: none; }
+}
+.quickstart-more { margin-top: 10px; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+.overview-grid .card { margin: 0; }
+@media (max-width: 560px) {
+    /* Docs answer tables read as stacked rows on a phone: status and code on one line, the meaning under them. */
+    .table-stack thead { display: none; }
+    .table-stack, .table-stack tbody, .table-stack tr { display: block; width: 100%; }
+    .table-stack tr { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .table-stack tr:last-child { border-bottom: 0; }
+    .table-stack td { display: inline-block; padding: 0; border: 0; vertical-align: middle; }
+    .table-stack td:first-child { margin-right: 8px; }
+    .table-stack td:last-child { display: block; margin-top: 6px; }
+}

@@ -27,6 +27,7 @@ import billing
 import invoices
 import mailer
 import admin
+import api_spec
 import engage
 import humanizer
 import paraphraser
@@ -125,6 +126,8 @@ RATE_LIMITS = {
     'reset_password': (20, 3600),
     'humanize': (30, 60),
     'deep_rewrite': (10, 60),
+    'job_status': (120, 60),        # GET /humanize/jobs/<id> per API key
+    'account_api': (60, 60),        # /api/quota per key or user
     'billing': (20, 3600),
     'coupon': (30, 3600),
     'verify_email': (5, 3600),
@@ -495,6 +498,30 @@ def verify_api_key(api_key):
     finally:
         conn.close()
 
+def api_key_account(api_key):
+    """(key row, None) for a working key; otherwise (None, error response): 401 for a wrong or revoked key, or one of
+    a suspended account, and 403 while the account's email address isn't verified."""
+    key_data = verify_api_key(api_key)
+    if not key_data:
+        return None, (jsonify({"error": "Invalid or inactive API key", "code": "invalid_api_key"}), 401)
+    if needs_verification(key_data):
+        return None, unverified_response()
+    return key_data, None
+
+def request_account():
+    """Who is asking: an API key in X-API-Key (which decides when present, even with a session) or a signed-in
+    session. Returns (user_id, api_key_id or None, None), or (None, None, error response)."""
+    api_key = request.headers.get('X-API-Key')
+    if api_key:
+        key_data, error = api_key_account(api_key)
+        if error:
+            return None, None, error
+        return key_data['user_id'], key_data['id'], None
+    if 'user_id' in session:
+        return session['user_id'], None, None
+    return None, None, (jsonify({"error": "Sign in, or send an API key in the X-API-Key header",
+                                 "code": "unauthenticated"}), 401)
+
 def log_api_usage(api_key_id, endpoint, status, response_time, error_message=None):
     log_api_usage_many([(api_key_id, endpoint, status, response_time, error_message)])
 
@@ -648,16 +675,19 @@ JSON_PATHS = ('/api/', '/humanize', '/auth/', '/admin/api/', '/internal/')
 def wants_json():
     return request.path.startswith(JSON_PATHS) or request.method != 'GET'
 
-def error_response(status, message):
+def error_response(status, message, code=None):
     if wants_json():
-        response = jsonify({"success": False, "error": message, "message": message})
+        body = {"success": False, "error": message, "message": message}
+        if code:
+            body["code"] = code
+        response = jsonify(body)
         response.status_code = status
         return response
     return render_template('error.html', code=status, message=message), status
 
 def too_many_requests(retry_after):
     wait = f'{math.ceil(retry_after / 60)} minute(s)' if retry_after >= 60 else f'{retry_after} seconds'
-    response = error_response(429, f'Too many requests. Please try again in {wait}.')
+    response = error_response(429, f'Too many requests. Please try again in {wait}.', 'rate_limited')
     response = response if isinstance(response, Response) else app.make_response(response)
     response.headers['Retry-After'] = str(retry_after)
     return response
@@ -903,20 +933,42 @@ def favicon():
 
 @app.route('/site.webmanifest')
 def web_manifest():
+    """What lets browsers install the site as an app (with the service worker, engage.service_worker)."""
     manifest = {
+        'id': '/',
         'name': 'AI Humanizer',
         'short_name': 'Humanizer',
         'description': 'Rewrite AI-generated drafts in a natural, human voice.',
+        'lang': 'en',
+        'dir': 'ltr',
         'start_url': '/editor',
+        'scope': '/',
         'display': 'standalone',
+        'orientation': 'any',
         'background_color': '#FAF9F6',
         'theme_color': '#FAF9F6',
+        'categories': ['productivity', 'utilities', 'education'],
+        'prefer_related_applications': False,
         'icons': [
-            {'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'},
-            {'src': asset('img/icon-512.png'), 'sizes': '512x512', 'type': 'image/png'},
+            {'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'},
+            {'src': asset('img/icon-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
+            {'src': asset('img/icon-maskable-192.png'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'maskable'},
+            {'src': asset('img/icon-maskable-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'},
+        ],
+        'shortcuts': [
+            {'name': 'Editor', 'short_name': 'Editor', 'description': 'Humanize a text', 'url': '/editor',
+             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
+            {'name': 'AI phrase checker', 'short_name': 'Phrase checker', 'url': '/ai-phrase-checker',
+             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
+            {'name': 'Word counter', 'short_name': 'Word counter', 'url': '/word-counter',
+             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
+            {'name': 'Dashboard', 'short_name': 'Dashboard', 'url': '/dashboard',
+             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
         ],
     }
-    return Response(json.dumps(manifest), mimetype='application/manifest+json')
+    response = Response(json.dumps(manifest), mimetype='application/manifest+json')
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
 
 # ==========================================
 #   PAGE ROUTES
@@ -1193,7 +1245,11 @@ def healthz():
 
 @app.route('/docs')
 def docs():
-    return render_template('docs.html')
+    return render_template('docs.html', limits=RATE_LIMITS, job_minutes=JOB_LIFETIME // 60,
+                           share_days=engage.SHARE_LIFETIME.days, max_shares=engage.MAX_SHARES,
+                           tools_max=engage.MAX_TEXT, stats_max=engage.MAX_STATS_TEXT,
+                           feedback_reasons=engage.FEEDBACK_REASONS, max_batch_items=MAX_BATCH_ITEMS,
+                           max_batch_chars=MAX_BATCH_CHARS, max_text=MAX_TEXT_LENGTH)
 
 @app.route('/privacy')
 def privacy():
@@ -1602,6 +1658,40 @@ def daily_usage():
     return jsonify({"days": labels, "totals": totals, "errors": errors,
                     "keys": sorted(keys.values(), key=lambda k: -k['total'])})
 
+@app.route('/api/quota', methods=['GET'])
+def api_quota():
+    """What the account has left, without using any of it: API plan requests and top-up requests, and the editor's
+    free and bonus words. With an API key or a signed-in session."""
+    user_id, api_key_id, error = request_account()
+    if error:
+        return error
+    retry_after = limiter.hit(f"quota:{f'key:{api_key_id}' if api_key_id else f'user:{user_id}'}", *RATE_LIMITS['account_api'])
+    if retry_after:
+        return too_many_requests(retry_after)
+    status = billing.account_status(user_id, utcnow())
+    plan = status['plan']
+    fields = ('id', 'name', 'cycle', 'requests_limit', 'requests_used', 'requests_remaining', 'period_end', 'active')
+    return jsonify({
+        "api": {
+            "plan": {k: plan[k] for k in fields} if plan else None,
+            "credits": status['credits'],
+            "requests_available": (plan['requests_remaining'] if plan and plan['active'] else 0) + status['credits'],
+        },
+        "editor": engage.quota_for(user_id),
+    })
+
+@app.route('/openapi.json', methods=['GET'])
+def openapi_spec():
+    """The API as an OpenAPI 3.1 document, for Postman, Insomnia or client generators."""
+    response = jsonify(api_spec.build(
+        public_base_url(), tones=list(TONES), max_text=MAX_TEXT_LENGTH, max_batch_items=MAX_BATCH_ITEMS,
+        max_batch_chars=MAX_BATCH_CHARS, deep_rewrite_max=paraphraser.MAX_CHARS,
+        deep_rewrite_available=humanizer.deep_rewrite_available(), rate_limits=RATE_LIMITS,
+        job_lifetime=JOB_LIFETIME, tools_max=engage.MAX_TEXT, stats_max=engage.MAX_STATS_TEXT,
+        share_days=engage.SHARE_LIFETIME.days, feedback_reasons=list(engage.FEEDBACK_REASONS)))
+    response.headers['Cache-Control'] = 'public, max-age=3600'
+    return response
+
 # ==========================================
 #   API ROUTES: BILLING (RAZORPAY)
 # ==========================================
@@ -1857,7 +1947,7 @@ def plan_required_response(subscription):
         message = f'Your API plan has expired. Renew it or buy a top-up at {pricing_url}'
     else:
         message = f'Your API plan has used all its requests. Buy a top-up or upgrade at {pricing_url}'
-    return jsonify({"error": message}), 402
+    return jsonify({"error": message, "code": "plan_required"}), 402
 
 def send_quota_warning(user_id, row):
     user = get_user(user_id)
@@ -1981,36 +2071,60 @@ def editor_done(user_id, result, text, tone, ultimate, started, reservation):
     result['quota'] = engage.quota_for(user_id)
     return result
 
-def run_job(key, text, tone, deep_mode, max_change=False, user_id=None, reservation=None):
-    """A background Deep Rewrite (see JobStore); it holds the Deep Rewrite slot the request took until it ends."""
+def run_job(key, text, tone, deep_mode, max_change=False, user_id=None, reservation=None, deep_rewrite=True,
+            api_user_id=None, charge=None, api_key_id=None):
+    """A background rewrite (see JobStore): the editor's long Deep Rewrites, and API requests sent with
+    "background": true. It holds the Deep Rewrite slot the request took (if any) until it ends; if it fails, the
+    editor's words or the API request are given back."""
     started = time.perf_counter()
     try:
         report = {}
-        humanized_text = perform_nuclear_chaos(text, tone, deep_mode, True,
+        humanized_text = perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite,
                                                progress=lambda share: jobs.progress(key, share), report=report,
                                                max_change=max_change)
         result = humanize_result(text, humanized_text, report)
+        if api_key_id:
+            log_api_usage(api_key_id, '/humanize', 'success', (time.perf_counter() - started) * 1000)
         jobs.finish(key, result=editor_done(user_id, result, text, tone, deep_mode and max_change, started, reservation))
     except Exception as e:
         # Log only the error type and location: messages can quote the user's text, which is never stored
         logger.error('Humanize job failed: %s at %s', type(e).__name__, error_location(e))
         engage.refund_words(reservation)
+        if charge:
+            billing.refund_request(api_user_id, charge)
+        if api_key_id:
+            log_api_usage(api_key_id, '/humanize', 'error', (time.perf_counter() - started) * 1000, type(e).__name__)
         jobs.finish(key, error="Processing failed.")
     finally:
-        paraphraser.release()
+        if deep_rewrite:
+            paraphraser.release()
 
 @app.route('/humanize/jobs/<key>', methods=['GET'])
 def humanize_job(key):
-    """How a background Deep Rewrite is getting on: {"status": "running", "progress": 0.42}, or its result once."""
-    if 'user_id' not in session:
-        return jsonify({"error": "Authentication required"}), 401
-    job = jobs.fetch(key, session['user_id'])
+    """How a background rewrite is getting on: {"status": "running", "progress": 0.42}, or its result once. For the
+    signed-in editor, or with an API key of the account that started it."""
+    api_key = request.headers.get('X-API-Key')
+    if api_key:
+        key_data, error = api_key_account(api_key)
+        if error:
+            return error
+        owner = key_data['user_id']
+        # generous: a client polling every second or two stays well inside it
+        retry_after = limiter.hit(f"jobs:key:{key_data['id']}", *RATE_LIMITS['job_status'])
+        if retry_after:
+            return too_many_requests(retry_after)
+    elif 'user_id' in session:
+        owner = session['user_id']
+    else:
+        return jsonify({"error": "Authentication required", "code": "unauthenticated"}), 401
+    job = jobs.fetch(key, owner)
     if job is None:
-        return jsonify({"error": "This rewrite has expired or doesn't exist. Please run it again."}), 404
+        return jsonify({"error": "This rewrite has expired or doesn't exist. Please run it again.",
+                        "code": "job_not_found"}), 404
     if not job['finished']:
         return jsonify({"status": "running", "progress": round(job['progress'], 2)})
     if job['error']:
-        return jsonify({"error": job['error']}), 500
+        return jsonify({"error": job['error'], "status": "failed"}), 500
     return jsonify(dict(job['result'], status='done'))
 
 @app.route('/humanize', methods=['POST'])
@@ -2021,16 +2135,15 @@ def humanize():
     api_user_id = None
 
     if api_key:
-        key_data = verify_api_key(api_key)
-        if not key_data:
-            return jsonify({"error": "Invalid or inactive API key"}), 401
-        if needs_verification(key_data):
-            return unverified_response()
+        key_data, error = api_key_account(api_key)
+        if error:
+            return error
         api_key_id = key_data['id']
         api_user_id = key_data['user_id']
     else:
         if 'user_id' not in session:
-            return jsonify({"error": "Authentication required"}), 401
+            return jsonify({"error": "Authentication required", "code": "unauthenticated"}), 401
+    owner = api_user_id or session['user_id']
 
     # Rewriting is CPU-heavy, so each key / signed-in user gets a fair share
     identity = f'key:{api_key_id}' if api_key_id else f'user:{session["user_id"]}'
@@ -2044,6 +2157,7 @@ def humanize():
     deep_mode = data.get('deep_mode', False)
     deep_rewrite = data.get('deep_rewrite', False)
     max_change = data.get('max_change', False)
+    ultimate = data.get('ultimate', False)
     background = data.get('background', False)
 
     if not isinstance(text, str) or not text.strip():
@@ -2058,12 +2172,19 @@ def humanize():
         return jsonify({"error": "deep_rewrite must be true or false"}), 400
     if not isinstance(max_change, bool):
         return jsonify({"error": "max_change must be true or false"}), 400
+    if not isinstance(ultimate, bool):
+        return jsonify({"error": "ultimate must be true or false"}), 400
     if not isinstance(background, bool):
         return jsonify({"error": "background must be true or false"}), 400
-    # Only the editor (a signed-in session) runs a Deep Rewrite in the background: a long one, or any with Maximum
-    # change (the editor's Ultimate Humanized Mode), which is slower, so a proxy's time limit doesn't cut it off.
-    # Shorter texts without it don't need it
-    background = background and deep_rewrite and not api_key and (len(text) > BACKGROUND_MIN_CHARS or max_change)
+    if ultimate:
+        # Ultimate Humanized Mode, as in the editor: Chaos Mode and Maximum change, with Deep Rewrite where installed
+        deep_mode = max_change = True
+        deep_rewrite = humanizer.deep_rewrite_available()
+    if not api_key:
+        # The editor asks for the background with every Deep Rewrite; it gets it for a long one, or any with Maximum
+        # change (Ultimate Humanized Mode), which is slower, so a proxy's time limit doesn't cut it off. Shorter
+        # texts without it don't need it. An API client that asks always gets a job (see run_job)
+        background = background and deep_rewrite and (len(text) > BACKGROUND_MIN_CHARS or max_change)
     if deep_rewrite:
         if not humanizer.deep_rewrite_available():
             return jsonify({"error": "Deep Rewrite isn't available on this server"}), 400
@@ -2095,13 +2216,17 @@ def humanize():
                 return jsonify({"error": "Authentication required"}), 401
             return jsonify({"error": engage.out_of_words_message(words, quota), "code": "daily_words", "quota": quota}), 429
 
-    # A long Deep Rewrite from the editor runs in the background (see JobStore); the API waits for its result
+    # A long Deep Rewrite from the editor, or an API request that asks for it, runs in the background (see JobStore):
+    # one at a time per account
     job = None
     if background:
-        job = jobs.start(session['user_id'])
+        job = jobs.start(owner)
         if job is None:
+            if charge:
+                billing.refund_request(api_user_id, charge)
             engage.refund_words(reservation)
-            return jsonify({"error": "A rewrite of yours is still running. Please wait for it to finish."}), 409
+            return jsonify({"error": "A rewrite of yours is still running. Please wait for it to finish.",
+                            "code": "job_running"}), 409
 
     if deep_rewrite and not paraphraser.reserve():
         if charge:
@@ -2109,15 +2234,21 @@ def humanize():
         engage.refund_words(reservation)
         if job:
             jobs.drop(job)
-        response = jsonify({"error": "The rewriting models are busy with other texts. Please try again in a minute."})
+        response = jsonify({"error": "The rewriting models are busy with other texts. Please try again in a minute.",
+                            "code": "models_busy"})
         response.status_code = 503
         response.headers['Retry-After'] = '30'
         return response
 
     if job:
-        threading.Thread(target=run_job, args=(job, text, tone, deep_mode, max_change, session['user_id'], reservation),
+        threading.Thread(target=run_job, args=(job, text, tone, deep_mode, max_change, None if api_key else owner,
+                                               reservation, deep_rewrite, api_user_id, charge, api_key_id),
                          daemon=True).start()
-        return jsonify({"job": job}), 202
+        status_url = f'{public_base_url()}/humanize/jobs/{job}'
+        response = jsonify({"job": job, "status": "running", "status_url": status_url})
+        response.status_code = 202
+        response.headers['Location'] = status_url
+        return quota_headers(response, charge) if charge else response
 
     try:
         report = {}
@@ -2155,12 +2286,10 @@ def humanize_batch():
     start_time = time.perf_counter()
     api_key = request.headers.get('X-API-Key')
     if not api_key:
-        return jsonify({"error": "The batch endpoint needs an API key in the X-API-Key header"}), 401
-    key_data = verify_api_key(api_key)
-    if not key_data:
-        return jsonify({"error": "Invalid or inactive API key"}), 401
-    if needs_verification(key_data):
-        return unverified_response()
+        return jsonify({"error": "The batch endpoint needs an API key in the X-API-Key header", "code": "unauthenticated"}), 401
+    key_data, error = api_key_account(api_key)
+    if error:
+        return error
 
     data = get_json_body()
     default_tone = data.get('tone', 'standard')
@@ -2169,6 +2298,9 @@ def humanize_batch():
     raw_items = data.get('items')
     if data.get('deep_rewrite') or (isinstance(raw_items, list) and any(isinstance(i, dict) and i.get('deep_rewrite') for i in raw_items)):
         return jsonify({"error": "Deep Rewrite isn't available for batch requests; send those texts to /humanize one at a time"}), 400
+    if data.get('ultimate') or (isinstance(raw_items, list) and any(isinstance(i, dict) and i.get('ultimate') for i in raw_items)):
+        return jsonify({"error": "Ultimate Humanized Mode uses Deep Rewrite, which batches don't run: send those texts to "
+                                 "/humanize one at a time, or use deep_mode and max_change"}), 400
     if not isinstance(raw_items, list) or not raw_items:
         return jsonify({"error": 'Send "items": a list of texts, or of objects with "text" (and optional "tone", "deep_mode", "max_change", "id")'}), 400
     if len(raw_items) > MAX_BATCH_ITEMS:
@@ -2244,7 +2376,7 @@ def humanize_batch():
 app.register_blueprint(admin.bp)
 # Daily words, stats, ratings, share links, the free tools and the installable app
 app.register_blueprint(engage.bp)
-engage.setup(limiter, too_many_requests, public_base_url, BUSINESS_NAME)
+engage.setup(limiter, too_many_requests, public_base_url, BUSINESS_NAME, request_account)
 
 if __name__ == '__main__':
     # Running on 5001 to avoid conflicts. Debug mode only when FLASK_DEBUG=1 (never in production)

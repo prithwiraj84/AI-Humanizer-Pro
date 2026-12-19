@@ -461,31 +461,136 @@ function quotaLine(q) {
 
 let installPrompt = null;
 
+// Which browser this is, for the install steps (only Chrome, Edge, Samsung Internet and Opera offer their own
+// install prompt; Safari, Firefox and every iPhone browser need a menu step)
+function installPlatform() {
+    const ua = navigator.userAgent;
+    const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios) return /CriOS|FxiOS|EdgiOS/.test(ua) ? 'ios-other' : 'ios-safari';
+    if (/Android/.test(ua)) {
+        if (/Firefox/.test(ua)) return 'android-firefox';
+        if (/SamsungBrowser/.test(ua)) return 'android-samsung';
+        return 'android-chrome';
+    }
+    if (/Firefox/.test(ua)) return 'desktop-firefox';
+    if (/Edg\//.test(ua)) return 'desktop-edge';
+    if (/Chrome|Chromium|OPR\//.test(ua)) return 'desktop-chrome';
+    if (/Safari/.test(ua)) return 'desktop-safari';
+    return 'other';
+}
+
+const INSTALL_STEPS = {
+    'ios-safari': ['Tap the <strong>Share</strong> button (the square with an arrow) in the toolbar.',
+                   'Scroll down and tap <strong>Add to Home Screen</strong>.', 'Tap <strong>Add</strong>.'],
+    'ios-other': ['Tap the <strong>Share</strong> button (in the address bar or the menu).',
+                  'Tap <strong>Add to Home Screen</strong>. If it isn’t listed, open this page in Safari and use Share there.',
+                  'Tap <strong>Add</strong>.'],
+    'android-chrome': ['Tap the <strong>⋮</strong> menu at the top right.',
+                       'Tap <strong>Install app</strong> (or <strong>Add to Home screen</strong>, then <strong>Install</strong>).'],
+    'android-samsung': ['Tap the <strong>☰</strong> menu at the bottom.', 'Tap <strong>Add page to</strong>, then <strong>Home screen</strong>.'],
+    'android-firefox': ['Tap the <strong>⋮</strong> menu.', 'Tap <strong>Add to Home screen</strong> (or <strong>Install</strong>).'],
+    'desktop-chrome': ['Click the <strong>install icon</strong> at the right end of the address bar (a screen with a down arrow).',
+                       'Or open the <strong>⋮</strong> menu, then <strong>Cast, save and share</strong> → <strong>Install page as app</strong>.'],
+    'desktop-edge': ['Click the <strong>App available</strong> icon at the right end of the address bar.',
+                     'Or open the <strong>…</strong> menu, then <strong>Apps</strong> → <strong>Install this site as an app</strong>.'],
+    'desktop-safari': ['In the menu bar, choose <strong>File</strong> → <strong>Add to Dock</strong> (macOS Sonoma or later).'],
+    'desktop-firefox': ['Firefox on a computer can’t install websites as apps.',
+                        'Open this page in <strong>Chrome</strong> or <strong>Edge</strong> and install it from there, or bookmark it.'],
+    'other': ['Open your browser’s menu and look for <strong>Install app</strong> or <strong>Add to Home screen</strong>.',
+              'If there isn’t one, open this page in Chrome, Edge or (on iPhone) Safari.'],
+};
+
+function isInstalledApp() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: minimal-ui)').matches
+        || navigator.standalone === true;
+}
+
+function showInstallHelp() {
+    let modal = document.getElementById('installHelp');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'installHelp';
+        modal.className = 'modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'installHelpTitle');
+        document.body.appendChild(modal);
+        modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-install-close]')) closeInstallHelp(); });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('active')) closeInstallHelp(); });
+    }
+    const platform = installPlatform();
+    const insecure = !window.isSecureContext;
+    const steps = insecure ? [
+        'This page was opened on a plain <strong>http://</strong> address, and browsers only install apps from secure <strong>https://</strong> addresses.',
+        `Open <strong>${escapeHtml('https://' + location.host + location.pathname)}</strong> instead, then choose Install app again.`,
+    ] : INSTALL_STEPS[platform];
+    modal.innerHTML = `
+        <div class="modal-dialog install-help">
+            <div class="modal-head">
+                <div class="modal-icon"><svg class="icon icon-lg" aria-hidden="true"><use href="#i-download"/></svg></div>
+                <div class="modal-title" id="installHelpTitle">${insecure ? 'Installing needs a secure address' : 'Install AI Humanizer'}</div>
+                <p class="modal-desc">${insecure ? 'The app can’t be installed from this address.'
+                    : 'It opens in its own window, like any other app, with a home-screen or desktop icon.'}</p>
+            </div>
+            <div class="modal-body">
+                <ol class="install-steps">${steps.map(s => `<li>${s}</li>`).join('')}</ol>
+                ${!insecure && ['desktop-chrome', 'desktop-edge', 'android-chrome'].includes(platform) ? `
+                <p class="hint">No install option? You may have dismissed it earlier, or the app is already installed: look for AI Humanizer in your apps.</p>` : ''}
+            </div>
+            <div class="modal-foot"><button class="btn btn-primary" type="button" data-install-close>Got it</button></div>
+        </div>`;
+    requestAnimationFrame(() => modal.classList.add('active'));
+    modal.querySelector('[data-install-close]').focus();
+}
+
+function closeInstallHelp() {
+    const modal = document.getElementById('installHelp');
+    if (modal) modal.classList.remove('active');
+}
+
 (() => {
     // Service workers need HTTPS (or localhost); the worker keeps an offline page and the app shell
-    const secure = location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname);
-    if ('serviceWorker' in navigator && secure) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+        const register = () => navigator.serviceWorker.register('/sw.js').catch(() => {});
+        if (document.readyState === 'complete') register(); else window.addEventListener('load', register);
     }
     const buttons = () => document.querySelectorAll('[data-install]');
+    // The menu and phone-menu entries are always there (unless this already is the installed app): with the
+    // browser's own prompt where it has one, else with the steps for this browser. The top-bar button shows only
+    // when a one-click prompt is ready
+    const show = () => {
+        buttons().forEach(b => { b.hidden = isInstalledApp() || (b.classList.contains('install-btn') && !installPrompt); });
+        const card = document.getElementById('installCard');     // the dashboard's "Use it like an app"
+        if (card) card.hidden = isInstalledApp();
+    };
+    show();
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         installPrompt = e;
-        buttons().forEach(b => { b.hidden = false; });
+        show();
     });
     window.addEventListener('appinstalled', () => {
         installPrompt = null;
         buttons().forEach(b => { b.hidden = true; });
+        closeInstallHelp();
         toast('Installed. Open AI Humanizer from your home screen or app list.');
     });
     document.addEventListener('click', async (e) => {
         const button = e.target.closest('[data-install]');
-        if (!button || !installPrompt) return;
+        if (!button) return;
         closeMenus();
-        installPrompt.prompt();
-        const { outcome } = await installPrompt.userChoice.catch(() => ({}));
-        if (outcome === 'accepted') buttons().forEach(b => { b.hidden = true; });
+        const burger = document.querySelector('[data-sheet-open]');
+        if (button.closest('#navSheet') && burger) burger.click();     // close the phone menu first
+        if (!installPrompt) {
+            showInstallHelp();
+            return;
+        }
+        const prompt = installPrompt;
         installPrompt = null;
+        prompt.prompt();
+        const { outcome } = await prompt.userChoice.catch(() => ({}));
+        if (outcome !== 'accepted') toast('Not installed. You can install it any time from this menu.');
+        show();
     });
 })();
 
