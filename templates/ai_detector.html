@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon %}
+{% from '_ad.html' import ad_spot with context %}
 {% set active_page = 'ai-detector' %}
 
 {% block title %}Free AI Detector: Check if Text Is AI-Written · {{ site_name }}{% endblock %}
@@ -71,8 +72,9 @@
 
     <p class="hint tool-limits">
         {% if limits.level == 'guest' %}Up to {{ '{:,}'.format(limits.words) }} words per check without an account. <a class="text-link" href="/signup?next=/ai-detector">Sign up free</a> for {{ '{:,}'.format(limits.free_words) }} words per check ({{ limits.free_daily }} checks a day).
-        {% elif limits.level == 'free' %}Up to {{ '{:,}'.format(limits.words) }} words per check, {{ limits.daily }} checks a day. Editor Pro and the free student plan allow {{ '{:,}'.format(limits.pro_words) }} words and {{ limits.pro_daily }} checks a day. <a class="text-link" href="/pricing#editor">See plans</a>
-        {% else %}Up to {{ '{:,}'.format(limits.words) }} words per check, {{ limits.daily }} checks a day.{% endif %}
+        {% elif limits.level == 'free' %}Up to {{ '{:,}'.format(limits.words) }} words per check, {{ limits.daily }} checks a day. Pro allows {{ '{:,}'.format(limits.pro_words) }} words with no daily limit (the free student plan: {{ limits.pro_daily }} checks a day). <a class="text-link" href="/pricing#pro">See plans</a>
+        {% elif limits.daily %}Up to {{ '{:,}'.format(limits.words) }} words per check, {{ limits.daily }} checks a day.
+        {% else %}Up to {{ '{:,}'.format(limits.words) }} words per check, with no daily limit.{% endif %}
     </p>
 
     <section class="card accuracy-card reveal">
@@ -90,6 +92,8 @@
         </div>
         <p class="hint">The ChatGPT answers are real conversations (GPT-3.5 and GPT-4, from the WildChat collection) that played no part in building or tuning the detector; before our December 2026 update it caught {{ cal.chat_caught_before }}% of them. The other AI texts come from ChatGPT, Claude 3.5, GPT-4o, Gemini 1.5, Llama 3, Mistral and DeepSeek-V3. Newer models, heavily edited AI text and very short answers can still slip through. English only; texts under {{ min_words }} words aren't checked.</p>
     </section>
+
+    {{ ad_spot('in_page') }}
 
     <section class="tool-about" aria-labelledby="aboutHeading">
         <h2 class="sr-only" id="aboutHeading">About the AI detector</h2>
@@ -116,7 +120,7 @@
     {'q': 'Can it tell if ChatGPT wrote a text?',
      'a': 'It estimates how likely it is that a text was written by an AI model such as ChatGPT, Claude or Gemini. In our test it marked ' ~ cal.chat_caught ~ '% of ' ~ cal.chat_texts ~ ' real ChatGPT answers it had never seen as likely AI, and ' ~ cal.ai_caught ~ '% of AI-written texts overall, while wrongly flagging ' ~ cal.human_flagged ~ '% of human-written ones. It can be wrong, so treat the result as a signal, not proof.'},
     {'q': 'How many words does it need?',
-     'a': 'At least ' ~ min_words ~ ' words; longer texts give steadier results. You can check up to ' ~ '{:,}'.format(limits.guest_words) ~ ' words at a time without an account, ' ~ '{:,}'.format(limits.free_words) ~ ' with a free account and ' ~ '{:,}'.format(limits.pro_words) ~ ' with Editor Pro or the student plan.'},
+     'a': 'At least ' ~ min_words ~ ' words; longer texts give steadier results. You can check up to ' ~ '{:,}'.format(limits.guest_words) ~ ' words at a time without an account, ' ~ '{:,}'.format(limits.free_words) ~ ' with a free account and ' ~ '{:,}'.format(limits.pro_words) ~ ' with Pro or the student plan.'},
     {'q': 'Can I use it to prove that someone cheated?',
      'a': 'No. No detector can prove who wrote a text. Formal, formulaic or heavily edited human writing can score high, and edited AI text can score low. Use the result as a reason to look closer and talk to the writer, never as the only evidence.'},
     {'q': 'Is my text stored?',

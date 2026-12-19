@@ -9,6 +9,7 @@
     <link rel="canonical" href="{{ canonical_url }}">
     {% if site.google_site_verification %}<meta name="google-site-verification" content="{{ site.google_site_verification }}">{% endif %}
     {% if site.bing_site_verification %}<meta name="msvalidate.01" content="{{ site.bing_site_verification }}">{% endif %}
+    {% if ads.client %}<meta name="google-adsense-account" content="{{ ads.client }}">{% endif %}
 
     <!-- Social previews -->
     {% set share_image = site_url ~ (site_image('og-image') or asset('img/og-image.png')) %}
@@ -56,9 +57,16 @@
                                email=contact_email, phone=contact_phone, legal_name=business_name,
                                same_as=site.social | map(attribute='url') | list, description=site.meta_description),
               seo.website(site_url, site_name, site.tagline)) }}
+    {% if ads.show(active_page | default('')) %}
+    <!-- Google AdSense (ads.py): only on pages with ads, never for Pro. It also runs Auto ads and Google's consent
+         message for Europe and the UK, as set up in AdSense -->
+    <link rel="preconnect" href="https://pagead2.googlesyndication.com" crossorigin>
+    <link rel="preconnect" href="https://googleads.g.doubleclick.net" crossorigin>
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ ads.client }}" crossorigin="anonymous"></script>
+    {% endif %}
     {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}{% if active_page is defined and active_page in sidebar_pages %} has-sidebar{% endif %}">
+<body class="{% block body_class %}{% endblock %}{% if active_page is defined and active_page in sidebar_pages %} has-sidebar{% endif %}{% if ads.show(active_page | default('')) %} has-ads{% endif %}">
     {% include '_icons.html' %}
     {% block body %}{% endblock %}
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>

@@ -250,7 +250,7 @@ def build(base_url, *, tones, max_text, max_batch_items, max_batch_chars, deep_r
                 '202': dict(_json(_ref('Job')), description='Started in the background (background: true).',
                             headers=dict(QUOTA_HEADERS, Location={'schema': {'type': 'string'}})),
                 '400': _error('Invalid parameters, a text too long, or Deep Rewrite not installed.'),
-                '402': _error('No API plan or pay-as-you-go requests left (code plan_required).'),
+                '402': _error('No Pro plan requests or pay-as-you-go requests left (code plan_required).'),
                 '409': _error('Another background job of this account is still running (code job_running).'),
                 '500': _error('Processing failed (the request is given back).'),
                 '503': dict(_error('The rewriting models are busy (code models_busy; not charged).'), headers=RETRY_AFTER),
@@ -387,7 +387,7 @@ def _check_paths(checks, common_errors, job_lifetime):
     job_response = dict(_json(_ref('Job')), description='Started in the background: poll status_url.',
                         headers=dict(QUOTA_HEADERS, Location={'schema': {'type': 'string'}}))
     check_errors = {
-        '402': _error('No API plan or pay-as-you-go requests left (code plan_required).'),
+        '402': _error('No Pro plan requests or pay-as-you-go requests left (code plan_required).'),
         '409': _error('Another background job of this account is still running (code job_running; not charged).'),
         '503': dict(_error('The checker is busy (code busy) or switched off (code tool_disabled); not charged.'),
                     headers=RETRY_AFTER),

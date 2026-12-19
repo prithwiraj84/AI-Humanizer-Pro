@@ -46,6 +46,8 @@ GROUPS = [
     ('seo', 'Search engines and AI', 'Verification codes, and whether search engines and AI assistants may read the site.'),
     ('limits', 'Limits', 'Free words, referral bonuses, the API trial and the checkers. Changes apply at once.'),
     ('features', 'Features', 'Turn parts of the site on or off.'),
+    ('ads', 'Ads (Google AdSense)', 'Ads for visitors, free accounts and students. Pro and the old paid plans never see '
+                                    'ads; admins see test ads that never count.'),
 ]
 
 SINGLE_LINE = re.compile(r'^[^\x00-\x1f\x7f]*$')
@@ -86,7 +88,8 @@ def _checker_limits():
                                               ('daily', 'free', 'PLAGIARISM_DAILY_FREE', 3), ('daily', 'pro', 'PLAGIARISM_DAILY_PRO', 30)]),
     ]:
         for what, level, env, default in levels:
-            who = {'guest': 'not signed in', 'free': 'free accounts', 'pro': 'Editor Pro, students and API'}[level]
+            who = {'guest': 'not signed in', 'free': 'free accounts',
+                   'pro': 'students' if what == 'daily' else 'Pro, students and API'}[level]
             label = f"{name}: {'words per check' if what == 'words' else 'checks a day'}, {who}"
             rows.append((f'{kind}_{level}_{what}', label, env, default))
     return rows
@@ -195,6 +198,28 @@ def _settings():
     for tool in TOOLS:
         items.append(S(f"tool_{tool['id'].replace('-', '_')}", tool['name'], 'features', kind='bool', default=True,
                        help='Off: removed from the menus and the sitemap; its page and API answer "unavailable".'))
+    slot = re.compile(r'^(\d{6,20})?$')
+    items += [
+        # Ads (ads.py)
+        S('ads_enabled', 'Show ads', 'ads', kind='bool', default=False,
+          help='Turn on once AdSense has approved the site. Needs the publisher ID below.'),
+        S('adsense_client', 'AdSense publisher ID', 'ads', env='ADSENSE_CLIENT', max_len=23, placeholder='ca-pub-0000000000000000',
+          pattern=re.compile(r'^(ca-pub-\d{16})?$'), pattern_error='It looks like ca-pub- followed by 16 digits.',
+          help='From AdSense (Account -> Account information). Adds the verification tag to every page and makes /ads.txt.'),
+        S('ads_slot_in_page', 'Ad unit: in page', 'ads', max_len=20, pattern=slot, pattern_error='Use the digits of data-ad-slot.',
+          help='The data-ad-slot number of a responsive display ad unit. Empty: only Auto ads.'),
+        S('ads_slot_end', 'Ad unit: end of page', 'ads', max_len=20, pattern=slot, pattern_error='Use the digits of data-ad-slot.',
+          help='For the spots near the end of a page (before the questions). Empty uses the in-page unit.'),
+        S('ads_home', 'Home page (2 spots)', 'ads', kind='bool', default=True),
+        S('ads_humanizer', 'AI Humanizer (1 spot, below the editor)', 'ads', kind='bool', default=True),
+        S('ads_tools', 'Tool pages (2 spots: below the tool, before the questions)', 'ads', kind='bool', default=True),
+        S('ads_docs', 'API docs (2 spots)', 'ads', kind='bool', default=True),
+        S('ads_dashboard', 'Dashboard (1 spot, at the bottom)', 'ads', kind='bool', default=True),
+        S('ads_students', 'Show ads to students', 'ads', kind='bool', default=True,
+          help='Off: the free student plan has no ads either.'),
+        S('ads_txt_extra', 'More ads.txt lines', 'ads', kind='textarea', max_len=2000,
+          help='Only if another ad network asks for its own line. Google\'s line is added for you.'),
+    ]
     return items
 
 

@@ -8,7 +8,9 @@ Renew: {{ dashboard_url }}
 {% else %}Your Editor Pro plan ends on {{ end_date }}
 
 Hi {{ username }}, your Editor Pro plan (unlimited AI Humanizer words and higher checker limits) ends on {{ end_date }}.
-After that your account goes back to the free daily words. Renewing before then adds to your remaining days.
+After that your account goes back to the free daily words, with ads.
+Editor Pro is no longer sold. Pro replaces it: unlimited AI Humanizer words and checks, no ads, and the API too.
+Buying Pro before then adds to your remaining days.
 
-Renew: {{ pricing_url }}
+See Pro: {{ pricing_url }}
 {% endif %}

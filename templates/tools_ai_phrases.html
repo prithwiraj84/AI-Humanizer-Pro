@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon %}
+{% from '_ad.html' import ad_spot with context %}
 {% set active_page = 'ai-phrases' %}
 
 {% block title %}Free AI Phrase Checker: Spot AI Wording · {{ site_name }}{% endblock %}
@@ -65,6 +66,8 @@
             <div class="kind-chips" id="kindChips"></div>
         </div>
     </section>
+
+    {{ ad_spot('in_page') }}
 
     <section class="tool-about" aria-labelledby="aboutHeading">
         <h2 class="sr-only" id="aboutHeading">About the AI phrase checker</h2>

@@ -1,5 +1,7 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon, logo %}
+{% from '_ad.html' import ad_spot with context %}
+{% set active_page = 'home' %}
 {% set logged_in = session.get('user_id') %}
 {% set base_url = request.url_root %}
 
@@ -18,12 +20,12 @@
     {'q': 'How much text can I submit?',
      'a': 'Up to 20,000 characters per request, in the AI Humanizer and through the API.'},
     {'q': 'Can I use it from my own app?',
-     'a': 'Yes. The REST API is a paid add-on with affordable 30-day plans priced for your region, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to /humanize. The API docs have examples in cURL, Python, Node.js and PHP.',
-     'html': 'Yes. The REST API is a paid add-on with affordable 30-day plans <a href="/pricing" style="color: var(--accent-ink); font-weight: 500;">priced for your region</a>, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to <code class="inline">/humanize</code>. The <a href="/docs" style="color: var(--accent-ink); font-weight: 500;">API docs</a> have examples in cURL, Python, Node.js and PHP.'},
+     'a': 'Yes. The REST API is part of the Pro plan, priced for your region, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to /humanize. The API docs have examples in cURL, Python, Node.js and PHP.',
+     'html': 'Yes. The REST API is part of the Pro plan, <a href="/pricing#pro" style="color: var(--accent-ink); font-weight: 500;">priced for your region</a>, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to <code class="inline">/humanize</code>. The <a href="/docs" style="color: var(--accent-ink); font-weight: 500;">API docs</a> have examples in cURL, Python, Node.js and PHP.'},
     {'q': 'Is the AI Humanizer free?',
      'a': ('Yes. Every account gets ' ~ '{:,}'.format(free_daily_words) ~ ' free words a day in the AI Humanizer, plus ' ~
-           '{:,}'.format(referrer_bonus_words) ~ ' bonus words for each friend you invite who confirms their email. An API plan makes it unlimited.')
-          if free_daily_words else 'Yes. Rewriting text in the AI Humanizer is free with an account. Only the REST API, for use from your own apps, needs a plan.'},
+           '{:,}'.format(referrer_bonus_words) ~ ' bonus words for each friend you invite who confirms their email. Pro makes it unlimited' ~ (', with no ads.' if ads.on else '.'))
+          if free_daily_words else 'Yes. Rewriting text in the AI Humanizer is free with an account. Only the REST API, for use from your own apps, needs Pro or pay-as-you-go requests.'},
     {'q': 'Are there free tools without an account?',
      'a': 'Yes. The AI phrase checker highlights phrases that sound machine-written and suggests plainer ones, and the word counter shows words, characters, reading and speaking time, readability and keyword density. Both are free and need no sign-up.'},
 ] %}
@@ -249,6 +251,8 @@
         </div>
     </section>
 
+    {{ ad_spot('in_page', 'container') }}
+
     <!-- FREE TOOLS -->
     <section class="lp-section lp-tools" id="tools">
         <div class="container">
@@ -391,13 +395,15 @@
             <div class="lp-head sr">
                 <span class="eyebrow">Pricing</span>
                 <h2 class="lp-title">Plans that <em>fit your budget</em>.</h2>
-                <p class="lede">The AI Humanizer is free, Editor Pro makes it unlimited, and students get it free. Developers can call the API from their own apps, with plans priced for where you are.</p>
+                <p class="lede">The AI Humanizer is free{{ ' with ads' if ads.on }}. Pro makes everything unlimited, adds the API for your own apps{{ ' and removes ads' if ads.on }}, priced for where you are. Students get a free year.</p>
             </div>
             <div class="sr">
                 {% include '_pricing_cards.html' %}
             </div>
         </div>
     </section>
+
+    {{ ad_spot('end', 'container') }}
 
     <!-- FAQ -->
     <section class="lp-section" id="faq" style="padding-top: 24px;">

@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon %}
+{% from '_ad.html' import ad_spot with context %}
 {% set active_page = 'plagiarism' %}
 {% set signed_in = session.get('user_id') is not none %}
 
@@ -24,7 +25,7 @@
         <div class="plag-signin-icon">{{ icon('file-search', 'icon-lg') }}</div>
         <div>
             <div class="stat-title">Sign in to check for plagiarism</div>
-            <p class="muted">Free accounts get {{ all_limits.free_daily }} checks a day of up to {{ '{:,}'.format(all_limits.free_words) }} words. Editor Pro and the free student plan get {{ all_limits.pro_daily }} a day of up to {{ '{:,}'.format(all_limits.pro_words) }} words.</p>
+            <p class="muted">Free accounts get {{ all_limits.free_daily }} checks a day of up to {{ '{:,}'.format(all_limits.free_words) }} words. Pro checks up to {{ '{:,}'.format(all_limits.pro_words) }} words with no daily limit; the free student plan, {{ all_limits.pro_daily }} a day.</p>
         </div>
         <div class="plag-signin-actions">
             <a class="btn btn-secondary" href="/login?next=/plagiarism-checker">Sign in</a>
@@ -70,7 +71,7 @@
                     <span class="switch-text"><strong>Save fingerprints of this text</strong><small>Only hashes, never the text, so later copies are found</small></span></label>
             </div>
             <div class="pane-foot">
-                <span class="hint" id="quotaHint">{{ used_today }} of {{ limits.daily }} checks used today</span>
+                <span class="hint" id="quotaHint">{% if limits.daily %}{{ used_today }} of {{ limits.daily }} checks used today{% else %}No daily limit{% endif %}</span>
                 <button class="btn btn-primary" type="button" id="plagBtn">{{ icon('file-search') }}<span>Check for plagiarism</span></button>
             </div>
             <div class="plag-progress" id="plagProgress" hidden><div class="plag-progress-bar"><i id="plagBar"></i></div><span id="plagStage">Starting…</span></div>
@@ -110,6 +111,8 @@
     </section>
     {% endif %}
 
+    {{ ad_spot('in_page') }}
+
     <section class="tool-about" aria-labelledby="aboutHeading">
         <h2 class="sr-only" id="aboutHeading">About the plagiarism checker</h2>
         <div class="tool-notes">
@@ -143,7 +146,7 @@
     {'q': 'Is a high score proof of plagiarism?',
      'a': 'No. Quotations, references and common phrases can match. Look at each highlighted passage and its source before drawing a conclusion.'},
     {'q': 'Do I need an account?',
-     'a': 'Yes, a free one. It checks up to ' ~ '{:,}'.format(limits.free_words) ~ ' words, ' ~ limits.free_daily ~ ' times a day; Editor Pro and the student plan allow ' ~ '{:,}'.format(limits.pro_words) ~ ' words and ' ~ limits.pro_daily ~ ' checks a day.'},
+     'a': 'Yes, a free one. It checks up to ' ~ '{:,}'.format(limits.free_words) ~ ' words, ' ~ limits.free_daily ~ ' times a day. Pro allows ' ~ '{:,}'.format(limits.pro_words) ~ ' words with no daily limit, and the free student plan ' ~ limits.pro_daily ~ ' checks a day.'},
     {'q': 'What happens to my text?',
      'a': 'The report, with your text, stays in your history for ' ~ history_days ~ ' days, and you can delete it sooner. Unless you untick "Save fingerprints", one-way fingerprints are kept so later checks on this site can find copies; they cannot be turned back into text.'},
   ] %}{% include '_tool_faq.html' %}{% endwith %}
@@ -268,7 +271,7 @@
                     : p < 0.8 ? 'Comparing with documents checked here…' : 'Searching the paper index…'),
             });
             usedToday += 1;
-            document.getElementById('quotaHint').textContent = `${usedToday} of ${DAILY} checks used today`;
+            if (DAILY) document.getElementById('quotaHint').textContent = `${usedToday} of ${DAILY} checks used today`;
             showReport(result, result.text);
             loadHistory();
         } catch (e) {

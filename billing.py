@@ -2,16 +2,16 @@
 API plans, top-ups, coupons, referrals, regional pricing and Razorpay payments.
 
 What can be bought
-  - Plans (Starter, Pro) for 30 days, or for a year at the price of 10 months.
-    Each purchase adds the plan's requests; unused requests and remaining days carry over
-    while a plan is active. Business is no longer sold ('on_sale': False): existing Business
-    plans and their auto-renewals keep working, but it can't be bought or renewed by hand.
-  - Pay as you go (top-ups): extra requests that never expire. They're used once the plan's
-    requests run out (or the plan ends), so occasional users don't need a plan at all.
-  - Editor Pro: unlimited words in the web editor, for 30 days or a year (at the price of 10 months).
-    Separate from API plans. Its monthly price per region is set on the admin page (settings
-    table); until one is set, Editor Pro isn't offered. Verified students get the same plan free
-    for a year (students.py); both live in editor_plans.
+  - Pro (PLANS['pro_all'], a "bundle"), for 30 days or a year at the price of 10 months: unlimited AI Humanizer
+    words and checks on the website, no ads, and 30,000 API requests a month (a yearly plan adds 360,000 at once).
+    One purchase grants both parts: the API plan (api_subscriptions) and the website plan (editor_plans, source
+    'paid'). Unused requests and remaining days carry over while a plan is active. Its monthly price per region is
+    set on the admin page; until then it costs what API Pro did.
+  - Pay as you go (top-ups): extra API requests that never expire. They're used once the plan's requests run out (or
+    the plan ends), so occasional API users don't need a plan at all. They don't change the website's limits or ads.
+  - No longer sold ('on_sale': False): the API plans Starter, Pro and Business, and Editor Pro (unlimited words in
+    the web editor). Existing ones and their auto-renewals keep working until they end or are cancelled.
+    Verified students get the website plan free for a year (students.py); it lives in editor_plans too.
 New accounts get a small one-time trial so developers can test their integration. The web
 editor has free words every day (engage.py).
 
@@ -27,8 +27,8 @@ Payment flows
     the browser closes first; fulfilment is idempotent, so a purchase is granted exactly once.
   - Auto-renewal (optional, rupee plans only, RAZORPAY_AUTOPAY=1): a Razorpay Subscription
     charges the card or UPI AutoPay mandate every cycle, and each `subscription.charged`
-    webhook grants one cycle. Needs Subscriptions enabled on the Razorpay account. An account
-    can have one for its API plan and one for Editor Pro ("families").
+    webhook grants one cycle. Needs Subscriptions enabled on the Razorpay account. Families: 'pro' (Pro), and,
+    for plans no longer sold, 'api' and 'editor'.
 
 After a purchase is committed, the functions in `on_paid` run (the app uses them to issue the
 invoice and email the receipt).
@@ -57,12 +57,15 @@ REMINDER_WINDOW = timedelta(days=3)  # email a reminder this long before a plan 
 QUOTA_WARNING_PERCENT = 80          # email a warning when this share of the requests is used
 MIN_CHARGE = 100                     # Razorpay's minimum: ₹1.00 / $1.00, in paise / cents
 
-# Requests per 30 days. "best" marks the plan highlighted as best value.
+# API requests per 30 days. Only Pro is sold; the old API plans are kept so existing plans, renewals, invoices and
+# refunds still work.
+PRO_PLAN = 'pro_all'
 PLANS = {
-    'starter': {'name': 'Starter', 'requests': 5_000, 'blurb': 'For side projects and prototypes.'},
-    'pro': {'name': 'Pro', 'requests': 30_000, 'blurb': 'For apps in production.', 'best': True},
-    # No longer sold: kept so existing plans, renewals, invoices and refunds still work
-    'business': {'name': 'Business', 'requests': 150_000, 'blurb': 'For products with steady traffic.', 'on_sale': False},
+    'starter': {'name': 'API Starter (old plan)', 'requests': 5_000, 'blurb': 'For side projects and prototypes.', 'on_sale': False},
+    'pro': {'name': 'API Pro (old plan)', 'requests': 30_000, 'blurb': 'For apps in production.', 'on_sale': False},
+    'business': {'name': 'API Business (old plan)', 'requests': 150_000, 'blurb': 'For products with steady traffic.', 'on_sale': False},
+    PRO_PLAN: {'name': 'Pro', 'requests': 30_000, 'blurb': 'Everything unlimited on the website, the API, and no ads.',
+               'best': True, 'bundle': True},
 }
 TOPUP_LABEL = 'Pay as you go'
 
@@ -78,9 +81,11 @@ PLAN_PERIOD = CYCLES['monthly']['period']
 TOPUP_ID = 'topup'
 TOPUP_REQUESTS = 2_000
 
-# Editor Pro: unlimited editor words (kind 'editor'); its price comes from the admin page
+# Editor Pro (no longer sold): unlimited editor words (kind 'editor'); its price came from the admin page
 EDITOR_PLAN = 'editor_pro'
 EDITOR_NAME = 'Editor Pro'
+EDITOR_ON_SALE = False
+PRO_NAME = PLANS[PRO_PLAN]['name']
 EDITOR_REMINDER_WINDOW = timedelta(days=3)
 
 # Referral program: credits for both sides when a referred account makes its first purchase
@@ -89,7 +94,8 @@ REFERRED_CREDITS = 500
 REFERRAL_REWARD_LIMIT = 50   # rewarded referrals per referrer
 CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # no 0/O or 1/I lookalikes
 
-# Prices in the currency's smallest unit (paise / cents): a 30-day plan, or one top-up
+# Prices in the currency's smallest unit (paise / cents): a 30-day plan, or one top-up. Pro's default is API Pro's
+# price; the admin page can set another per region.
 PRICE_TIERS = {
     'india': {'currency': 'INR', 'prices': {'starter': 9900, 'pro': 29900, 'business': 99900, TOPUP_ID: 5900}},
     'lower': {'currency': 'USD', 'prices': {'starter': 100, 'pro': 299, 'business': 899, TOPUP_ID: 100}},
@@ -105,10 +111,18 @@ def _build_products():
         for cycle_id, cycle in CYCLES.items():
             product_id = plan_id if cycle_id == 'monthly' else f'{plan_id}_{cycle_id}'
             requests_ = plan['requests'] * cycle['months']
+            if plan.get('bundle'):
+                products[product_id] = {
+                    'id': product_id, 'kind': 'bundle', 'plan': plan_id, 'cycle': cycle_id, 'requests': requests_,
+                    'name': f"{plan['name']} plan, {cycle['label']}",
+                    'description': f"{plan['name']} plan: unlimited AI Humanizer and checks, no ads, {requests_:,} API "
+                                   f"requests, {cycle['label']}",
+                }
+                continue
             products[product_id] = {
                 'id': product_id, 'kind': 'plan', 'plan': plan_id, 'cycle': cycle_id, 'requests': requests_,
-                'name': f"{plan['name']} plan, {cycle['label']}",
-                'description': f"{plan['name']} API plan: {requests_:,} requests, {cycle['label']}",
+                'name': f"{plan['name']}, {cycle['label']}",
+                'description': f"{plan['name'].replace(' (old plan)', '')} plan: {requests_:,} requests, {cycle['label']}",
             }
     products[TOPUP_ID] = {
         'id': TOPUP_ID, 'kind': 'topup', 'plan': None, 'cycle': None, 'requests': TOPUP_REQUESTS,
@@ -119,7 +133,7 @@ def _build_products():
         product_id = EDITOR_PLAN if cycle_id == 'monthly' else f'{EDITOR_PLAN}_{cycle_id}'
         products[product_id] = {
             'id': product_id, 'kind': 'editor', 'plan': EDITOR_PLAN, 'cycle': cycle_id, 'requests': 0,
-            'name': f"{EDITOR_NAME}, {cycle['label']}",
+            'name': f"{EDITOR_NAME} (old plan), {cycle['label']}",
             'description': f"{EDITOR_NAME}: unlimited editor words, {cycle['label']}",
         }
     return products
@@ -234,6 +248,36 @@ def set_editor_price(conn, tier, amount):
     _editor_prices['at'] = float('-inf')
 
 
+_pro_prices = {'at': float('-inf'), 'prices': {}}
+
+
+def pro_prices():
+    """Pro's monthly price per pricing tier (smallest currency unit): what the admin page set, else API Pro's price.
+    Read again at most every 30 seconds (and at once after a change here)."""
+    if time.monotonic() - _pro_prices['at'] > 30:
+        prices = {tier: info['prices']['pro'] for tier, info in PRICE_TIERS.items()}
+        conn = db.connect()
+        try:
+            for tier in PRICE_TIERS:
+                value = db.get_setting(conn, f'pro_price_{tier}')
+                if value and value.isdigit() and int(value) >= MIN_CHARGE:
+                    prices[tier] = int(value)
+        finally:
+            conn.close()
+        _pro_prices.update(at=time.monotonic(), prices=prices)
+    return dict(_pro_prices['prices'])
+
+
+def pro_price_is_default(tier):
+    return pro_prices()[tier] == PRICE_TIERS[tier]['prices']['pro']
+
+
+def set_pro_price(conn, tier, amount):
+    """Save Pro's monthly price for a tier (None goes back to the default); the caller commits."""
+    db.set_setting(conn, f'pro_price_{tier}', amount)
+    _pro_prices['at'] = float('-inf')
+
+
 def price_for(product_id, tier):
     """A product's price for a pricing tier, or None for Editor Pro where no price is set."""
     product = PRODUCTS[product_id]
@@ -243,12 +287,19 @@ def price_for(product_id, tier):
     if product['kind'] == 'editor':
         monthly = editor_prices().get(tier)
         return monthly * CYCLES[product['cycle']]['price_months'] if monthly else None
+    if product['kind'] == 'bundle':
+        return pro_prices()[tier] * CYCLES[product['cycle']]['price_months']
     return prices[product['plan']] * CYCLES[product['cycle']]['price_months']
 
 
+FAMILIES = ('pro', 'api', 'editor')
+
+
 def family_of(product_id):
-    """Which auto-renewal family a product belongs to: 'editor' (Editor Pro) or 'api'."""
-    return 'editor' if PRODUCTS.get(product_id, {}).get('kind') == 'editor' else 'api'
+    """Which auto-renewal family a product belongs to: 'pro' (Pro), or for plans no longer sold 'editor' (Editor Pro)
+    or 'api' (the API plans)."""
+    kind = PRODUCTS.get(product_id, {}).get('kind')
+    return 'pro' if kind == 'bundle' else 'editor' if kind == 'editor' else 'api'
 
 
 def family_products(family):
@@ -260,14 +311,29 @@ def product_name(product_id):
 
 
 def on_sale(product_id):
-    """False for products of a plan that is no longer sold (Business); existing holders keep it."""
+    """False for products of a plan that is no longer sold (the old API plans and Editor Pro); existing holders keep
+    them."""
     product = PRODUCTS.get(product_id)
-    return bool(product) and PLANS.get(product['plan'], {}).get('on_sale', True)
+    if not product:
+        return False
+    if product['kind'] == 'editor':
+        return EDITOR_ON_SALE
+    return PLANS.get(product['plan'], {}).get('on_sale', True)
 
 
 def sale_plans():
-    """Ids of the API plans that can be bought, in display order."""
-    return [plan_id for plan_id, plan in PLANS.items() if plan.get('on_sale', True)]
+    """Ids of the API-only plans that can be bought, in display order (none since Pro took their place)."""
+    return [plan_id for plan_id, plan in PLANS.items() if plan.get('on_sale', True) and not plan.get('bundle')]
+
+
+def has_paid_plan(conn, user_id, now):
+    """Pro, or an old paid plan still running (an API plan, Editor Pro, or a plan an admin gave): no ads.
+    Students, the free trial and pay-as-you-go requests alone don't count."""
+    editor = editor_plan(conn, user_id, now)
+    if editor and editor['source'] in ('paid', 'admin'):
+        return True
+    sub = conn.execute('SELECT plan_id, period_end FROM api_subscriptions WHERE user_id = ?', (user_id,)).fetchone()
+    return bool(sub and sub['plan_id'] in PLANS and db.to_datetime(sub['period_end']) > now)
 
 
 def pricing_for(country_code, country_name=None):
@@ -275,7 +341,7 @@ def pricing_for(country_code, country_name=None):
     tier = tier_for_country(country_code)
     currency = PRICE_TIERS[tier]['currency']
     plans = []
-    for plan_id in sale_plans():
+    for plan_id in sale_plans():      # (none on sale today; kept for an API-only plan in the future)
         plan = PLANS[plan_id]
         amount = price_for(plan_id, tier)
         yearly = price_for(f'{plan_id}_yearly', tier)
@@ -291,21 +357,21 @@ def pricing_for(country_code, country_name=None):
                        'savings': format_price(amount * 12 - yearly, currency)},
         })
     topup = price_for(TOPUP_ID, tier)
-    editor = None
-    monthly = price_for(EDITOR_PLAN, tier)
-    if monthly:
-        yearly = price_for(f'{EDITOR_PLAN}_yearly', tier)
-        per_month = round(yearly / 1200) * 100 if currency == 'INR' else round(yearly / 12)
-        editor = {'id': EDITOR_PLAN, 'name': EDITOR_NAME, 'amount': monthly, 'price': format_price(monthly, currency),
-                  'yearly': {'id': f'{EDITOR_PLAN}_yearly', 'amount': yearly, 'price': format_price(yearly, currency),
-                             'per_month': format_price(per_month, currency),
-                             'savings': format_price(monthly * 12 - yearly, currency)}}
+    monthly = price_for(PRO_PLAN, tier)
+    yearly = price_for(f'{PRO_PLAN}_yearly', tier)
+    per_month = round(yearly / 1200) * 100 if currency == 'INR' else round(yearly / 12)
+    requests_ = PLANS[PRO_PLAN]['requests']
+    pro = {'id': PRO_PLAN, 'name': PRO_NAME, 'requests': requests_, 'amount': monthly, 'currency': currency,
+           'price': format_price(monthly, currency),
+           'yearly': {'id': f'{PRO_PLAN}_yearly', 'amount': yearly, 'price': format_price(yearly, currency),
+                      'per_month': format_price(per_month, currency), 'requests': requests_ * 12,
+                      'savings': format_price(monthly * 12 - yearly, currency)}}
     return {'country': country_code, 'country_name': country_name, 'tier': tier, 'currency': currency,
-            'plans': plans, 'enabled': is_enabled(), 'trial_requests': trial_requests(),
+            'plans': plans, 'pro': pro, 'enabled': is_enabled(), 'trial_requests': trial_requests(),
             'topup': {'id': TOPUP_ID, 'name': TOPUP_LABEL, 'requests': TOPUP_REQUESTS, 'amount': topup,
                       'price': format_price(topup, currency),
                       'per_1k': format_price(round(topup / TOPUP_REQUESTS * 1000), currency) if topup * 1000 >= TOPUP_REQUESTS else None},
-            'editor': editor, 'autopay': autopay_enabled() and currency == 'INR'}
+            'editor': None, 'autopay': autopay_enabled() and currency == 'INR'}
 
 # ==========================================
 #   COUPONS
@@ -320,14 +386,15 @@ class CouponError(PaymentError):
 
 
 class NotOnSale(PaymentError):
-    """The product can't be bought: no price in the buyer's region (Editor Pro before the admin sets one), or a
-    plan that is no longer sold (Business)."""
+    """The product can't be bought: a plan that is no longer sold (the old API plans and Editor Pro), or no price in
+    the buyer's region."""
 
 
 def _ensure_on_sale(product_id):
     if not on_sale(product_id):
-        name = PLANS[PRODUCTS[product_id]['plan']]['name']
-        raise NotOnSale(f'The {name} plan is no longer sold. Choose another plan, or buy {TOPUP_LABEL.lower()} requests.')
+        product = PRODUCTS[product_id]
+        name = EDITOR_NAME if product['kind'] == 'editor' else PLANS[product['plan']]['name'].replace(' (old plan)', '')
+        raise NotOnSale(f'The {name} plan is no longer sold. Choose {PRO_NAME}, or buy {TOPUP_LABEL.lower()} requests.')
 
 
 def normalize_code(code):
@@ -335,13 +402,15 @@ def normalize_code(code):
 
 
 def coupon_applies(applies_to, product_id):
-    """applies_to: comma-separated product ids and groups ('plans', 'monthly', 'yearly', 'topup', 'editor'); empty =
-    every API product. Editor Pro is only discounted by a coupon that names it ('editor' or its product id), so
-    coupons made before it existed don't apply to it."""
+    """applies_to: comma-separated product ids and groups ('pro', 'plans', 'monthly', 'yearly', 'topup', 'editor');
+    empty = everything except Editor Pro. Pro (which includes the website plan) also takes coupons that name
+    'editor'. Editor Pro is only discounted by a coupon that names it ('editor' or its product id)."""
     targets = {t.strip() for t in (applies_to or '').split(',') if t.strip()}
     product = PRODUCTS[product_id]
     if product['kind'] == 'editor':
         return bool(targets & {product_id, 'editor'})
+    if product['kind'] == 'bundle':
+        return not targets or bool(targets & {product_id, product['cycle'], 'plans', 'editor', 'pro'})
     if not targets:
         return True
     return bool(targets & {product_id, product['cycle'], 'plans' if product['kind'] == 'plan' else TOPUP_ID})
@@ -388,6 +457,9 @@ def coupon_info(code, user_id, now):
     plans = [p for p in sale_plans() if any(PRODUCTS[a]['plan'] == p for a in applies)]
     cycles = {PRODUCTS[a]['cycle'] for a in applies if PRODUCTS[a]['kind'] == 'plan'}
     parts = []
+    pro_cycles = {PRODUCTS[a]['cycle'] for a in applies if PRODUCTS[a]['kind'] == 'bundle'}
+    if pro_cycles:
+        parts.append(PRO_NAME + ('' if len(pro_cycles) > 1 else f" ({CYCLES[pro_cycles.pop()]['label']})"))
     if plans:
         names = 'all API plans' if len(plans) == len(sale_plans()) else \
             ' and '.join(filter(None, [', '.join(PLANS[p]['name'] for p in plans[:-1]), PLANS[plans[-1]]['name']])) + ' plans'
@@ -408,7 +480,7 @@ def quote(product_id, country_code, coupon_code=None, user_id=None, now=None):
     currency = PRICE_TIERS[tier]['currency']
     original = price_for(product_id, tier)
     if original is None:
-        raise NotOnSale(f"{EDITOR_NAME} isn't on sale in your region yet.")
+        raise NotOnSale("This plan isn't on sale in your region yet.")
     result = {'product': product_id, 'name': PRODUCTS[product_id]['name'], 'currency': currency,
               'original': original, 'amount': original, 'discount': 0, 'coupon': None, 'percent_off': 0}
     code = normalize_code(coupon_code)
@@ -590,7 +662,7 @@ def razorpay_plan_for(product_id, currency, amount):
 
 
 def live_autopay(conn, user_id, family='api', statuses=AUTOPAY_LIVE):
-    """The account's live auto-renewal in a family ('api' plans or 'editor' Pro), or None."""
+    """The account's live auto-renewal in a family ('pro', or the old 'api' plans and 'editor' Pro), or None."""
     products = family_products(family)
     return conn.execute(f'''SELECT * FROM autopay_subscriptions WHERE user_id = ? AND status IN ({",".join("?" * len(statuses))})
                               AND product_id IN ({",".join("?" * len(products))})
@@ -600,7 +672,7 @@ def live_autopay(conn, user_id, family='api', statuses=AUTOPAY_LIVE):
 def create_autopay(user_id, product_id, country_code, now):
     """Start a Razorpay Subscription for a plan; Checkout then sets up the card or UPI AutoPay mandate."""
     product = PRODUCTS.get(product_id)
-    if not product or product['kind'] not in ('plan', 'editor'):
+    if not product or product['kind'] not in ('plan', 'editor', 'bundle'):
         raise PaymentError('Auto-renewal is available for plans only.')
     _ensure_on_sale(product_id)
     tier = tier_for_country(country_code)
@@ -609,12 +681,15 @@ def create_autopay(user_id, product_id, country_code, now):
         raise PaymentError('Auto-renewal is available for payments in rupees only.')
     amount = price_for(product_id, tier)
     if amount is None:
-        raise NotOnSale(f"{EDITOR_NAME} isn't on sale in your region yet.")
+        raise NotOnSale("This plan isn't on sale in your region yet.")
 
     conn = db.connect()
     try:
         if live_autopay(conn, user_id, family_of(product_id)):
             raise PaymentError('Auto-renewal is already on. Turn it off first to switch plans.')
+        if product['kind'] == 'bundle' and any(live_autopay(conn, user_id, f) for f in ('api', 'editor')):
+            raise PaymentError(f"Your old plan still renews automatically. Turn its auto-renewal off on your dashboard "
+                               f"first (what you've paid for stays until it ends), then switch to {PRO_NAME}.")
     finally:
         conn.close()
 
@@ -757,6 +832,10 @@ def grant_product(conn, user_id, product_id, now, grace=timedelta(0)):
         add_credits(conn, user_id, product['requests'], now)
     elif product['kind'] == 'editor':
         grant_editor_plan(conn, user_id, now, CYCLES[product['cycle']]['period'], 'paid', product['cycle'], grace)
+    elif product['kind'] == 'bundle':
+        # Pro: the API plan and the website plan, for the same period
+        grant_plan(conn, user_id, product['plan'], now, product['cycle'], grace)
+        grant_editor_plan(conn, user_id, now, CYCLES[product['cycle']]['period'], 'paid', product['cycle'], grace)
     else:
         grant_plan(conn, user_id, product['plan'], now, product['cycle'], grace)
 
@@ -764,12 +843,13 @@ def grant_product(conn, user_id, product_id, now, grace=timedelta(0)):
 def revoke_product(conn, user_id, product_id, now):
     """Take back what a refunded purchase added, without going below what was already used."""
     product = PRODUCTS.get(product_id)
-    if product and product['kind'] == 'editor':
+    if product and product['kind'] in ('editor', 'bundle'):
         plan = conn.execute('SELECT period_end FROM editor_plans WHERE user_id = ?', (user_id,)).fetchone()
         if plan:
             period_end = max(now, db.to_datetime(plan['period_end']) - CYCLES[product['cycle']]['period'])
             conn.execute('UPDATE editor_plans SET period_end = ?, updated_at = ? WHERE user_id = ?', (period_end, now, user_id))
-        return
+        if product['kind'] == 'editor':
+            return
     row = conn.execute('SELECT * FROM api_subscriptions WHERE user_id = ?', (user_id,)).fetchone()
     if product is None or row is None:
         return
@@ -839,17 +919,20 @@ def claim_editor_reminders(now, paid_window=EDITOR_REMINDER_WINDOW, student_wind
     """Editor plans ending soon whose owner hasn't been reminded: bought ones (without auto-renewal) within
     `paid_window`, student ones within `student_window` (time to confirm the school email again). Each is marked
     as reminded, so a reminder goes out once per period."""
-    editor = family_products('editor')
+    editor = family_products('editor') + family_products('pro')
     conn = db.connect()
     try:
+        # A Pro plan's website part isn't reminded here: the plan reminder (claim_expiry_reminders) covers Pro
         rows = conn.execute(f'''
             SELECT e.*, u.username, u.email FROM editor_plans e JOIN users u ON u.id = e.user_id
             WHERE e.reminder_sent = 0 AND e.period_end > ? AND u.banned_at IS NULL
               AND ((e.source = 'paid' AND e.period_end <= ? AND NOT EXISTS (
                         SELECT 1 FROM autopay_subscriptions a WHERE a.user_id = e.user_id
-                        AND a.status IN ({",".join("?" * len(AUTOPAY_LIVE))}) AND a.product_id IN ({",".join("?" * len(editor))})))
+                        AND a.status IN ({",".join("?" * len(AUTOPAY_LIVE))}) AND a.product_id IN ({",".join("?" * len(editor))}))
+                    AND NOT EXISTS (SELECT 1 FROM api_subscriptions s WHERE s.user_id = e.user_id AND s.plan_id = ?
+                                    AND s.period_end > ?))
                    OR (e.source = 'student' AND e.period_end <= ?))''',
-            (now, now + paid_window, *AUTOPAY_LIVE, *editor, now + student_window)).fetchall()
+            (now, now + paid_window, *AUTOPAY_LIVE, *editor, PRO_PLAN, now, now + student_window)).fetchall()
         due = [row for row in rows if conn.execute(
             'UPDATE editor_plans SET reminder_sent = 1 WHERE user_id = ? AND reminder_sent = 0', (row['user_id'],)).rowcount == 1]
         conn.commit()
@@ -946,7 +1029,7 @@ def plan_label(plan_id):
     if plan_id == TRIAL_PLAN:
         return 'Free trial'
     if plan_id == EDITOR_PLAN:
-        return EDITOR_NAME
+        return EDITOR_NAME + ' (old plan)'
     return PLANS.get(plan_id, {}).get('name', plan_id)
 
 # ==========================================
@@ -1062,6 +1145,8 @@ def account_status(user_id, now):
         shown = AUTOPAY_LIVE + ('halted',)
         autopay = live_autopay(conn, user_id, 'api', shown)
         editor_autopay = live_autopay(conn, user_id, 'editor', shown)
+        pro_autopay = live_autopay(conn, user_id, 'pro', shown)
+        paid = has_paid_plan(conn, user_id, now)
         editor = conn.execute('SELECT * FROM editor_plans WHERE user_id = ?', (user_id,)).fetchone()
     finally:
         conn.close()
@@ -1088,6 +1173,9 @@ def account_status(user_id, now):
         'plan': plan,
         'credits': credits,
         'can_use_api': bool(plan and plan['active']) or credits > 0,
+        'is_pro': bool(sub and sub['plan_id'] == PRO_PLAN and db.to_datetime(sub['period_end']) > now),
+        'ad_free': paid,
+        'pro_autopay': autopay_summary(pro_autopay),
         'autopay': autopay_summary(autopay),
         'autopay_available': autopay_enabled(),
         'editor_plan': {'source': editor['source'], 'cycle': editor['cycle'], 'period_end': db.timestamp_str(editor['period_end']),

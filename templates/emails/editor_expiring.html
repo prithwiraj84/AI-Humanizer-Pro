@@ -7,9 +7,9 @@
 {% with url = dashboard_url, label = 'Renew my student plan' %}{% include 'emails/_button.html' %}{% endwith %}
 {% else %}
 <h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Your Editor Pro plan ends on {{ end_date }}</h1>
-<p>Hi {{ username }}, your Editor Pro plan (unlimited AI Humanizer words and higher checker limits) ends on {{ end_date }}. After that your account goes back to the free daily words.</p>
-<p>Renewing before then adds to your remaining days.</p>
-{% with url = pricing_url, label = 'Renew Editor Pro' %}{% include 'emails/_button.html' %}{% endwith %}
+<p>Hi {{ username }}, your Editor Pro plan (unlimited AI Humanizer words and higher checker limits) ends on {{ end_date }}. After that your account goes back to the free daily words, with ads.</p>
+<p>Editor Pro is no longer sold. Pro replaces it: unlimited AI Humanizer words and checks, no ads, and the API too. Buying Pro before then adds to your remaining days.</p>
+{% with url = pricing_url, label = 'See Pro' %}{% include 'emails/_button.html' %}{% endwith %}
 {% endif %}
 {% endblock %}
 {% block footer %}We send this reminder once per plan period.{% endblock %}

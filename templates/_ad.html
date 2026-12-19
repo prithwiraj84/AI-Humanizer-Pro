@@ -1,0 +1,13 @@
+{# Fixed ad spots (ads.py). Use: {% from '_ad.html' import ad_spot with context %} ... {{ ad_spot('in_page') }}
+   'in_page' for spots inside a page, 'end' for the one near its end (before the questions). Nothing is shown when the
+   page has no ads, the viewer has Pro, or no ad unit is set (then only Auto ads run). The space is kept while the ad
+   loads, and the spot folds away if no ad comes (app.js). #}
+{% macro ad_spot(where='in_page', class='') -%}
+{% if ads.show(active_page | default('')) and ads.slot(where) %}
+<aside class="ad-slot{% if class %} {{ class }}{% endif %}" aria-label="Advertisement" data-ad-spot="{{ where }}">
+    <span class="ad-label">Advertisement</span>
+    <ins class="adsbygoogle" style="display:block" data-ad-client="{{ ads.client }}" data-ad-slot="{{ ads.slot(where) }}"
+         data-ad-format="auto" data-full-width-responsive="true"{% if ads.test %} data-adtest="on"{% endif %}></ins>
+</aside>
+{% endif %}
+{%- endmacro %}

@@ -6,10 +6,12 @@ run on the server itself, with no outside service: an AI detector, a grammar che
 checker.
 
 The web editor is free with a confirmed account: 5,000 words a day, plus bonus words for inviting
-friends. Editor Pro (monthly or yearly, priced on the admin page) and the free student plan (for a
-confirmed school email) make it unlimited, and so does any paid API plan. The REST API is sold as
-prepaid plans (Starter and Pro) and pay-as-you-go requests through Razorpay, priced by region so it stays
-affordable everywhere. It rewrites and checks: each rewrite or check uses one request.
+friends, with Google ads once they are switched on. One paid plan, Pro, makes everything unlimited (the
+AI Humanizer and the checkers, with no daily limits), adds 30,000 REST API requests every 30 days and
+removes ads; it is sold for 30 days or a year through Razorpay, priced by region so it stays affordable
+everywhere. The free student plan (for a confirmed school email) gives a year of unlimited words, with
+ads. Pay-as-you-go requests cover the API alone. The API rewrites and checks: each rewrite or check uses
+one request.
 
 ## Features
 
@@ -119,7 +121,7 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
   89.3%). The page shows these figures, and says that a score is not proof and shouldn't be the only
   reason to accuse anyone. English only; texts need at least 50 words. Limits: 500 words a
   check and 10 checks a day without an account, 2,000 words and 20 a day for free accounts, 10,000 and
-  200 for Editor Pro and students. Longer texts run in the background.
+  10,000 with no daily limit for Pro, and 10,000 and 200 a day for students. Longer texts run in the background.
 - Grammar checker (`/grammar-checker`): spelling against the SCOWL size-60 word list (US and UK, with
   inflected forms; names, acronyms, addresses and code are skipped, and each account has its own
   dictionary), rules for a/an, repeated words, confusable words (its/it's, your/you're, their/there,
@@ -139,7 +141,7 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
   text it raised 3.2 needless suggestions per 1,000 words (mostly rare words flagged as spelling) and
   caught 271 of 276 planted mistakes (98%); the deep check adds about 0.1 more needless suggestions per
   1,000 words. Underlines by category, click to accept or ignore, and "Accept all".
-  Up to 1,000 words a check without an account, 5,000 signed in, 20,000 for Editor Pro and students.
+  Up to 1,000 words a check without an account, 5,000 signed in, 20,000 for Pro and students.
 - Plagiarism checker (`/plagiarism-checker`, signed in): compares a text (pasted, or a .txt, .docx or
   .pdf file) with three things:
   - your own sources (up to 10, pasted or uploaded), word for word and sentence by sentence for
@@ -157,7 +159,7 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
   25 of 25 whole copied abstracts, 15 of 25 copied stretches of about 50 words, 18 of 50 lightly edited
   copies and 21 of 50 reworded ones, and none of 100 clean texts matched anything. It doesn't search
   the web, books, paywalled journals or full papers. Free accounts get 3 checks a day of up to 1,500
-  words; Editor Pro and students get 30 of up to 5,000.
+  words; Pro checks up to 5,000 with no daily limit, and students get 30 a day of up to 5,000.
 - The detector and grammar models load on first use and unload after 10 idle minutes, and one heavy
   check runs at a time (others wait, shown as "queued"), so all of it fits a 2 GB server. The editor's
   output pane has a Check menu that opens the result in any of the three.
@@ -378,18 +380,24 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
 
 **Billing**
 - Regional prices by World Bank income group: rupees in India, US dollars elsewhere.
-- 30-day and yearly API plans, Starter and Pro (12 months for the price of 10), and pay-as-you-go requests
-  (2,000 at a time) that never expire. The Business plan is no longer sold: a new order or auto-renewal for it
-  is refused, while existing Business plans and their renewals keep working, and the admin can still grant it.
+- One paid plan, Pro, for 30 days or a year (12 months for the price of 10): unlimited AI Humanizer words,
+  the checkers with the larger limits and no daily caps, 30,000 API requests every 30 days (a yearly plan
+  adds 360,000 at once), and no ads. Its monthly price for each region is set on the admin page's Plans tab,
+  and until then it is ₹299 in India and $2.99, $4.99 or $7.99 elsewhere by income group. Buying it again
+  while it's active adds the period and carries over unused requests; a refund takes both parts back.
+- Pay-as-you-go requests (2,000 at a time) that never expire, for the API only: they don't lift the
+  website's free limits or remove ads.
+- The older plans, Editor Pro and the API Starter, Pro and Business plans, are no longer sold: a new order
+  or auto-renewal for one is refused, while existing ones and their renewals keep working (and stay
+  ad-free), and the admin can still grant them.
 - Optional auto-renewal with Razorpay Subscriptions (UPI AutoPay or card, rupee prices).
 - Coupon codes and a referral program (free requests for both sides on a friend's first purchase).
 - GST invoices as PDF: CGST + SGST or IGST, zero-rated exports, gapless numbering per financial year.
-- Emails for receipts, an 80% quota warning and a reminder before a plan ends.
-- Editor Pro: unlimited editor words and the checkers' larger limits for 30 days or a year (12 months
-  for the price of 10), separate from API plans. The monthly price for each region is set on the admin
-  page's Plans tab; until one is set, Editor Pro isn't offered there. It can auto-renew next to an API
-  plan (one of each), and coupons apply to it only when they name `editor`.
-- Student plan: a free year of the same for an account that confirms a school email address with a
+- Emails for receipts, an 80% quota warning and one reminder before a plan ends.
+- Coupons with no target apply to Pro, and so do coupons that name `pro`, `editor`, `plans`, the cycle or
+  the product id; `topup` coupons apply to pay as you go only.
+- Student plan: a free year of unlimited AI Humanizer words and Pro's checker limits with daily
+  allowances (and ads, unless the admin turns that off), for an account that confirms a school email address with a
   6-digit code. Addresses ending in .edu, .edu.xx or .ac.xx count, and so do the 10,597 university
   domains in the bundled list (Hipo university-domains-list) and any domain the admin allows; a bare .ac
   domain, free email providers and blocked domains never do. One school address serves one account. It
@@ -414,7 +422,7 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
   so send from an address at your own domain, authenticated for the service that sends it. Every email has
   the Date and Message-ID headers spam filters expect, automatic ones are marked `Auto-Submitted`, and the
   footer carries the business address from the Site settings.
-  The Support tab answers messages; Plans sets Editor Pro's prices; Students lists student plans, revokes
+  The Support tab answers messages; Plans sets Pro's prices; Students lists student plans, revokes
   them and keeps the allowed and blocked school domains. The Site tab holds the site settings (below).
 - Delete account (dashboard, Account tab): the password, or an emailed code for accounts that sign in
   with Google or GitHub, and the word DELETE. Auto-renewals are cancelled first. Paid invoices are kept
@@ -430,8 +438,8 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
 
 **Site**
 - Landing, pricing, docs, terms, privacy, refund, contact and support pages.
-- Pricing in two tabs, AI Humanizer (Free and Editor Pro) and API (Starter, Pro and Pay as you go), with the
-  30-day / yearly switch, auto-renewal and a "student? unlimited, free" banner under both.
+- Pricing with three cards, Free, Pro and Pay as you go (API only), the 30-day / yearly switch,
+  auto-renewal and a "student? free for a year" banner. Old links to `#editor` and `#api` land on Pro.
 - On the AI Humanizer, dashboard, support and tool pages, a left sidebar on desktop (AI Humanizer, Dashboard
   and the tools; it folds to an icon rail, and is always the rail between 861 and 1,099 px) and, on phones, a
   bottom bar with the Humanizer, three tools and More, which opens the menu.
@@ -460,7 +468,20 @@ affordable everywhere. It rewrites and checks: each rewrite or check uses one re
 - Speed and phones: fonts served from the site (Geist, Geist Mono and Instrument Serif, SIL Open Font
   License, in `static/fonts/`; no request to Google), text answers gzipped (a page about 4 times smaller;
   static files compressed once and kept in memory), 16 px form fields on phones so iOS doesn't zoom in, and
-  footer links at least 32 px tall.
+  footer links at least 32 px tall. The phone menu (☰ or More) opens over the page, between the top and
+  bottom bars, without moving or resizing it.
+- Ads with Google AdSense (`ads.py`, admin Site tab → Ads, off until switched on): the publisher ID adds the
+  `google-adsense-account` tag to every page and makes `/ads.txt`; robots.txt lets AdSense's crawler in.
+  Visitors, free accounts, students and pay-as-you-go-only accounts see a medium amount: two labelled spots
+  on the home page, the tool pages (one on the word counter) and the API docs, one below the AI Humanizer and
+  one at the end of the dashboard's overview, plus Google's Auto ads. Pro, the older paid plans and plans
+  given by the admin never see ads or load Google's code; admins see test ads. Pricing, checkout, sign-in,
+  account, support, contact, legal, shared-result, error and offline pages and emails never show ads. Spots
+  keep their room while an ad loads and fold away when none comes or it is blocked, and an anchor ad at the
+  bottom lifts the phone bottom bar above it. Pages with ads get a Content-Security-Policy that allows
+  https sources (AdSense's domains change); the others keep the strict list. The privacy page and terms
+  describe the ads, cookies and opt-outs only while ads are on. Each kind of page can be switched off, as
+  can ads for students.
 
 ## Tech stack
 
@@ -590,11 +611,12 @@ Secrets (`SECRET_KEY`, `DATABASE_URL`, the Razorpay, email, sign-in and Turnstil
 | `DETECTOR_DIR`, `GRAMMAR_DIR`, `PLAGIARISM_DIR` | Where the checkers' models and index live, if not in `data/`. |
 | `DETECTOR_URL`, `GRAMMAR_URL`, `PLAGIARISM_URL` | Download links for `detector.zip`, `grammar.zip` and `plagiarism.zip`; `start.py` installs a missing one from them. |
 | `MIN_FREE_MB` | Free disk space `start.py` keeps when it unpacks an uploaded zip (default 150). A zip that would leave less stays where it is, with a message in the Console. |
-| `DETECTOR_WORDS_GUEST`, `DETECTOR_WORDS_FREE`, `DETECTOR_WORDS_PRO` | AI detector words per check without an account, for free accounts, and for Editor Pro and students (defaults 500, 2,000, 10,000). |
-| `DETECTOR_DAILY_GUEST`, `DETECTOR_DAILY_FREE`, `DETECTOR_DAILY_PRO` | AI detector checks per day (defaults 10, 20, 200). |
+| `DETECTOR_WORDS_GUEST`, `DETECTOR_WORDS_FREE`, `DETECTOR_WORDS_PRO` | AI detector words per check without an account, for free accounts, and for Pro and students (defaults 500, 2,000, 10,000). |
+| `DETECTOR_DAILY_GUEST`, `DETECTOR_DAILY_FREE`, `DETECTOR_DAILY_PRO` | AI detector checks per day (defaults 10, 20, 200; the last is for students, Pro has no daily limit). |
 | `GRAMMAR_WORDS_GUEST`, `GRAMMAR_WORDS_FREE`, `GRAMMAR_WORDS_PRO` | Grammar checker words per check (defaults 1,000, 5,000, 20,000). |
 | `PLAGIARISM_WORDS_FREE`, `PLAGIARISM_WORDS_PRO` | Plagiarism checker words per check (defaults 1,500 and 5,000). |
-| `PLAGIARISM_DAILY_FREE`, `PLAGIARISM_DAILY_PRO` | Plagiarism checks per day (defaults 3 and 30). |
+| `PLAGIARISM_DAILY_FREE`, `PLAGIARISM_DAILY_PRO` | Plagiarism checks per day (defaults 3 and 30; the second is for students, Pro has no daily limit). |
+| `ADSENSE_CLIENT` | The AdSense publisher ID (`ca-pub-` and 16 digits), if not set on the admin page. Ads stay off until "Show ads" is turned on there. |
 | `PLAGIARISM_SITE_MAX_DOCS` | Most documents kept in the site's memory of fingerprints (default 20,000; the oldest go first, and none stays longer than two years). |
 | `TOOL_MODEL_IDLE_SECONDS` | Idle seconds before the detector and grammar models are unloaded (default 600). |
 | `TOOL_QUEUE_SECONDS` | How long a background check waits for its turn before it gives up (default 120). |

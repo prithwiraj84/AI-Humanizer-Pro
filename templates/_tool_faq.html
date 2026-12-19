@@ -1,6 +1,8 @@
 {# A tool page's questions, shown on the page and given to search engines and AI assistants as FAQPage data with
    exactly the same text. Include inside {% with faqs=[{'q', 'a', 'link'?: (label, href)}], tool={'name', 'short',
    'path', 'description', 'features'} %}. #}
+{# One ad spot before the questions on pages with ads (_ad.html) #}
+{% from '_ad.html' import ad_spot with context %}{{ ad_spot('end') }}
 <section class="tool-faq" id="faq" aria-labelledby="faqHeading">
     <h2 class="section-title" id="faqHeading">Questions about the {{ tool.short }}</h2>
     <div class="faq">

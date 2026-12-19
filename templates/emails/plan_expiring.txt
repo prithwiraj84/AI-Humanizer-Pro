@@ -1,7 +1,16 @@
 Your {{ plan_name }} plan ends on {{ end_date }}
 
-Hi {{ username }}, your API plan has {{ remaining }} requests left and ends on {{ end_date }}.
-After that, API calls will return "402 Payment Required" until you buy a plan or a top-up.
-Buying any plan before then adds to your plan's time and carries over your unused requests.
+{% if pro -%}
+Hi {{ username }}, your Pro plan ends on {{ end_date }}. After that the AI Humanizer and the checkers go back to the
+free limits, ads come back, and API calls will return "402 Payment Required" ({{ remaining }} API requests are left).
+Renewing before then adds to your plan's time and carries over your unused API requests.
 
-Renew: {{ pricing_url }}
+Renew Pro: {{ pricing_url }}
+{%- else -%}
+Hi {{ username }}, your API plan has {{ remaining }} requests left and ends on {{ end_date }}.
+After that, API calls will return "402 Payment Required" until you buy Pro or pay-as-you-go requests.
+Your plan is no longer sold. Pro includes the API ({{ pro_requests }} requests every 30 days) with unlimited
+AI Humanizer words and checks and no ads; buying it before then carries over your unused requests.
+
+See Pro: {{ pricing_url }}
+{%- endif %}

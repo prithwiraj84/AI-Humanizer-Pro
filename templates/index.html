@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon %}
+{% from '_ad.html' import ad_spot with context %}
 {% set active_page = 'editor' %}
 
 {% block title %}AI Humanizer{% if site_name != 'AI Humanizer' %} · {{ site_name }}{% endif %}{% endblock %}
@@ -177,6 +178,8 @@
             <div class="stat-desc" id="removedNote" hidden></div>
         </div>
     </section>
+
+    {{ ad_spot('in_page') }}
 
     <section>
         <div class="section-head">

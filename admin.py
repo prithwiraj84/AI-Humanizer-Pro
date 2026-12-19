@@ -1,6 +1,6 @@
 """
 Admin panel: look up users, see payments, issue refunds, grant plans, credits and bonus words, manage coupons,
-suspend, reinstate or delete accounts, read ratings of results, set Editor Pro's prices, manage the student plan
+suspend, reinstate or delete accounts, read ratings of results, set Pro's prices, manage the student plan
 and its email domains, answer the support inbox (support.py), and check that email is being sent.
 
 Admins are the accounts whose email is listed in ADMIN_EMAILS (comma-separated) and has been
@@ -102,8 +102,10 @@ PAYMENT_QUERY = '''SELECT p.*, u.email, i.id AS invoice_id, i.number AS invoice_
 @bp.route('')
 @admin_required
 def panel():
-    products = [{'id': pid, 'name': p['name'] + ('' if billing.on_sale(pid) else ' (not sold)')}
-                for pid, p in billing.PRODUCTS.items()]
+    # Pro first, then pay as you go, then the old plans (still granted on request, no longer sold)
+    order = {'bundle': 0, 'topup': 1}
+    products = [{'id': pid, 'name': p['name'] + ('' if billing.on_sale(pid) or '(old plan)' in p['name'] else ' (not sold)')}
+                for pid, p in sorted(billing.PRODUCTS.items(), key=lambda item: order.get(item[1]['kind'], 2))]
     return render_template('admin.html', products=products)
 
 
@@ -130,6 +132,8 @@ def overview():
         plans = conn.execute('''SELECT SUM(CASE WHEN source = 'student' THEN 1 ELSE 0 END) AS students,
                                        SUM(CASE WHEN source != 'student' THEN 1 ELSE 0 END) AS pro
                                 FROM editor_plans WHERE period_end > ?''', (now,)).fetchone()
+        pro = conn.execute('SELECT COUNT(*) AS n FROM api_subscriptions WHERE plan_id = ? AND period_end > ?',
+                           (billing.PRO_PLAN, now)).fetchone()['n']
         support_open = conn.execute("SELECT COUNT(*) AS n FROM support_threads WHERE status = 'open'").fetchone()['n']
     finally:
         conn.close()
@@ -137,7 +141,7 @@ def overview():
         'users': users['total'] or 0, 'verified': users['verified'] or 0, 'signups_week': users['week'] or 0,
         'paying': paying, 'autopay': autopay, 'requests_day': requests_day, 'suspended': suspended,
         'editor': editor, 'mail': mail_status(),
-        'editor_pro': plans['pro'] or 0, 'students': plans['students'] or 0, 'support_open': support_open,
+        'editor_pro': plans['pro'] or 0, 'pro': pro, 'students': plans['students'] or 0, 'support_open': support_open,
         'revenue_30d': [{'currency': r['currency'], 'total': billing.format_price(r['total'] or 0, r['currency']), 'payments': r['n']}
                         for r in revenue],
     })
@@ -234,12 +238,15 @@ def grant(user_id):
         if not conn.execute('SELECT 1 FROM users WHERE id = ?', (user_id,)).fetchone():
             return jsonify({'error': 'User not found.'}), 404
         product = billing.PRODUCTS[product_id]
-        if product['kind'] == 'editor':
+        now = db.utcnow()
+        if product['kind'] in ('editor', 'bundle'):
             # Given, not bought: the dashboard says "from us", and it isn't a paid plan to renew
-            billing.grant_editor_plan(conn, user_id, db.utcnow(), billing.CYCLES[product['cycle']]['period'], 'admin',
+            billing.grant_editor_plan(conn, user_id, now, billing.CYCLES[product['cycle']]['period'], 'admin',
                                       product['cycle'])
-        else:
-            billing.grant_product(conn, user_id, product_id, db.utcnow())
+        if product['kind'] == 'bundle':
+            billing.grant_plan(conn, user_id, product['plan'], now, product['cycle'])
+        elif product['kind'] != 'editor':
+            billing.grant_product(conn, user_id, product_id, now)
         log_action(conn, 'grant', user_id, product=product_id, note=note)
         conn.commit()
     finally:
@@ -567,7 +574,7 @@ def create_coupon():
         except ValueError:
             return jsonify({'error': 'Use YYYY-MM-DD for the expiry date.'}), 400
     targets = [t.strip() for t in str(data.get('applies_to') or '').split(',') if t.strip()]
-    allowed = set(billing.PRODUCTS) | {'plans', 'monthly', 'yearly', 'editor'}
+    allowed = set(billing.PRODUCTS) | {'plans', 'monthly', 'yearly', 'editor', 'pro'}
     if any(t not in allowed for t in targets):
         return jsonify({'error': 'Unknown product in "applies to".'}), 400
 
@@ -611,24 +618,24 @@ TIER_LABELS = {'india': 'India', 'lower': 'Lower-income countries', 'middle': 'M
 
 @bp.route('/api/plans')
 @admin_required
-def editor_plan_prices():
-    prices = billing.editor_prices()
+def pro_plan_prices():
+    """Pro's monthly price per region (yearly is 10 months); a region without one set uses the built-in price."""
+    prices = billing.pro_prices()
     tiers = []
     for tier, info in billing.PRICE_TIERS.items():
-        amount = prices.get(tier)
+        amount = prices[tier]
         tiers.append({'tier': tier, 'label': TIER_LABELS.get(tier, tier), 'currency': info['currency'],
-                      'monthly': f'{amount / 100:g}' if amount else '',
-                      'monthly_price': billing.format_price(amount, info['currency']) if amount else None,
-                      'yearly_price': billing.format_price(amount * billing.CYCLES['yearly']['price_months'], info['currency'])
-                      if amount else None,
-                      'api_pro_price': billing.format_price(info['prices']['pro'], info['currency'])})
-    return jsonify({'tiers': tiers, 'on_sale': bool(prices), 'name': billing.EDITOR_NAME,
+                      'monthly': '' if billing.pro_price_is_default(tier) else f'{amount / 100:g}',
+                      'monthly_price': billing.format_price(amount, info['currency']),
+                      'yearly_price': billing.format_price(amount * billing.CYCLES['yearly']['price_months'], info['currency']),
+                      'default_price': billing.format_price(info['prices']['pro'], info['currency'])})
+    return jsonify({'tiers': tiers, 'name': billing.PRO_NAME, 'requests': billing.PLANS[billing.PRO_PLAN]['requests'],
                     'min_price': billing.format_price(billing.MIN_CHARGE, 'INR') + ' / ' + billing.format_price(billing.MIN_CHARGE, 'USD')})
 
 
 @bp.route('/api/plans', methods=['POST'])
 @admin_required
-def set_editor_plan_price():
+def set_pro_plan_price():
     data = body()
     tier = data.get('tier')
     if tier not in billing.PRICE_TIERS:
@@ -636,17 +643,17 @@ def set_editor_plan_price():
     raw = str(data.get('monthly') or '').strip()
     amount = to_minor(raw) if raw else None
     if raw and (amount is None or amount < billing.MIN_CHARGE or amount > 10_000_000):
-        return jsonify({'error': 'Enter a monthly price of at least 1 (or leave it empty to stop selling Editor Pro there).'}), 400
+        return jsonify({'error': 'Enter a monthly price of at least 1, or leave it empty for the built-in price.'}), 400
     conn = db.connect()
     try:
-        billing.set_editor_price(conn, tier, amount)
-        log_action(conn, 'editor_price', None, tier=tier, amount=amount)
+        billing.set_pro_price(conn, tier, amount)
+        log_action(conn, 'pro_price', None, tier=tier, amount=amount)
         conn.commit()
     finally:
         conn.close()
-    return jsonify({'success': True, 'message': (f"{billing.EDITOR_NAME} for {TIER_LABELS[tier]}: "
-                                                 f"{billing.format_price(amount, billing.PRICE_TIERS[tier]['currency'])} a month."
-                                                 if amount else f"{billing.EDITOR_NAME} is no longer sold in {TIER_LABELS[tier]}.")})
+    price = billing.format_price(billing.pro_prices()[tier], billing.PRICE_TIERS[tier]['currency'])
+    return jsonify({'success': True, 'message': f"{billing.PRO_NAME} for {TIER_LABELS[tier]}: {price} a month"
+                                                f"{'' if amount else ' (the built-in price)'}."})
 
 # ==========================================
 #   SITE SETTINGS (sitesettings.py)
@@ -711,7 +718,11 @@ def site_state():
              for name, spec in sitesettings.LISTS.items()}
     images = {name: dict(label=spec['label'], help=spec['help'], **(sitesettings.assets_summary()[name] or {'url': None}))
               for name, spec in sitesettings.ASSETS.items()}
-    return {'groups': sitesettings.describe(), 'lists': lists, 'images': images, 'server': server_info()}
+    import ads
+    slots = ads.slots()
+    ads_state = {'client': bool(ads.client()), 'enabled': ads.enabled(), 'slots': bool(slots['in_page']),
+                 'ads_txt': ads.ads_txt() is not None}
+    return {'groups': sitesettings.describe(), 'lists': lists, 'images': images, 'server': server_info(), 'ads': ads_state}
 
 
 def _settings_error(e):

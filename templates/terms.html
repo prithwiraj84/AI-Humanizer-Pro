@@ -9,7 +9,7 @@
     ('your-content', 'Your content'),
     ('output', 'Output and AI detection'),
     ('checkers', 'The checkers'),
-    ('editor-plans', 'Editor Pro and students'),
+    ('editor-plans', 'Pro, students and ads'),
     ('acceptable-use', 'Acceptable use'),
     ('api', 'API access'),
     ('payments', 'Plans, pricing and payment'),
@@ -28,7 +28,7 @@
 ] %}
 
 {% block title %}Terms and Conditions · {{ site_name }}{% endblock %}
-{% block description %}The terms for using {{ site_name }}: eligibility, accounts, your content, acceptable use, paid API plans and Razorpay payments, liability and governing law.{% endblock %}
+{% block description %}The terms for using {{ site_name }}: eligibility, accounts, your content, acceptable use, the Pro plan and Razorpay payments, ads, liability and governing law.{% endblock %}
 {% block body_class %}app{% endblock %}
 
 {% block body %}
@@ -54,7 +54,7 @@
                     <li>{{ icon('check') }}You must be 18 or older, and you are responsible for your account and API keys.</li>
                     <li>{{ icon('check') }}Your text stays yours. We only process it to give you the result.</li>
                     <li>{{ icon('check') }}Review the output before you use it; we can’t promise how any AI detector will classify it.</li>
-                    <li>{{ icon('check') }}API plans are prepaid for 30 days or a year. Auto-renewal is optional, and you can turn it off at any time.</li>
+                    <li>{{ icon('check') }}Pro is prepaid for 30 days or a year. Auto-renewal is optional, and you can turn it off at any time.</li>
                     <li>{{ icon('check') }}Don’t misuse the service, share your keys or get around limits.</li>
                 </ul>
             </div>
@@ -84,7 +84,7 @@
 
         <section id="service" class="doc-section">
             <h2>4. The service</h2>
-            <p>The Service rewrites text you provide in a tone you choose and shows what changed. The AI Humanizer is free with an account, up to the number of free words a day shown in the AI Humanizer, plus any bonus words; Editor Pro, the free student plan or an API plan makes it unlimited. The Service also includes an AI detector, a grammar checker and a plagiarism checker, with the limits shown on their pages. The API, for use from your own software, needs a paid plan after any free trial requests. We may improve, change or remove features over time; if a change materially reduces a paid plan you have already bought, you may ask for a refund of the unused part.</p>
+            <p>The Service rewrites text you provide in a tone you choose and shows what changed. The AI Humanizer is free with an account, up to the number of free words a day shown in the AI Humanizer, plus any bonus words; Pro or the free student plan makes it unlimited. The Service also includes an AI detector, a grammar checker and a plagiarism checker, with the limits shown on their pages. The API, for use from your own software, needs Pro or pay-as-you-go requests after any free trial requests. We may improve, change or remove features over time; if a change materially reduces a paid plan you have already bought, you may ask for a refund of the unused part.</p>
         </section>
 
         <section id="your-content" class="doc-section">
@@ -114,10 +114,12 @@
         </section>
 
         <section id="editor-plans" class="doc-section">
-            <h2>8. Editor Pro and the student plan</h2>
+            <h2>8. Pro, the student plan and ads</h2>
             <ul>
-                <li><strong>Editor Pro</strong> is bought separately from API plans, for 30 days or a year, on the same payment, auto-renewal, coupon and refund terms as API plans (section 11 and the refund policy). Coupons apply to Editor Pro only if they say so. It doesn't include API requests.</li>
-                <li><strong>The student plan</strong> gives Editor Pro's features free for a year to a person who verifies an email address at a school, college or university that they currently attend. One account per school email. You must confirm it again each year to keep the plan. We may end the plan if the address wasn't yours to use, the domain isn't really an educational institution, or the plan is shared or resold.</li>
+                <li><strong>Pro</strong> is the paid plan: unlimited AI Humanizer words, the checkers without daily limits, a number of API requests for each period (shown on the pricing page){% if ads.on %}, and no ads{% endif %}. It is bought for 30 days or a year on the terms in section 11 and the refund policy.</li>
+                <li><strong>Older plans</strong> (Editor Pro and the API Starter, Pro and Business plans) are no longer sold. If you have one, it keeps working until it ends, including any auto-renewal you turned on.</li>
+                <li><strong>The student plan</strong> gives unlimited AI Humanizer words and Pro's checker limits, with daily allowances{% if ads.on %} and with ads{% endif %}, free for a year to a person who verifies an email address at a school, college or university that they currently attend. One account per school email. You must confirm it again each year to keep the plan. We may end the plan if the address wasn't yours to use, the domain isn't really an educational institution, or the plan is shared or resold.</li>
+                {% if ads.on %}<li><strong>Ads.</strong> The free plan, the student plan and pay-as-you-go-only accounts see ads from Google on some pages (see the <a href="/privacy#ads">privacy policy</a>). Don't click ads you aren't interested in or ask others to; doing so may get your account suspended, because it breaks Google's rules.</li>{% endif %}
             </ul>
         </section>
 
@@ -139,7 +141,7 @@
             <h2>10. API access</h2>
             <ul>
                 <li>API keys are confidential and tied to your account. Keep them out of public code and client-side apps.</li>
-                <li>Each plan includes a set number of requests for its period (30 days or a year). Requests are also rate limited (currently 30 per minute per key; each item in a batch request counts as one request). The <a href="/docs">API documentation</a> describes the current limits, which we may change with reasonable notice.</li>
+                <li>Pro includes a set number of requests for its period (30 days or a year). Requests are also rate limited (currently 30 per minute per key; each item in a batch request counts as one request). The <a href="/docs">API documentation</a> describes the current limits, which we may change with reasonable notice.</li>
                 <li>Only valid requests that we process count towards your quota.</li>
                 <li>We do not offer a service level agreement (SLA) unless agreed separately in writing.</li>
             </ul>
@@ -148,7 +150,7 @@
         <section id="payments" class="doc-section">
             <h2>11. Plans, pricing and payment</h2>
             <ul>
-                <li><strong>Prepaid plans:</strong> each purchase gives API access for 30 days, or for a year (365 days) with a yearly plan, with the plan’s number of requests. A yearly plan includes 12 months of requests up front. Unless you turn on auto-renewal, you are only charged when you choose to buy.</li>
+                <li><strong>Prepaid plans:</strong> each purchase of Pro covers 30 days, or a year (365 days) with a yearly plan, with its number of API requests. A yearly plan includes 12 months of requests up front. Unless you turn on auto-renewal, you are only charged when you choose to buy.</li>
                 <li><strong>Auto-renewal (optional):</strong> if you turn it on at checkout, you authorise us, through Razorpay, to charge your card or UPI AutoPay mandate the plan’s price at the start of every period until you turn it off. You can turn it off at any time from your dashboard, or by cancelling the mandate in your UPI app or with your bank; no further charges are made and the plan stays active until the end of the period already paid for. If a renewal payment fails, auto-renewal may stop and the plan ends at the end of its period. We will tell you before we change the price of a plan that renews automatically, and the new price applies only from the next renewal after that notice.</li>
                 <li><strong>Pay as you go:</strong> pay-as-you-go purchases (top-ups) add a number of requests that do not expire while your account is open. They are used only after your plan’s requests run out or your plan ends.</li>
                 <li><strong>Buying again:</strong> buying while a plan is active adds the new period and carries over your unused requests. Plan requests left when a plan ends expire; pay-as-you-go requests do not.</li>

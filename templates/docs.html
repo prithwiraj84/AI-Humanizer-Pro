@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon %}
+{% from '_ad.html' import ad_spot with context %}
 {% set active_page = 'docs' %}
 {% set base_url = request.url_root %}
 
@@ -146,7 +147,7 @@
 
         <section id="plans" class="doc-section">
             <h2>Plans &amp; quota</h2>
-            <p>The REST API is a paid service.{% if api_trial_requests %} Every account with a confirmed email address starts with {{ api_trial_requests }} free requests to test your integration;{% endif %} after that you need an API plan or pay-as-you-go requests. Plans cover 30 days, or a year at the price of 10 months; buying again while a plan is active adds the new period and carries over unused requests. See <a href="/pricing" class="text-link">Pricing</a> for the price in your region.</p>
+            <p>The REST API is part of the Pro plan.{% if api_trial_requests %} Every account with a confirmed email address starts with {{ api_trial_requests }} free requests to test your integration;{% endif %} after that you need Pro or pay-as-you-go requests. Pro covers 30 days, or a year at the price of 10 months, and also gives unlimited AI Humanizer words and checks on the website with no ads. Buying again while Pro is active adds the new period and carries over unused requests. See <a href="/pricing#pro" class="text-link">Pricing</a> for the price in your region.</p>
             <div class="card">
                 <div class="table-wrap">
                     <table class="table">
@@ -158,7 +159,7 @@
                     </table>
                 </div>
             </div>
-            <p><strong>Pay as you go</strong> adds requests that never expire (see <a href="/pricing#api" class="text-link">Pricing</a>). Each request uses your plan's requests first and pay-as-you-go requests only after those run out (or once the plan ends), so pay as you go also works on its own, without a plan.</p>
+            <p><strong>Pay as you go</strong> adds requests that never expire (see <a href="/pricing#topup" class="text-link">Pricing</a>); it covers the API only. Each request uses your plan's requests first and pay-as-you-go requests only after those run out (or once the plan ends), so pay as you go also works on its own, without a plan.</p>
             <h3>What uses a request</h3>
             <div class="card">
                 <div class="table-wrap">
@@ -182,8 +183,10 @@
 X-Quota-Remaining: 28451
 X-Credits-Remaining: 2000</pre>
             </div>
-            <p>When the plan's requests and pay-as-you-go requests are both used up, the API answers with <code class="inline">402 Payment Required</code>, the code <code class="inline">plan_required</code> and a link to the pricing page. The AI Humanizer never uses API requests: it has its own {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day, unlimited with a paid plan{% else %}free, unlimited words{% endif %}.</p>
+            <p>When the plan's requests and pay-as-you-go requests are both used up, the API answers with <code class="inline">402 Payment Required</code>, the code <code class="inline">plan_required</code> and a link to the pricing page. The AI Humanizer never uses API requests: it has its own {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day, unlimited with Pro{% else %}free, unlimited words{% endif %}.</p>
         </section>
+
+        {{ ad_spot('in_page') }}
 
         <section id="endpoint" class="doc-section">
             <h2>Rewrite a text</h2>
@@ -680,7 +683,7 @@ X-Credits-Remaining: 2000</pre>
                             {% if checks %}<tr><td><span class="pill pill-danger">400</span></td><td><code class="inline">missing_text</code> · <code class="inline">too_many_words</code>{% if checks.detect %} · <code class="inline">too_short</code>{% endif %} · <code class="inline">invalid_field</code></td><td>Checks: no text, more words than the checker takes, {% if checks.detect %}fewer than {{ checks.detect.min_words }} words for the AI detector, {% endif %}or an option that isn't true or false (not charged)</td></tr>{% endif %}
                             <tr><td><span class="pill pill-danger">401</span></td><td><code class="inline">unauthenticated</code></td><td>No API key sent</td></tr>
                             <tr><td><span class="pill pill-danger">401</span></td><td><code class="inline">invalid_api_key</code></td><td>Wrong or deleted key, or the key of a suspended account</td></tr>
-                            <tr><td><span class="pill pill-danger">402</span></td><td><code class="inline">plan_required</code></td><td>No API plan or pay-as-you-go requests left: none bought, the plan expired, or everything is used. The message links to the pricing page</td></tr>
+                            <tr><td><span class="pill pill-danger">402</span></td><td><code class="inline">plan_required</code></td><td>No Pro plan requests or pay-as-you-go requests left: none bought, the plan expired, or everything is used. The message links to the pricing page</td></tr>
                             <tr><td><span class="pill pill-danger">403</span></td><td><code class="inline">email_unverified</code></td><td>The account's email address hasn't been confirmed with its 6-digit code yet</td></tr>
                             <tr><td><span class="pill pill-danger">404</span></td><td><code class="inline">job_not_found</code></td><td>The background job is unknown, already fetched or expired</td></tr>
                             <tr><td><span class="pill pill-danger">404</span></td><td><code class="inline">share_not_found</code></td><td>No such share link on this account</td></tr>
@@ -697,7 +700,7 @@ X-Credits-Remaining: 2000</pre>
             <div class="code">
                 <div class="code-head"><span class="code-lang">402 Payment Required</span></div>
                 <pre data-lang="json">{
-  "error": "Your API plan has used all its requests. Buy pay-as-you-go requests or upgrade at {{ site_url }}/pricing",
+  "error": "Your plan has used all its API requests for now. Buy pay-as-you-go requests at {{ site_url }}/pricing#pro",
   "code": "plan_required"
 }</pre>
             </div>
@@ -731,6 +734,8 @@ X-Credits-Remaining: 2000</pre>
             </div>
             <p style="margin-top: 14px;">Every rewrite and check is logged against its key and shows up in your dashboard.</p>
         </section>
+
+        {{ ad_spot('end') }}
 
         <section id="examples" class="doc-section">
             <h2>Code examples</h2>

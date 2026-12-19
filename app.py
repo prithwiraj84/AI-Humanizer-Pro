@@ -37,6 +37,7 @@ import students
 import support
 import sitesettings
 import seo
+import ads
 import humanizer
 import paraphraser
 from humanizer import TONES, perform_nuclear_chaos, calculate_diff_metrics
@@ -440,7 +441,7 @@ def init_db():
                   attempts INTEGER NOT NULL DEFAULT 0)'''))
     # Sign-in matches the address whatever its capitals
     c.execute('CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email))')
-    # Values set on the admin page (Editor Pro prices, student email domains)
+    # Values set on the admin page (Pro and old Editor Pro prices, student email domains)
     c.execute(db.ddl('''CREATE TABLE IF NOT EXISTS settings
                  (key TEXT PRIMARY KEY,
                   value TEXT NOT NULL,
@@ -802,11 +803,27 @@ CONTENT_SECURITY_POLICY = '; '.join([
     "base-uri 'self'",
     "object-src 'none'",
 ])
+# Pages that show ads (ads.py): AdSense, its Auto ads and Google's consent message load scripts, frames, images and
+# fonts from many Google domains that change over time, so these pages allow any https source for them. Inline
+# scripts were already allowed, so this adds little risk; every other page keeps the list above.
+ADS_CONTENT_SECURITY_POLICY = '; '.join([
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' https:",
+    "style-src 'self' 'unsafe-inline' https:",
+    "font-src 'self' data: https:",
+    "img-src 'self' data: https:",
+    "frame-src https:",
+    "connect-src 'self' https:",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "object-src 'none'",
+])
 
 @app.after_request
 def add_security_headers(response):
     headers = response.headers
-    headers.setdefault('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+    headers.setdefault('Content-Security-Policy', ADS_CONTENT_SECURITY_POLICY if ads.shown() else CONTENT_SECURITY_POLICY)
     headers.setdefault('X-Content-Type-Options', 'nosniff')
     headers.setdefault('X-Frame-Options', 'DENY')
     headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -932,6 +949,8 @@ def template_globals():
         'turnstile_site_key': TURNSTILE_SITE_KEY if turnstile_enabled() else '',
         'is_admin': lambda: has_request_context() and admin.current_admin() is not None,
         'site': sitesettings.view,
+        'ads': ads.ADS,
+        'pro_plan_id': billing.PRO_PLAN, 'pro_requests': billing.PLANS[billing.PRO_PLAN]['requests'],
         'site_name': get('site_name'),
         'site_flag': sitesettings.flag,
         'site_image': sitesettings.asset_url,
@@ -945,7 +964,7 @@ def template_globals():
         'grievance_officer': get('grievance_officer'),
         'jurisdiction_city': get('jurisdiction_city'),
         'api_trial_requests': billing.trial_requests(),
-        'api_plans': {plan_id: billing.PLANS[plan_id] for plan_id in billing.sale_plans()},
+        'api_plans': {plan_id: billing.PLANS[plan_id] for plan_id in (billing.PRO_PLAN, *billing.sale_plans())},
         'api_check_tools': joined(checks.api_tools()),
         'deep_rewrite_available': humanizer.deep_rewrite_available(),
         'deep_rewrite_max_chars': paraphraser.MAX_CHARS,
@@ -1028,13 +1047,25 @@ TOOL_PATHS = {tool['href']: tool['id'] for tool in sitesettings.TOOLS}
 
 @app.route('/robots.txt')
 def robots_txt():
+    # AdSense's crawler reads the pages that show ads to choose relevant ones, even when search engines may not
+    adsense = ['', 'User-agent: Mediapartners-Google', 'Allow: /'] if ads.client() else []
     if not sitesettings.flag('allow_indexing'):
         # Site settings: search engines may not list the site
-        return Response('User-agent: *\nDisallow: /\n', mimetype='text/plain')
+        return Response('\n'.join(['User-agent: *', 'Disallow: /'] + adsense) + '\n', mimetype='text/plain')
     lines = ['User-agent: *', 'Allow: /'] + [f'Disallow: {path}' for path in PRIVATE_PATHS]
     lines += seo.robots_lines(PRIVATE_PATHS, sitesettings.flag('allow_ai_crawlers'))
-    lines += ['', f'Sitemap: {public_base_url()}/sitemap.xml']
+    lines += adsense + ['', f'Sitemap: {public_base_url()}/sitemap.xml']
     return Response('\n'.join(lines) + '\n', mimetype='text/plain')
+
+@app.route('/ads.txt')
+def ads_txt():
+    """Who may sell ads on this site (IAB ads.txt): Google AdSense with the publisher ID from the admin page."""
+    text = ads.ads_txt()
+    if text is None:
+        return Response('Not found\n', status=404, mimetype='text/plain')
+    response = Response(text, mimetype='text/plain')
+    response.headers['Cache-Control'] = 'public, max-age=3600'
+    return response
 
 @app.route('/llms.txt')
 def llms_txt():
@@ -1051,13 +1082,14 @@ def llms_txt():
         "not stored.",
         '',
         '- The AI Humanizer is free with an account' + (f', up to {free_words:,} words a day' if free_words else '') +
-        '; Editor Pro makes it unlimited, and it is free for students with a school email.',
+        '; the Pro plan makes it and the checkers unlimited and includes the REST API, and students with a school '
+        'email get a free year.',
         '- It does not promise that text will pass AI detectors: it rewrites wording and shows every change for review.',
         '- The AI detector gives a probability, not proof; each tool page shows the accuracy we measured for it.',
         '- Developers can use the REST API (POST /humanize and the checker endpoints) with an API key; see the docs.',
     ]
     pages = [
-        ('Plans and API', [('Pricing', '/pricing', 'Free, Editor Pro, the student plan and API plans, priced by region'),
+        ('Plans and API', [('Pricing', '/pricing', 'Free, Pro, the student plan and pay-as-you-go API requests, priced by region'),
                            ('API documentation', '/docs', 'Endpoints, parameters, limits, errors and code examples'),
                            ('OpenAPI specification', '/openapi.json', 'Machine-readable API description')]),
         ('Policies', [('Privacy policy', '/privacy', 'What is collected and what is never stored'),
@@ -2001,7 +2033,7 @@ def verify_billing_subscription():
 def cancel_billing_autopay():
     data = request.get_json(silent=True)
     family = data.get('family', 'api') if isinstance(data, dict) else 'api'
-    if family not in ('api', 'editor'):
+    if family not in billing.FAMILIES:
         return jsonify({"error": "Unknown plan."}), 400
     try:
         billing.cancel_autopay(session['user_id'], utcnow(), family)
@@ -2131,13 +2163,13 @@ def razorpay_webhook():
 
 def plan_required_response(subscription):
     """402 telling an API client why the request wasn't allowed and where to fix it."""
-    pricing_url = f'{public_base_url()}/pricing#api'
+    pricing_url = f'{public_base_url()}/pricing#pro'
     if subscription is None or subscription['plan_id'] in (billing.TRIAL_PLAN, billing.NO_PLAN):
-        message = f'The REST API needs a paid plan or pay-as-you-go requests. Choose one at {pricing_url}'
+        message = f'The REST API needs a paid plan (Pro) or pay-as-you-go requests. Choose one at {pricing_url}'
     elif db.to_datetime(subscription['period_end']) <= utcnow():
-        message = f'Your API plan has expired. Renew it or buy pay-as-you-go requests at {pricing_url}'
+        message = f'Your plan has expired. Renew Pro or buy pay-as-you-go requests at {pricing_url}'
     else:
-        message = f'Your API plan has used all its requests. Buy pay-as-you-go requests or upgrade at {pricing_url}'
+        message = f'Your plan has used all its API requests for now. Buy pay-as-you-go requests at {pricing_url}'
     return jsonify({"error": message, "code": "plan_required"}), 402
 
 def send_quota_warning(user_id, row):
@@ -2169,18 +2201,20 @@ def scheduled_tasks():
 
     sent = 0
     for row in billing.claim_expiry_reminders(utcnow()):
-        sent += bool(mailer.send(row['email'], f'Your {site_name()} API plan ends soon', 'plan_expiring',
-                                 username=row['username'], plan_name=billing.plan_label(row['plan_id']),
+        pro = row['plan_id'] == billing.PRO_PLAN
+        sent += bool(mailer.send(row['email'], f"Your {site_name()} {'Pro' if pro else 'API'} plan ends soon", 'plan_expiring',
+                                 username=row['username'], plan_name=billing.plan_label(row['plan_id']), pro=pro,
                                  end_date=db.to_datetime(row['period_end']).strftime('%d %b %Y'),
                                  remaining=f"{max(0, row['requests_limit'] - row['requests_used']):,}",
-                                 pricing_url=f'{public_base_url()}/pricing'))
+                                 pro_requests=f"{billing.PLANS[billing.PRO_PLAN]['requests']:,}",
+                                 pricing_url=f'{public_base_url()}/pricing#pro'))
     for row in billing.claim_editor_reminders(utcnow()):
         student = row['source'] == 'student'
         sent += bool(mailer.send(row['email'], f"Your {site_name()} {'student plan' if student else billing.EDITOR_NAME} ends soon",
                                  'editor_expiring', username=row['username'], student=student,
                                  end_date=db.to_datetime(row['period_end']).strftime('%d %b %Y'),
                                  school_email=row['school_email'], dashboard_url=f'{public_base_url()}/dashboard',
-                                 pricing_url=f'{public_base_url()}/pricing'))
+                                 pricing_url=f'{public_base_url()}/pricing#pro'))
     logger.info('Scheduled tasks: %s expiry reminder(s) sent', sent)
     nudges = engage.send_get_started_emails(utcnow())
     logger.info('Scheduled tasks: %s get-started email(s) sent', nudges)

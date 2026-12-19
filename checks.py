@@ -176,7 +176,7 @@ def _limited(bucket, limit, window):
 
 
 def _account():
-    """(user row or None, 'guest' | 'free' | 'pro')."""
+    """(user row or None, 'guest' | 'free' | 'student' | 'paid'); see engage.checker_level."""
     user_id = session.get('user_id')
     if not user_id:
         return None, 'guest'
@@ -185,7 +185,7 @@ def _account():
         user = conn.execute('SELECT id, email, bonus_words FROM users WHERE id = ?', (user_id,)).fetchone()
         if user is None:
             return None, 'guest'
-        return user, 'pro' if engage.has_pro_tools(conn, user, db.utcnow()) else 'free'
+        return user, engage.checker_level(conn, user, db.utcnow())
     finally:
         conn.close()
 
@@ -228,8 +228,11 @@ def _used_today(user_id, kind):
 
 
 def limits_for(kind, level):
+    """Words per check and checks a day for a level. Students and paid plans share the larger words per check (the
+    'pro' settings); students keep the daily limit, paid plans have none."""
     lim = LIMITS[kind]
-    return {'words': lim[f'{level}_words'], 'daily': lim.get(f'{level}_daily', 0), 'level': level,
+    base = 'pro' if level in ('student', 'paid') else level
+    return {'words': lim[f'{base}_words'], 'daily': 0 if level == 'paid' else lim.get(f'{base}_daily', 0), 'level': level,
             'pro_words': lim['pro_words'], 'pro_daily': lim['pro_daily'], 'free_words': lim['free_words'],
             'free_daily': lim['free_daily'], 'guest_words': lim['guest_words']}
 
@@ -247,7 +250,7 @@ def _gate(kind, text):
         return user, level, words, (jsonify({'error': 'Sign in to use this checker.', 'code': 'sign_in'}), 401)
     if words > lim['words']:
         more = {'guest': ' Sign in for up to {:,}.'.format(lim['free_words']),
-                'free': ' Editor Pro and the student plan allow up to {:,}.'.format(lim['pro_words']), 'pro': ''}[level]
+                'free': ' Pro and the free student plan allow up to {:,}.'.format(lim['pro_words'])}.get(level, '')
         return user, level, words, (jsonify({'error': f"This text has {words:,} words; the limit is {lim['words']:,}.{more}",
                                              'code': 'too_many_words', 'limit': lim['words']}), 400)
     too_many = _limited(f"{kind}:{'u%s' % user['id'] if user else _deps['client_ip']()}", 20 if user else 10, 60)
@@ -257,7 +260,8 @@ def _gate(kind, text):
 
 
 def _daily_error(kind, level, lim):
-    more = ' Editor Pro and the student plan allow {:,} a day.'.format(lim['pro_daily']) if level == 'free' else ''
+    more = {'free': ' Pro has no daily limit, and the free student plan allows {:,} a day.'.format(lim['pro_daily']),
+            'student': ' Pro has no daily limit.'}.get(level, '')
     return jsonify({'error': f"You've used today's {lim['daily']:,} checks. They reset at midnight UTC.{more}",
                     'code': 'daily_checks'}), 429
 

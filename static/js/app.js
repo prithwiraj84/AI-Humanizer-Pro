@@ -270,6 +270,7 @@ function renderPricing() {
 // The line under a plan's price, for a discounted price (same rules as billing.pricing_for on the server)
 function unitLine(card, cycle, amount, currency) {
     const monthlyRequests = Number(card.dataset.requestsMonthly);
+    if (cycle === 'monthly' && card.dataset.unit) return card.dataset.unit;
     if (cycle === 'monthly' || card.dataset.plan === 'topup') {
         return amount * 1000 >= monthlyRequests
             ? `About ${formatMoney(Math.round(amount / monthlyRequests * 1000), currency)} per 1,000 requests`
@@ -295,27 +296,21 @@ function buyFromCard(button) {
     const root = document.getElementById('pricingCards');
     if (!root) return;
 
-    // Editor | API tabs. #editor, #api and #topup (the pay-as-you-go card) open the right tab.
-    const tabs = document.getElementById('pricingTabs');
-    if (tabs) {
-        const onPricingPage = window.location.pathname === '/pricing';
-        const moveThumb = initSegmented(tabs, (tab) => {
-            root.dataset.tab = tab;
-            if (onPricingPage) history.replaceState(null, '', `#${tab}`);
-        });
-        const openFromHash = () => {
-            const target = window.location.hash.slice(1);
-            const tab = target === 'api' || target === 'topup' ? 'api' : target === 'editor' ? 'editor' : null;
-            if (!tab) return;
-            document.getElementById(`tab-${tab}`).checked = true;
-            root.dataset.tab = tab;
-            moveThumb();
-            const el = document.getElementById(target);
-            if (onPricingPage && el && target !== tab) requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }));
-        };
-        openFromHash();
-        window.addEventListener('hashchange', openFromHash);
-    }
+    // Buy buttons on the cards (no inline handlers: pages with ads use a stricter policy)
+    root.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-buy-card]');
+        if (button) buyFromCard(button);
+    });
+    // #pro, #topup, and the old #editor and #api links: briefly mark the card they point to
+    const markFromHash = () => {
+        const target = document.getElementById(window.location.hash.slice(1));
+        const card = target && root.contains(target) ? target.closest('.plan') : null;
+        if (!card) return;
+        card.classList.remove('is-target');
+        requestAnimationFrame(() => card.classList.add('is-target'));
+    };
+    markFromHash();
+    window.addEventListener('hashchange', markFromHash);
 
     initSegmented(document.getElementById('cycleControl'), (cycle) => {
         pricingState.cycle = cycle;
@@ -473,20 +468,39 @@ function closeMenus(except = null) {
     document.addEventListener('click', (e) => { if (!e.target.closest('[data-menu]')) closeMenus(); });
 
     // The phone menu: opened by the top bar's ☰ or the bottom bar's "More"
+    // It is a fixed layer below the top bar, so opening it never moves or resizes the page.
     const sheet = document.getElementById('navSheet');
+    const backdrop = document.querySelector('.sheet-backdrop');
     const openers = [...document.querySelectorAll('[data-sheet-open]')];
     const burger = document.querySelector('.nav-burger');
-    const setSheet = (open) => {
-        if (!sheet) return;
+    let sheetOpener = null;
+    const setSheet = (open, opener) => {
+        if (!sheet || open === !sheet.hidden) return;
+        if (open) {
+            // Start below the top bar wherever it is (an announcement above it moves it down until you scroll)
+            const header = document.querySelector('.nav');
+            const top = header ? Math.max(0, Math.round(header.getBoundingClientRect().bottom)) : 0;
+            document.documentElement.style.setProperty('--sheet-top', `${top}px`);
+            sheetOpener = opener || null;
+        }
         sheet.hidden = !open;
+        if (backdrop) backdrop.hidden = !open;
         openers.forEach(button => {
             button.setAttribute('aria-expanded', String(open));
             button.classList.toggle('is-open', open);
         });
         if (burger) burger.innerHTML = icon(open ? 'x' : 'menu');
         document.body.classList.toggle('sheet-open', open);
+        if (open) {
+            const first = sheet.querySelector('a, button:not([hidden])');
+            if (first) first.focus({ preventScroll: true });
+        } else if (sheetOpener && document.activeElement && sheet.contains(document.activeElement)) {
+            sheetOpener.focus({ preventScroll: true });
+        }
     };
-    openers.forEach(button => button.addEventListener('click', () => setSheet(sheet.hidden)));
+    openers.forEach(button => button.addEventListener('click', () => setSheet(sheet.hidden, button)));
+    if (backdrop) backdrop.addEventListener('click', () => setSheet(false));
+    if (sheet) sheet.addEventListener('click', (e) => { if (e.target.closest('a[href]')) setSheet(false); });
     window.addEventListener('resize', () => { if (window.innerWidth > 860) setSheet(false); });
 
     document.addEventListener('keydown', (e) => {
@@ -719,3 +733,45 @@ function handOff(text, url) {
     try { sessionStorage.setItem('tools:prefill', text); } catch {}
     window.location.href = url;
 }
+
+// --- ADS (Google AdSense, ads.py): only on pages that show them, never for Pro ---
+(() => {
+    if (!document.body.classList.contains('has-ads')) return;
+    // Fixed spots (templates/_ad.html): start each unit; fold a spot away when no ad comes for it
+    const units = document.querySelectorAll('.ad-slot ins.adsbygoogle');
+    const fold = (ins) => ins.closest('.ad-slot').classList.add('is-empty');
+    if (units.length) {
+        window.adsbygoogle = window.adsbygoogle || [];
+        units.forEach(() => { try { window.adsbygoogle.push({}); } catch (e) { /* a unit AdSense refused */ } });
+        const watch = new MutationObserver(records => records.forEach(r => {
+            if (r.target.getAttribute('data-ad-status') === 'unfilled') fold(r.target);
+        }));
+        units.forEach(ins => watch.observe(ins, { attributes: true, attributeFilter: ['data-ad-status'] }));
+        // Still untouched after a while: the ad script was blocked or didn't load
+        setTimeout(() => units.forEach(ins => { if (!ins.hasAttribute('data-adsbygoogle-status')) fold(ins); }), 10000);
+    }
+    // Auto ads may add an anchor ad fixed to the bottom of the screen: lift the phone bottom bar, the menu and toasts
+    // above it (--ad-anchor-h) so it never covers them
+    const root = document.documentElement;
+    let frame = 0;
+    const measure = () => {
+        frame = 0;
+        let height = 0;
+        document.querySelectorAll('ins.adsbygoogle[data-anchor-status]').forEach(ins => {
+            const rect = ins.getBoundingClientRect();
+            if (ins.getAttribute('data-anchor-status') !== 'dismissed' && rect.height > 0 &&
+                rect.bottom >= window.innerHeight - 2 && rect.top > window.innerHeight / 2) {
+                height = Math.max(height, Math.round(window.innerHeight - rect.top));
+            }
+        });
+        const value = height ? `${height}px` : '';
+        if (root.style.getPropertyValue('--ad-anchor-h') !== value) {
+            if (value) root.style.setProperty('--ad-anchor-h', value); else root.style.removeProperty('--ad-anchor-h');
+        }
+    };
+    const later = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    new MutationObserver(later).observe(document.body, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['data-anchor-status', 'style', 'data-anchor-shown'],
+    });
+    window.addEventListener('resize', later);
+})();

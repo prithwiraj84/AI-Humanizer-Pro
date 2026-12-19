@@ -124,9 +124,9 @@
     <!-- PLANS -->
     <section class="admin-panel" id="panel-plans" hidden>
         <div class="card">
-            <div class="card-head"><div class="card-title">{{ icon('pen') }}Editor Pro prices</div><span class="hint" id="plansHint"></span></div>
+            <div class="card-head"><div class="card-title">{{ icon('pen') }}Pro prices</div><span class="hint" id="plansHint"></span></div>
             <div class="card-body">
-                <p class="side-desc">Unlimited AI Humanizer words and higher checker limits, sold separately from API plans. Set a monthly price for each region; yearly costs 10 months. Leave a region empty to not sell Editor Pro there. Students get it free either way.</p>
+                <p class="side-desc">Pro is the one paid plan: unlimited AI Humanizer words and checks on the website, no ads, and <span id="plansRequests">30,000</span> API requests every 30 days. Set a monthly price for each region; yearly costs 10 months. Leave a region empty for the built-in price. The old plans (Editor Pro, API Starter, Pro and Business) are no longer sold; people who have them keep them until they end, auto-renewals included.</p>
             </div>
             <div id="planPrices"></div>
         </div>
@@ -178,7 +178,7 @@
                 </div>
                 <div class="field field-wide">
                     <label class="label" for="cApplies">Applies to <span class="muted">(optional, comma-separated)</span></label>
-                    <input class="input mono" id="cApplies" placeholder="All API products · or e.g. plans, yearly, topup, pro, editor">
+                    <input class="input mono" id="cApplies" placeholder="Everything · or e.g. pro, yearly, topup">
                 </div>
                 <div class="field field-actions">
                     <button class="btn btn-primary" type="submit">Create coupon</button>
@@ -404,7 +404,7 @@
         document.getElementById('kUsers').textContent = o.users.toLocaleString();
         document.getElementById('kUsersFoot').textContent = `${o.verified.toLocaleString()} verified · ${o.signups_week.toLocaleString()} new this week`;
         document.getElementById('kPaying').textContent = o.paying.toLocaleString();
-        document.getElementById('kPayingFoot').textContent = `${o.autopay.toLocaleString()} on auto-renewal · ${(o.editor_pro || 0).toLocaleString()} Editor Pro · ${(o.students || 0).toLocaleString()} students`;
+        document.getElementById('kPayingFoot').textContent = `${o.autopay.toLocaleString()} on auto-renewal · ${(o.pro || 0).toLocaleString()} Pro · ${(o.students || 0).toLocaleString()} students`;
         const badge = document.getElementById('supportBadge');
         badge.hidden = !o.support_open;
         badge.textContent = o.support_open;
@@ -475,7 +475,7 @@
                         ${s ? `<div class="muted">${(s.requests_limit - s.requests_used).toLocaleString()} of ${s.requests_limit.toLocaleString()} plan requests left · ends ${escapeHtml(fmtDate(s.period_end))}</div>
                                <div class="muted">${s.credits.toLocaleString()} pay-as-you-go requests</div>` : ''}
                         ${d.autopay.map(a => `<div class="muted">Auto-renewal: ${escapeHtml(a.product)} · ${escapeHtml(a.status)}</div>`).join('')}
-                        ${d.editor_plan ? `<div class="muted">${d.editor_plan.source === 'student' ? `Student plan (${escapeHtml(d.editor_plan.school_email || '')})` : `Editor Pro (${escapeHtml(d.editor_plan.source)})`} · ${d.editor_plan.active ? 'until' : 'ended'} ${escapeHtml(fmtDate(d.editor_plan.period_end))}</div>` : ''}
+                        ${d.editor_plan ? `<div class="muted">${d.editor_plan.source === 'student' ? `Student plan (${escapeHtml(d.editor_plan.school_email || '')})` : `Unlimited AI Humanizer (${escapeHtml(d.editor_plan.source === 'admin' ? 'from us' : d.editor_plan.source)})`} · ${d.editor_plan.active ? 'until' : 'ended'} ${escapeHtml(fmtDate(d.editor_plan.period_end))}</div>` : ''}
                     </div>
                     <div class="admin-action">
                         <label class="label" for="grantProduct">Grant without payment</label>
@@ -857,17 +857,18 @@
     });
     document.getElementById('supportStatus').addEventListener('change', loadSupport);
 
-    // --- PLANS: EDITOR PRO PRICES ---
+    // --- PLANS: PRO PRICES ---
     async function loadPlans() {
         try {
             const p = await api('/admin/api/plans');
-            document.getElementById('plansHint').textContent = p.on_sale ? 'On sale' : 'Not on sale anywhere yet';
-            document.getElementById('planPrices').innerHTML = table(['Region', 'Monthly price', 'Yearly', 'API Pro (for comparison)', ''], p.tiers.map(t => `
+            document.getElementById('plansHint').textContent = 'On sale';
+            document.getElementById('plansRequests').textContent = p.requests.toLocaleString();
+            document.getElementById('planPrices').innerHTML = table(['Region', 'Monthly price', 'Now', 'Yearly', ''], p.tiers.map(t => `
                 <tr>
                     <td><span class="cell-strong">${escapeHtml(t.label)}</span><div class="muted cell-sub">${escapeHtml(t.currency)}</div></td>
-                    <td><input class="input input-sm" type="number" min="1" step="0.01" id="price-${escapeHtml(t.tier)}" value="${escapeHtml(t.monthly)}" placeholder="Not sold" aria-label="Monthly price for ${escapeHtml(t.label)}"></td>
-                    <td class="muted">${escapeHtml(t.yearly_price || '—')}</td>
-                    <td class="muted">${escapeHtml(t.api_pro_price)}</td>
+                    <td><input class="input input-sm" type="number" min="1" step="0.01" id="price-${escapeHtml(t.tier)}" value="${escapeHtml(t.monthly)}" placeholder="${escapeHtml(t.default_price)} (built-in)" aria-label="Monthly price for ${escapeHtml(t.label)}"></td>
+                    <td>${escapeHtml(t.monthly_price)}</td>
+                    <td class="muted">${escapeHtml(t.yearly_price)}</td>
                     <td class="cell-actions"><button class="btn btn-secondary btn-sm" type="button" onclick="savePrice('${escapeHtml(t.tier)}', this)">Save</button></td>
                 </tr>`), '');
         } catch (e) { toast(e.message, 'error'); }
@@ -995,12 +996,27 @@
         </div>`;
     }
 
+    // The Ads card's setup steps, ticked where this site can tell they're done (ads.py)
+    function adsSteps(a) {
+        const step = (done, html) => `<li class="${done === null ? '' : done ? 'is-done' : 'is-todo'}">${done ? icon('check') : '<span class="ads-step-dot"></span>'}<span>${html}</span></li>`;
+        return `<ol class="ads-steps">
+            ${step(a.client, 'Sign up at <a href="https://adsense.google.com/" target="_blank" rel="noopener">AdSense</a> with this site\'s address and paste your <strong>publisher ID</strong> below. That adds the verification tag to every page and makes <a href="/ads.txt" target="_blank" rel="noopener">/ads.txt</a>.')}
+            ${step(null, 'In AdSense, open <strong>Sites</strong>, pick this site and <strong>Request review</strong>. Approval takes from a few days to a few weeks.')}
+            ${step(a.slots, 'Once approved: <strong>Ads → By ad unit → Display ads</strong>, responsive. Make two, "In page" and "End of page", and paste their <code>data-ad-slot</code> numbers below.')}
+            ${step(null, '<strong>Ads → By site</strong>: turn on Auto ads with the ad load in the middle. Anchor ads are fine: the phone bottom bar moves up above them.')}
+            ${step(null, '<strong>Privacy &amp; messaging</strong>: publish the European regulations (GDPR) message and the US state regulations message. Google shows them on this site for you.')}
+            ${step(a.enabled, 'Turn on <strong>Show ads</strong> below. Pro and the old paid plans never see ads; you see test ads that never count.')}
+            ${step(null, '<strong>Payments</strong>: add your payment and tax details so AdSense can pay you.')}
+        </ol>`;
+    }
+
     function siteGroupCard(group) {
         const bools = group.fields.filter(f => f.kind === 'bool');
         const others = group.fields.filter(f => f.kind !== 'bool');
         return `<section class="card site-group" id="site-${escapeHtml(group.id)}" data-group="${escapeHtml(group.id)}">
             <div class="card-head"><div class="card-title">${escapeHtml(group.title)}</div><span class="hint">${escapeHtml(group.desc)}</span></div>
             <div class="card-body">
+                ${group.id === 'ads' && SITE && SITE.ads ? adsSteps(SITE.ads) : ''}
                 ${others.length ? `<div class="site-grid">${others.map(siteField).join('')}</div>` : ''}
                 ${bools.length ? `<div class="site-switches">${bools.map(siteField).join('')}</div>` : ''}
             </div>

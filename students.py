@@ -134,9 +134,10 @@ def start():
                              (email, user['id'])).fetchone()
         if taken:
             return jsonify({'error': 'This school email is already used by another account.'}), 400
-        if billing.live_autopay(conn, user['id'], 'editor'):
-            return jsonify({'error': f'Turn off {billing.EDITOR_NAME} auto-renewal first (on your dashboard), so you '
-                                     "aren't charged while the student plan is on."}), 400
+        for family, name in (('pro', billing.PRO_NAME), ('editor', billing.EDITOR_NAME)):
+            if billing.live_autopay(conn, user['id'], family):
+                return jsonify({'error': f'Turn off {name} auto-renewal first (on your dashboard), so you '
+                                         "aren't charged while the student plan is on."}), 400
         code = accounts.issue_code(conn, user['id'], 'student', now, detail=email)
         conn.commit()
     finally:

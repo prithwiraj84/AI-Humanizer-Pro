@@ -77,33 +77,34 @@
             <button type="button" class="icon-btn nav-burger" data-sheet-open aria-label="Open menu" aria-expanded="false" aria-controls="navSheet">{{ icon('menu') }}</button>
         </div>
     </div>
-    <div class="nav-sheet" id="navSheet" hidden>
-        <div class="container nav-sheet-inner">
-            <a href="/editor" class="sheet-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}AI Humanizer</a>
-            {% if session.get('user_id') %}<a href="/dashboard" class="sheet-link {{ 'active' if active_page == 'dashboard' }}">{{ icon('dashboard') }}Dashboard</a>{% endif %}
-            {% if nav_tools %}
-            <div class="sheet-label">Tools</div>
-            {% for tool in nav_tools %}
-            <a href="{{ tool.href }}" class="sheet-link {{ 'active' if active_page == tool.id }}">{{ icon(tool.icon) }}{{ tool.name }}</a>
-            {% endfor %}
-            {% endif %}
-            <div class="sheet-label">More</div>
-            <a href="/docs" class="sheet-link {{ 'active' if active_page == 'docs' }}">{{ icon('book') }}API Docs</a>
-            <a href="/pricing" class="sheet-link {{ 'active' if active_page == 'pricing' }}">{{ icon('tag') }}Pricing</a>
-            {% if session.get('user_id') and is_admin() %}<a href="/admin" class="sheet-link {{ 'active' if active_page == 'admin' }}">{{ icon('shield') }}Admin</a>{% endif %}
-            <button type="button" class="sheet-link" data-install hidden>{{ icon('download') }}Install app</button>
-            {% if session.get('user_id') %}
-            <a href="/support" class="sheet-link {{ 'active' if active_page == 'support' }}">{{ icon('message') }}Support{% if unread %}<span class="unread-dot"></span>{% endif %}</a>
-            <a href="/logout" class="sheet-link">{{ icon('logout') }}Log out</a>
-            {% else %}
-            <div class="sheet-actions">
-                <a href="/login" class="btn btn-secondary">Sign in</a>
-                <a href="/signup" class="btn btn-primary">Get started</a>
-            </div>
-            {% endif %}
-        </div>
-    </div>
 </header>
+<div class="sheet-backdrop" data-sheet-close hidden></div>
+<div class="nav-sheet" id="navSheet" hidden>
+    <div class="container nav-sheet-inner">
+        <a href="/editor" class="sheet-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}AI Humanizer</a>
+        {% if session.get('user_id') %}<a href="/dashboard" class="sheet-link {{ 'active' if active_page == 'dashboard' }}">{{ icon('dashboard') }}Dashboard</a>{% endif %}
+        {% if nav_tools %}
+        <div class="sheet-label">Tools</div>
+        {% for tool in nav_tools %}
+        <a href="{{ tool.href }}" class="sheet-link {{ 'active' if active_page == tool.id }}">{{ icon(tool.icon) }}{{ tool.name }}</a>
+        {% endfor %}
+        {% endif %}
+        <div class="sheet-label">More</div>
+        <a href="/docs" class="sheet-link {{ 'active' if active_page == 'docs' }}">{{ icon('book') }}API Docs</a>
+        <a href="/pricing" class="sheet-link {{ 'active' if active_page == 'pricing' }}">{{ icon('tag') }}Pricing</a>
+        {% if session.get('user_id') and is_admin() %}<a href="/admin" class="sheet-link {{ 'active' if active_page == 'admin' }}">{{ icon('shield') }}Admin</a>{% endif %}
+        <button type="button" class="sheet-link" data-install hidden>{{ icon('download') }}Install app</button>
+        {% if session.get('user_id') %}
+        <a href="/support" class="sheet-link {{ 'active' if active_page == 'support' }}">{{ icon('message') }}Support{% if unread %}<span class="unread-dot"></span>{% endif %}</a>
+        <a href="/logout" class="sheet-link">{{ icon('logout') }}Log out</a>
+        {% else %}
+        <div class="sheet-actions">
+            <a href="/login" class="btn btn-secondary">Sign in</a>
+            <a href="/signup" class="btn btn-primary">Get started</a>
+        </div>
+        {% endif %}
+    </div>
+</div>
 
 {% if app_shell %}
 <aside class="app-sidebar" id="appSidebar" aria-label="AI Humanizer and tools">

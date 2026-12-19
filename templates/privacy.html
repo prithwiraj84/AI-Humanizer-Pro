@@ -6,7 +6,7 @@
     ('information-we-collect', 'Information we collect'),
     ('your-text', 'The text you rewrite'),
     ('how-we-use', 'How we use information'),
-    ('cookies', 'Cookies and local storage'),
+    ('cookies', 'Cookies, local storage and ads' if ads.on else 'Cookies and local storage'),
     ('sharing', 'Who we share it with'),
     ('transfers', 'International transfers'),
     ('retention', 'How long we keep it'),
@@ -44,7 +44,8 @@
                 <ul>
                     <li>{{ icon('check') }}The text you rewrite is processed in memory and not stored on our servers, unless you choose to create a share link or send it with a rating.</li>
                     <li>{{ icon('check') }}We collect only what we need to run your account, the API and payments.</li>
-                    <li>{{ icon('check') }}We don't sell your data, show ads or use tracking cookies.</li>
+                    {% if ads.on %}<li>{{ icon('check') }}We don't sell your data. Free pages show ads from Google, which uses cookies for them (with your consent where the law requires it); Pro has no ads, and we never pass the text you paste to Google.</li>
+                    {% else %}<li>{{ icon('check') }}We don't sell your data, show ads or use tracking cookies.</li>{% endif %}
                     <li>{{ icon('check') }}Razorpay handles payments; we never see your card, UPI or bank details.</li>
                     <li>{{ icon('check') }}The AI detector, grammar and plagiarism checkers run on our own server; your text isn't sent to any other service.</li>
                     <li>{{ icon('check') }}You can download your data or delete your account yourself from the dashboard, at any time.</li>
@@ -86,11 +87,11 @@
                 <li><strong>Ratings:</strong> if you rate a result, your rating, the reasons you pick, any comment, the tone and word count. The original and rewritten text are included only if you tick the box to send them.</li>
                 <li><strong>Share links:</strong> if you create one, the original and rewritten text, the tone, and how many times the link was opened.</li>
                 <li><strong>Account status:</strong> if we suspend an account for breaking our terms, the date and the reason.</li>
-                <li><strong>AI Humanizer plan:</strong> whether you have Editor Pro or the student plan, how you got it (paid, student or given by us), its billing period and end date, and whether we've sent a renewal reminder.</li>
+                <li><strong>AI Humanizer plan:</strong> whether you have Pro (or an older Editor Pro plan) or the student plan, how you got it (paid, student or given by us), its billing period and end date, and whether we've sent a renewal reminder.</li>
                 <li><strong>Checker usage:</strong> how many AI-detector and plagiarism checks you ran each day (counts only), for the daily limits.</li>
                 <li><strong>Plagiarism check history:</strong> each plagiarism check you run is kept for 30 days so you can reopen its report and download the PDF: the text you checked, the report, the options you chose and the names of the sources you added (not the sources' text). You can delete a check sooner from the checker page.</li>
                 <li><strong>Plagiarism fingerprints:</strong> unless you untick “Save fingerprints of this text”, we keep a list of one-way hashes of short word sequences from the text you checked, with the date, the word count and your account ID. They can't be turned back into your text. Later checks by other people are compared with them; a match tells them only that a document checked here on a certain date had similar wording, never whose it was or any of its text.</li>
-                <li><strong>Plan and quota:</strong> your API plan, whether it is a 30-day or yearly plan, how many requests it includes and how many you have used, its start and end dates, your pay-as-you-go balance, and whether we have sent you a usage warning or renewal reminder for it.</li>
+                <li><strong>Plan and quota:</strong> your plan's API part (Pro, or an older API plan), whether it is a 30-day or yearly plan, how many requests it includes and how many you have used, its start and end dates, your pay-as-you-go balance, and whether we have sent you a usage warning or renewal reminder for it.</li>
                 <li><strong>Payment records:</strong> what you bought, the amount, currency, any coupon and discount, the country used to set the price, Razorpay’s order, payment, subscription and refund IDs, the status and dates. If you turn on auto-renewal, we also keep Razorpay’s subscription ID and its status (we never see your card or UPI details).</li>
                 <li><strong>Invoices:</strong> for each purchase, the invoice number and date, what was bought, the amounts and taxes, and the name, email address and billing details on your account at the time.</li>
                 <li><strong>Referrals:</strong> your referral code, which account referred you (if any), the accounts that signed up with your link, and the rewards given. People you refer can’t see your details, and you see only counts, not who they are.</li>
@@ -126,7 +127,7 @@
                         <tbody>
                             <tr><td>Create your account and sign you in</td><td>Account details, Google/GitHub sign-in data, session cookie</td><td>Contract</td></tr>
                             <tr><td>Provide the AI Humanizer and the API</td><td>Your text (in memory only), API keys, plan and usage</td><td>Contract</td></tr>
-                            <tr><td>Sell API plans, pay-as-you-go requests and Editor Pro, renew plans you set to renew, apply coupons and keep payment records</td><td>Payment records, email, name</td><td>Contract; legal obligation (tax and accounting)</td></tr>
+                            <tr><td>Sell Pro and pay-as-you-go requests, renew plans you set to renew (older plans included), apply coupons and keep payment records</td><td>Payment records, email, name</td><td>Contract; legal obligation (tax and accounting)</td></tr>
                             <tr><td>Issue invoices and receipts</td><td>Invoices, billing details, email, name</td><td>Contract; legal obligation (GST and accounting)</td></tr>
                             <tr><td>Run the AI detector, grammar and plagiarism checkers, keep your plagiarism reports and your dictionary, and apply daily limits</td><td>Your text (in memory, or in your history for plagiarism checks), checker counts, your dictionary</td><td>Contract</td></tr>
                             <tr><td>Find copied text between documents checked on this site</td><td>Plagiarism fingerprints (one-way hashes), if you allow them</td><td>Consent (the “Save fingerprints” box, which you can untick for each check)</td></tr>
@@ -137,17 +138,20 @@
                             <tr><td>Keep the service secure: rate limits, account lockout, fraud prevention</td><td>IP address (in memory), security records, server logs</td><td>Legitimate interests; legal obligation</td></tr>
                             <tr><td>Send service emails: email confirmation, password-reset and account-deletion codes, receipts, usage warnings at 80% of your requests, reminders before a plan ends, and replies to your support messages</td><td>Email address, username, plan and usage, payment records</td><td>Contract</td></tr>
                             <tr><td>Answer your requests and provide support</td><td>Support conversations, your name and email, account details</td><td>Contract; legitimate interests</td></tr>
+                            {% if ads.on %}<tr><td>Show ads on free pages, through Google AdSense (not to Pro)</td><td>Cookies and similar identifiers set by Google, your IP address, the page address and your browser's details, collected by Google</td><td>Consent where the law requires it (Google's consent message in the EEA, the UK and Switzerland); legitimate interests (funding the free service) elsewhere</td></tr>{% endif %}
                             <tr><td>Comply with the law and protect our rights</td><td>Information required in each case</td><td>Legal obligation; legitimate interests</td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
-            <p>We do not sell personal data, share it for targeted advertising, build advertising profiles, or make decisions about you that have legal or similarly significant effects based solely on automated processing.</p>
+            {% if ads.on %}<p>We do not sell personal data, build advertising profiles ourselves, or make decisions about you that have legal or similarly significant effects based solely on automated processing. On pages with ads, Google may use cookies to personalise ads, only with your consent where the law requires it; see <a href="#ads">Advertising</a>.</p>
+            {% else %}<p>We do not sell personal data, share it for targeted advertising, build advertising profiles, or make decisions about you that have legal or similarly significant effects based solely on automated processing.</p>{% endif %}
         </section>
 
         <section id="cookies" class="doc-section">
             <h2>5. Cookies and local storage</h2>
-            <p>We use only what is strictly necessary for the site to work, so no cookie banner or consent is required. There are no analytics, advertising or tracking cookies.</p>
+            {% if ads.on %}<p>Our own cookies and storage are only what is strictly necessary for the site to work. Pages with ads also load Google AdSense, which sets advertising cookies; visitors in the EEA, the UK and Switzerland are asked first, in Google's consent message. There are no analytics cookies.</p>
+            {% else %}<p>We use only what is strictly necessary for the site to work, so no cookie banner or consent is required. There are no analytics, advertising or tracking cookies.</p>{% endif %}
             <div class="card">
                 <div class="table-wrap">
                     <table class="table">
@@ -159,10 +163,21 @@
                             <tr><td><span class="param">humanizer:prefill</span></td><td>Session storage</td><td>Carries your text from a free tool to the AI Humanizer when you click “Fix with humanizer”; removed as soon as the AI Humanizer opens</td><td>Until the AI Humanizer opens or the tab closes</td></tr>
                             <tr><td>App cache (service worker)</td><td>Cache storage</td><td>Keeps the site’s own styles, script, icons and offline page so it can install as an app and show a page when you’re offline. It never stores your text or account pages.</td><td>Until the site updates or you clear site data</td></tr>
                             <tr><td>Razorpay cookies</td><td>Third-party, essential</td><td>Set by Razorpay only when you open the checkout, to process the payment and prevent fraud</td><td>As set by Razorpay</td></tr>
+                            {% if ads.on %}<tr><td>Google AdSense cookies (such as <span class="param">__gads</span>, <span class="param">__gpi</span>, <span class="param">__eoi</span>, and <span class="param">FCCDCF</span> for your consent choice)</td><td>Third-party, advertising</td><td>Set by Google on pages with ads, to show and measure ads, limit how often you see the same one, prevent ad fraud and, with consent where required, personalise them</td><td>Up to 13 months, as set by Google</td></tr>{% endif %}
                         </tbody>
                     </table>
                 </div>
             </div>
+            {% if ads.on %}
+            <h3 id="ads">Advertising</h3>
+            <p>To keep the free plan and the free student plan free, some pages show ads from Google AdSense: the home page, the AI Humanizer, the free tools, the API docs and the dashboard. Pages for signing in, paying, your account, support and our legal pages never show ads, and Pro accounts never see ads or load Google's ad code.</p>
+            <ul>
+                <li>Google and its partners use cookies to show ads based on your visits to this and other sites. See <a href="https://policies.google.com/technologies/partner-sites" rel="noopener">how Google uses information from sites that use its services</a>.</li>
+                <li>In the EEA, the UK and Switzerland, Google's consent message asks before any ad cookies are set, and you can change your choice from the "Privacy and cookie settings" link it adds to the page.</li>
+                <li>You can turn off personalised ads at <a href="https://myadcenter.google.com/" rel="noopener">My Ad Center</a>, and opt out of other companies' personalised ads at <a href="https://www.aboutads.info/" rel="noopener">aboutads.info</a> or <a href="https://www.youronlinechoices.eu/" rel="noopener">youronlinechoices.eu</a>.</li>
+                <li>Our code never passes the text you paste or rewrite to Google. The ad code runs in your browser on the page, like any ad, so pages that hold your text (the AI Humanizer and the checkers) keep ads in separate spots, away from the text boxes.</li>
+            </ul>
+            {% endif %}
         </section>
 
         <section id="sharing" class="doc-section">
@@ -178,6 +193,7 @@
                             <tr><td>Google, or Brevo (Sendinblue SAS)</td><td>Sign-in with Google (if you choose it) and delivering our emails (through Gmail or Brevo, whichever our server is set up with)</td><td>Sign-in data; your email address and the content of our emails to you (such as reset codes, receipts and invoices)</td></tr>
                             <tr><td>Cloudflare, Inc.</td><td>Checks that sign-ups come from people, not bots (Turnstile), without tracking cookies or puzzles</td><td>Technical signals from your browser and your IP address while you fill in the sign-up form</td></tr>
                             <tr><td>GitHub</td><td>Sign-in (if you choose it)</td><td>Sign-in data</td></tr>
+                            {% if ads.on %}<tr><td>Google (AdSense)</td><td>Shows ads on free pages, and the consent message in the EEA, the UK and Switzerland</td><td>Collected by Google in your browser on pages with ads: cookies and similar identifiers, IP address, the page address and browser details (not the text you paste)</td></tr>{% endif %}
                         </tbody>
                     </table>
                 </div>

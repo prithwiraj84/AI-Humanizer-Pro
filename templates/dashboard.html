@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import icon %}
+{% from '_ad.html' import ad_spot with context %}
 {% set active_page = 'dashboard' %}
 
 {% block title %}Dashboard · {{ site_name }}{% endblock %}
@@ -125,6 +126,7 @@
                 </section>
             </aside>
         </div>
+        {{ ad_spot('end') }}
     </section>
 
     <!-- API -->
@@ -156,8 +158,8 @@
             <div class="dash-main">
                 <section class="card">
                     <div class="card-head">
-                        <div class="card-title">{{ icon('card') }}API plan</div>
-                        <a class="btn btn-secondary btn-sm" href="/pricing#api">{{ icon('tag') }}<span id="planCta">See plans</span></a>
+                        <div class="card-title">{{ icon('card') }}Plan</div>
+                        <a class="btn btn-secondary btn-sm" href="/pricing#pro">{{ icon('tag') }}<span id="planCta">See Pro</span></a>
                     </div>
                     <div class="card-body" id="planContainer">
                         <div class="usage">
@@ -273,7 +275,7 @@
                 <section class="card">
                     <div class="card-head">
                         <div class="card-title">{{ icon('file') }}Payments and invoices</div>
-                        <a class="btn btn-secondary btn-sm" href="/pricing#api">{{ icon('tag') }}<span>Plans</span></a>
+                        <a class="btn btn-secondary btn-sm" href="/pricing#pro">{{ icon('tag') }}<span>Plans</span></a>
                     </div>
                     <div class="card-body" id="paymentsContainer">
                         <div class="skeleton-line" style="width: 70%"></div>
@@ -320,7 +322,7 @@
                 <section class="card" id="editorPlanCard">
                     <div class="card-head">
                         <div class="card-title">{{ icon('pen') }}AI Humanizer plan</div>
-                        <a class="btn btn-secondary btn-sm" href="/pricing#editor">{{ icon('tag') }}<span>Plans</span></a>
+                        <a class="btn btn-secondary btn-sm" href="/pricing#pro">{{ icon('tag') }}<span>Plans</span></a>
                     </div>
                     <div class="card-body" id="editorPlanBody"><div class="skeleton-line" style="width: 60%"></div></div>
                 </section>
@@ -487,6 +489,9 @@
 {% block scripts %}
 <script>
     const STUDENT_OPEN = {{ site_flag('student_plan') | tojson }};
+    const ADS_ON = {{ ads.on | tojson }};
+    const PRO_PLAN = {{ pro_plan_id | tojson }};
+    const PRO_REQUESTS = {{ pro_requests | tojson }};
     let keysById = {};
     const DATE = { year: 'numeric', month: 'short', day: 'numeric' };
 
@@ -598,7 +603,7 @@
         const card = document.getElementById('quotaCard');
         if (!q) { card.innerHTML = ''; return; }
         if (q.unlimited) {
-            const why = { student: 'Your free student plan', pro: 'Editor Pro', api: 'Your API plan', admin: 'Your admin account' }[q.plan] || 'Your plan';
+            const why = { student: 'Your free student plan', admin: 'Your admin account' }[q.plan] || 'Your plan';
             card.innerHTML = `<div class="quota-big">Unlimited</div><p class="side-desc">${why} includes unlimited words in the AI Humanizer.</p>`;
             return;
         }
@@ -612,7 +617,7 @@
                 <span class="plan-line-icon">${icon('gift')}</span>
                 <span><strong>${q.bonus.toLocaleString()}</strong> bonus words <span class="muted">· used after the daily words, never expire</span></span>
             </div>
-            <a class="btn btn-ghost btn-sm btn-block" href="/pricing#editor">${icon('zap')}<span>Unlimited with Editor Pro</span></a>
+            <a class="btn btn-ghost btn-sm btn-block" href="/pricing#pro">${icon('zap')}<span>Unlimited with Pro</span></a>
             ${STUDENT_OPEN ? `<a class="btn btn-ghost btn-sm btn-block" href="/dashboard?tab=account#student">${icon('graduation')}<span>Student? Unlimited for free</span></a>` : ''}`;
     }
 
@@ -752,9 +757,13 @@
             </ul>`;
     }
 
-    function renderPlan({ plan, credits, autopay, payments, editor_plan }) {
+    // Which auto-renewal the plan card's "Turn off" stops: Pro, or an old API plan's
+    let autopayFamily = 'api';
+    function renderPlan({ plan, credits, autopay, pro_autopay, payments, editor_plan, is_pro }) {
         renderPayments(payments || []);
-        renderEditorPlan(editor_plan);
+        renderEditorPlan(editor_plan, is_pro);
+        autopayFamily = pro_autopay ? 'pro' : 'api';
+        autopay = pro_autopay || autopay;
         const container = document.getElementById('planContainer');
         const cta = document.getElementById('planCta');
         const parts = [];
@@ -766,7 +775,8 @@
             const period = plan.period_end
                 ? `${plan.active ? (autopay ? 'Renews' : 'Active until') : 'Ended'} ${parseUtc(plan.period_end).toLocaleDateString([], DATE)}`
                 : 'One-time free requests to test the API';
-            cta.textContent = isTrial || !plan.active ? 'Choose a plan' : 'Buy more';
+            const isPro = plan.id === PRO_PLAN;
+            cta.textContent = isPro ? (plan.active ? 'Add more time' : 'Renew Pro') : 'See Pro';
             parts.push(`
                 <div class="usage-top">
                     <span class="usage-name">${escapeHtml(plan.name)}${plan.cycle === 'yearly' ? ' <span class="pill pill-neutral">Yearly</span>' : ''} <span class="pill ${status[0]}">${status[1]}</span></span>
@@ -776,18 +786,19 @@
                 <div class="usage-meta">
                     <span><strong style="color: var(--ink)">${plan.requests_remaining.toLocaleString()}</strong> of ${plan.requests_limit.toLocaleString()} plan requests left</span>
                     <span>${plan.requests_used.toLocaleString()} used</span>
-                </div>`);
+                </div>
+                ${isPro && plan.active ? `<div class="plan-line"><span class="plan-line-icon">${icon('check')}</span><span>Unlimited AI Humanizer words and checks${ADS_ON ? ', no ads' : ''}, and the API</span></div>` : ''}`);
         } else if (!credits) {
-            cta.textContent = 'Choose a plan';
+            cta.textContent = 'See Pro';
             container.innerHTML = `
                 <div class="empty" style="padding: 20px 0;">
-                    <div class="empty-title">No API plan yet</div>
-                    <div class="empty-desc">The REST API needs a plan or pay-as-you-go requests. The AI Humanizer stays free.</div>
-                    <a class="btn btn-primary btn-sm" href="/pricing#api">See plans</a>
+                    <div class="empty-title">On the free plan</div>
+                    <div class="empty-desc">Pro gives you unlimited AI Humanizer words and checks${ADS_ON ? ', no ads' : ''}, and ${PRO_REQUESTS.toLocaleString()} API requests every 30 days. Pay as you go covers the API only.</div>
+                    <a class="btn btn-primary btn-sm" href="/pricing#pro">See Pro</a>
                 </div>`;
             return;
         } else {
-            cta.textContent = 'Buy more';
+            cta.textContent = 'See Pro';
         }
 
         if (credits) {
@@ -806,7 +817,7 @@
                         ${halted ? '<span class="pill pill-danger">Payment failed</span>' : autopay.status === 'pending' ? '<span class="pill pill-neutral">Retrying payment</span>' : ''}</span>
                     ${halted ? '' : `<button class="btn btn-ghost btn-sm" type="button" onclick="openModal('autopayModal')">Turn off</button>`}
                 </div>
-                ${halted ? `<div class="callout callout-warning">${icon('alert')}<span>Auto-renewal stopped after repeated failed payments. Buy a plan to keep using the API.</span></div>` : ''}`);
+                ${halted ? `<div class="callout callout-warning">${icon('alert')}<span>Auto-renewal stopped after repeated failed payments. Buy Pro to keep your plan.</span></div>` : ''}`);
         }
         container.innerHTML = `<div class="usage">${parts.join('')}</div>`;
         const bar = container.querySelector('.usage-bar i');
@@ -816,7 +827,7 @@
     async function cancelAutopay(button) {
         button.disabled = true;
         try {
-            renderPlan(await postJson('/api/billing/autopay/cancel'));
+            renderPlan(await postJson('/api/billing/autopay/cancel', { family: autopayFamily }));
             closeModal('autopayModal');
             toast('Auto-renewal is off. Your plan stays active until the period ends.');
         } catch (error) {
@@ -828,16 +839,16 @@
 
     // --- ACCOUNT: EDITOR PLAN ---
     let hasPassword = true;
-    function renderEditorPlan(ep) {
+    function renderEditorPlan(ep, isPro) {
         const box = document.getElementById('editorPlanBody');
         if (!ep || (!ep.active && !ep.autopay)) {
             box.innerHTML = `
                 <div class="usage-top"><span class="usage-name">Free <span class="pill pill-neutral">{{ '{:,}'.format(free_daily_words) }} words a day</span></span></div>
-                <p class="side-desc">Editor Pro gives you unlimited AI Humanizer words and higher limits in the AI detector, grammar and plagiarism checkers. Students get it free.</p>
-                <div class="btn-row"><a class="btn btn-primary btn-sm" href="/pricing#editor">${icon('zap')}<span>See Editor Pro</span></a></div>`;
+                <p class="side-desc">Pro gives you unlimited AI Humanizer words, no daily limits in the AI detector, grammar and plagiarism checkers${ADS_ON ? ', no ads' : ''}, and the API. Students get a free year.</p>
+                <div class="btn-row"><a class="btn btn-primary btn-sm" href="/pricing#pro">${icon('zap')}<span>See Pro</span></a></div>`;
             return;
         }
-        const name = ep.source === 'student' ? 'Student plan' : 'Editor Pro';
+        const name = ep.source === 'student' ? 'Student plan' : isPro ? 'Pro' : ep.source === 'admin' ? 'Unlimited (from us)' : 'Editor Pro (old plan)';
         const end = ep.period_end ? parseUtc(ep.period_end).toLocaleDateString([], DATE) : '';
         const auto = ep.autopay && ep.autopay.status !== 'halted';
         const line = !ep.active ? `Ended ${end}` : auto ? `Renews ${end}` : `Active until ${end}`;
@@ -848,11 +859,11 @@
                     <span class="usage-name">${name}${ep.cycle === 'yearly' ? ' <span class="pill pill-neutral">Yearly</span>' : ''} <span class="pill ${ep.active ? 'pill-success' : 'pill-danger'}">${ep.active ? 'Active' : 'Ended'}</span></span>
                     <span class="hint">${escapeHtml(line)}</span>
                 </div>
-                <p class="side-desc">Unlimited AI Humanizer words and higher checker limits.${via ? ` ${escapeHtml(via)}.` : ''}</p>
+                <p class="side-desc">${ep.source === 'student' ? `Unlimited AI Humanizer words and Pro's checker limits${ADS_ON ? ', with ads' : ''}.` : `Unlimited AI Humanizer words and checks${ADS_ON ? ', no ads' : ''}.`}${via ? ` ${escapeHtml(via)}.` : ''}</p>
                 ${ep.autopay ? `<div class="plan-line"><span class="plan-line-icon">${icon('rotate')}</span>
                     <span>Auto-renews: <strong>${escapeHtml(ep.autopay.name)}</strong> · ${escapeHtml(ep.autopay.price)}${ep.autopay.status === 'halted' ? ' <span class="pill pill-danger">Payment failed</span>' : ''}</span>
                     ${auto ? `<button class="btn btn-ghost btn-sm" type="button" onclick="openModal('editorAutopayModal')">Turn off</button>` : ''}</div>` : ''}
-                ${ep.source === 'paid' || ep.source === 'admin' ? `<div class="btn-row"><a class="btn btn-secondary btn-sm" href="/pricing#editor">${ep.active ? 'Add more time' : 'Renew'}</a></div>` : ''}
+                ${ep.source === 'paid' || ep.source === 'admin' ? `<div class="btn-row"><a class="btn btn-secondary btn-sm" href="/pricing#pro">${isPro && ep.active ? 'Add more time' : 'Get Pro'}</a></div>` : ''}
             </div>`;
     }
     async function cancelEditorAutopay(button) {
@@ -860,7 +871,7 @@
         try {
             renderPlan(await postJson('/api/billing/autopay/cancel', { family: 'editor' }));
             closeModal('editorAutopayModal');
-            toast('Auto-renewal is off. Editor Pro stays active until the period ends.');
+            toast('Auto-renewal is off. Your plan stays active until the period ends.');
         } catch (error) {
             toast(error.message, 'error');
         } finally {
@@ -878,7 +889,7 @@
         const head = st.active
             ? `<div class="usage-top"><span class="usage-name">Verified <span class="pill pill-success">Active</span></span><span class="hint">Until ${escapeHtml(end)}</span></div>
                <p class="side-desc">Unlimited words with ${escapeHtml(st.school_email)}. ${st.can_confirm ? 'Confirm your school email again to add another year.' : 'You can confirm it again in the last 30 days, to add another year.'}</p>`
-            : `<p class="side-desc">Studying at a school, college or university? Verify your school email address and get <strong>unlimited AI Humanizer words and Editor Pro's checker limits, free for a year</strong>. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list.</p>`;
+            : `<p class="side-desc">Studying at a school, college or university? Verify your school email address and get <strong>unlimited AI Humanizer words and Pro's checker limits, free for a year</strong>${ADS_ON ? ' (with ads)' : ''}. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list.</p>`;
         if (st.active && !st.can_confirm) { box.innerHTML = head; return; }
         if (st.open === false) {
             box.innerHTML = st.active ? head : '<p class="side-desc">The free student plan isn\'t taking new verifications right now.</p>';

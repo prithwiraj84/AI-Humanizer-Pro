@@ -252,9 +252,21 @@ def is_unlimited(conn, user, now):
 
 
 def has_pro_tools(conn, user, now):
-    """The larger limits of the AI detector, grammar and plagiarism checkers: Editor Pro, students, paid API plans
-    and admins."""
-    return user is not None and plan_of(conn, user, now) in ('pro', 'student', 'api', 'admin')
+    """The larger limits of the AI detector, grammar and plagiarism checkers: Pro, students, old paid plans and
+    admins."""
+    return checker_level(conn, user, now) != 'free'
+
+
+def checker_level(conn, user, now):
+    """The checkers' limits for an account: 'paid' (Pro, an old paid plan or an admin: the larger words per check and
+    no daily limit), 'student' (the larger words per check, with a daily limit) or 'free'."""
+    if user is None:
+        return 'free'
+    import admin    # (imported here: admin is loaded by the app before any request)
+    if (user['email'] or '').lower() in admin.admin_emails() or billing.has_paid_plan(conn, user['id'], now):
+        return 'paid'
+    editor = billing.editor_plan(conn, user['id'], now)
+    return 'student' if editor and editor['source'] == 'student' else 'free'
 
 
 def allowance(conn, user, now):

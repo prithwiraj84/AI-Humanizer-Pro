@@ -1,8 +1,14 @@
 {% extends 'emails/_layout.html' %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Your {{ plan_name }} plan ends on {{ end_date }}</h1>
-<p>Hi {{ username }}, your API plan has {{ remaining }} requests left and ends on {{ end_date }}. After that, API calls will return “402 Payment Required” until you buy a plan or pay-as-you-go requests.</p>
-<p>Buying any plan before then adds to your plan's time and carries over your unused requests.</p>
-{% with url = pricing_url, label = 'Renew my plan' %}{% include 'emails/_button.html' %}{% endwith %}
+{% if pro %}
+<p>Hi {{ username }}, your Pro plan ends on {{ end_date }}. After that the AI Humanizer and the checkers go back to the free limits, ads come back, and API calls will return “402 Payment Required” ({{ remaining }} API requests are left in this period).</p>
+<p>Renewing before then adds 30 days (or a year) to your plan and carries over your unused API requests.</p>
+{% with url = pricing_url, label = 'Renew Pro' %}{% include 'emails/_button.html' %}{% endwith %}
+{% else %}
+<p>Hi {{ username }}, your API plan has {{ remaining }} requests left and ends on {{ end_date }}. After that, API calls will return “402 Payment Required” until you buy Pro or pay-as-you-go requests.</p>
+<p>Your plan is no longer sold. Pro includes the API ({{ pro_requests }} requests every 30 days) with unlimited AI Humanizer words and checks and no ads; buying it before then carries over your unused requests.</p>
+{% with url = pricing_url, label = 'See Pro' %}{% include 'emails/_button.html' %}{% endwith %}
+{% endif %}
 {% endblock %}
 {% block footer %}We send this reminder once per plan period.{% endblock %}
