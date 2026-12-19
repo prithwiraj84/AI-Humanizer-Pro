@@ -343,15 +343,52 @@ kbd {
 
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 .brand-mark { width: 28px; height: 28px; flex-shrink: 0; }
+/* The Pro badge after the name: only accounts with Pro see it (app.py pro_badge). It glows softly, and a light
+   sweeps across it every few seconds; both stop for people who ask for less motion. */
 .brand-tag {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 6px;
     font-family: var(--font-mono);
     font-size: 10px;
-    font-weight: 500;
-    letter-spacing: .06em;
-    padding: 1px 6px;
-    border: 1px solid var(--line-strong);
-    border-radius: 6px;
-    color: var(--ink-2);
+    font-weight: 600;
+    letter-spacing: .08em;
+    color: #fff;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, .18);
+    background: var(--accent-ink);
+    background: linear-gradient(120deg, var(--accent-ink), var(--accent) 55%, color-mix(in srgb, var(--accent) 55%, #FFC062));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), 0 1px 2px rgba(0, 0, 0, .12);
+}
+.brand-tag::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: 0 0 12px 2px var(--accent);
+    opacity: .4;
+    animation: pro-glow 2.8s ease-in-out infinite;
+}
+.brand-tag::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .55) 50%, transparent 65%) no-repeat;
+    background-size: 250% 100%;
+    background-position: 150% 0;
+    animation: pro-shine 5s ease-in-out infinite;
+}
+@keyframes pro-glow { 0%, 100% { opacity: .3; } 50% { opacity: .85; } }
+@keyframes pro-shine { 0%, 65% { background-position: 150% 0; } 100% { background-position: -60% 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .brand-tag::before { animation: none; opacity: .55; }
+    .brand-tag::after { animation: none; display: none; }
 }
 
 .nav-links { display: flex; gap: 2px; }
@@ -1334,7 +1371,7 @@ code.inline {
 @media (max-width: 760px) {
     .nav-inner { gap: 12px; }
     .nav-link { padding: 0 10px; }
-    .nav-link span, .brand-tag, .user-chip .user-name, .nav-right .btn span { display: none; }
+    .nav-link span, .user-chip .user-name, .nav-right .btn span { display: none; }
     .nav-right .btn { padding: 0 9px; }
     .page { padding-top: 28px; }
     /* one line, so the toolbar keeps the card's width (a wrapping line takes its widest item's width, the tone row) */

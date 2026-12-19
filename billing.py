@@ -336,6 +336,12 @@ def has_paid_plan(conn, user_id, now):
     return bool(sub and sub['plan_id'] in PLANS and db.to_datetime(sub['period_end']) > now)
 
 
+def is_pro(conn, user_id, now):
+    """Pro running (bought, renewed or given by an admin); the old plans don't count. Shows the Pro badge."""
+    sub = conn.execute('SELECT plan_id, period_end FROM api_subscriptions WHERE user_id = ?', (user_id,)).fetchone()
+    return bool(sub and sub['plan_id'] == PRO_PLAN and db.to_datetime(sub['period_end']) > now)
+
+
 def pricing_for(country_code, country_name=None):
     """Everything the pricing cards need for one visitor."""
     tier = tier_for_country(country_code)

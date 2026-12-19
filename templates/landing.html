@@ -42,7 +42,7 @@
 {% block body %}
 <header class="nav">
     <div class="container nav-inner">
-        <a href="/" class="brand">{{ logo() }}<span>{{ site_name }}</span>{% if site.brand_tag %}<span class="brand-tag">{{ site.brand_tag }}</span>{% endif %}</a>
+        <a href="/" class="brand">{{ logo() }}<span>{{ site_name }}</span>{% if site.brand_tag and pro_badge() %}<span class="brand-tag" title="You're on Pro">{{ site.brand_tag }}</span>{% endif %}</a>
         <nav class="lp-nav-links" aria-label="Sections">
             <a href="#features">Features</a>
             <a href="#tools">Free tools</a>

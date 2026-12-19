@@ -913,6 +913,21 @@ def server_error(e):
 #   SEO & TEMPLATE HELPERS
 # ==========================================
 
+def pro_badge():
+    """Whether the badge after the site name shows: only for a signed-in account with Pro running (once a request)."""
+    if not has_request_context():
+        return False
+    if 'pro_badge' not in g:
+        g.pro_badge = False
+        user_id = session.get('user_id')
+        if user_id and sitesettings.get('brand_tag'):
+            conn = db.connect()
+            try:
+                g.pro_badge = billing.is_pro(conn, user_id, db.utcnow())
+            finally:
+                conn.close()
+    return g.pro_badge
+
 _asset_versions = {}
 
 def asset(filename):
@@ -950,6 +965,7 @@ def template_globals():
         'is_admin': lambda: has_request_context() and admin.current_admin() is not None,
         'site': sitesettings.view,
         'ads': ads.ADS,
+        'pro_badge': pro_badge,
         'pro_plan_id': billing.PRO_PLAN, 'pro_requests': billing.PLANS[billing.PRO_PLAN]['requests'],
         'site_name': get('site_name'),
         'site_flag': sitesettings.flag,
