@@ -1,0 +1,8 @@
+We got your message: {{ subject_line }}
+
+Hi{% if name %} {{ name }}{% endif %}, thanks for writing to {{ business_name }}. We usually reply within a working day.
+
+{{ message }}
+
+View the conversation: {{ thread_url }}
+(This link opens the conversation without a password; don't forward it.)

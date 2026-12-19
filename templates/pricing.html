@@ -2,6 +2,10 @@
 {% from '_macros.html' import icon %}
 {% set active_page = 'pricing' %}
 {% set billing_faqs = [
+    {'q': 'What is Editor Pro?',
+     'a': 'A plan for the web editor, separate from API plans: unlimited editor words a day (instead of ' ~ '{:,}'.format(free_daily_words) ~ '), and higher limits in the AI detector, grammar and plagiarism checkers. It doesn\'t include API requests, and API plans don\'t include it.'},
+    {'q': 'How does the free student plan work?',
+     'a': 'Verify a school or university email address from your dashboard (we email it a code) and you get unlimited editor words and Editor Pro\'s checker limits, free for a year. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list. Confirm your email again each year to keep it. One account per school email.'},
     {'q': 'How is my price decided?',
      'a': 'Prices follow the country you are visiting from, grouped by income level, so the API stays affordable everywhere. India is billed in rupees and other countries in US dollars.'},
     {'q': 'Does my plan renew automatically?',
@@ -22,8 +26,8 @@
      'a': 'Yes, within 7 days of purchase if you have used less than 10% of what you bought. See the refund policy for details.'},
 ] %}
 
-{% block title %}Pricing: Affordable AI Humanizer API Plans · AI Humanizer{% endblock %}
-{% block description %}AI Humanizer API plans priced for your region: from {{ pricing.plans[0].price }} for 30 days, yearly plans with 2 months free, and top-ups. The editor is free.{% endblock %}
+{% block title %}Pricing: Editor Pro, free student plan and API plans · AI Humanizer{% endblock %}
+{% block description %}The editor is free up to {{ '{:,}'.format(free_daily_words) }} words a day; Editor Pro is unlimited, and free for students. API plans priced for your region from {{ pricing.plans[0].price }} for 30 days.{% endblock %}
 {% block body_class %}app{% endblock %}
 
 {% block head %}
@@ -44,8 +48,8 @@
 <main class="container page">
     <header class="pricing-head reveal">
         <span class="eyebrow">Pricing</span>
-        <h1 class="display">Affordable API plans, <em>priced for your region</em>.</h1>
-        <p class="lede">Pay for 30 days or a year of REST API access, or top up as you go. Auto-renewal is optional, and unused requests roll over when you buy again.</p>
+        <h1 class="display">Simple plans, <em>priced for your region</em>.</h1>
+        <p class="lede">Write for free, go unlimited with Editor Pro (free for students), or call the REST API from your own apps. Pay for 30 days or a year; auto-renewal is optional.</p>
     </header>
 
     <section class="reveal" style="--d: 1">

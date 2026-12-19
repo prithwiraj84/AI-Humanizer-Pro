@@ -134,6 +134,22 @@ def ddl(sql):
     return sql
 
 
+def get_setting(conn, key, default=None):
+    """A value saved on the admin page (the settings table), or `default`."""
+    row = conn.execute('SELECT value FROM settings WHERE key = ?', (key,)).fetchone()
+    return row['value'] if row else default
+
+
+def set_setting(conn, key, value):
+    """Save (or with value None, remove) a setting; the caller commits."""
+    if value is None:
+        conn.execute('DELETE FROM settings WHERE key = ?', (key,))
+        return
+    conn.execute('''INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+                    ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at''',
+                 (key, str(value), utcnow()))
+
+
 def to_datetime(value):
     """Timestamps come back as datetime from PostgreSQL and as ISO strings from SQLite."""
     if value is None or isinstance(value, datetime):

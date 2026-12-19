@@ -29,6 +29,10 @@ import mailer
 import admin
 import api_spec
 import engage
+import accounts
+import checks
+import students
+import support
 import humanizer
 import paraphraser
 from humanizer import TONES, perform_nuclear_chaos, calculate_diff_metrics
@@ -419,8 +423,18 @@ def init_db():
                   attempts INTEGER NOT NULL DEFAULT 0)'''))
     # Sign-in matches the address whatever its capitals
     c.execute('CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email))')
+    # Values set on the admin page (Editor Pro prices, student email domains)
+    c.execute(db.ddl('''CREATE TABLE IF NOT EXISTS settings
+                 (key TEXT PRIMARY KEY,
+                  value TEXT NOT NULL,
+                  updated_at TIMESTAMP)'''))
     # Daily free words, usage counts, ratings and share links (engage.py)
     engage.init_tables(c)
+    # Emailed codes for account actions, the Editor Pro / student plans, support conversations, check history
+    accounts.init_tables(c)
+    billing.init_tables(c)
+    support.init_tables(c)
+    checks.init_tables(c)
 
     # Replace any plaintext API keys with their hashes
     for row in c.execute('SELECT id, api_key FROM api_keys').fetchall():
@@ -438,6 +452,11 @@ logger.info('Deep Rewrite: %s', 'available' if humanizer.deep_rewrite_available(
 if humanizer.deep_rewrite_available():
     logger.info('Deep Rewrite meaning check: %s', 'available' if paraphraser.entailment_available()
                 else 'not installed (no model in data/entailment; the steered and fresh rewrites stay off)')
+_index_info = checks.plagiarism.index_info()
+logger.info('Checkers: AI detector %s; grammar deep check %s; plagiarism index %s',
+            'available' if checks.toolmodels.detector.available() else 'not installed (no model in data/detector)',
+            'available' if checks.toolmodels.grammar.available() else 'not installed (no model in data/grammar)',
+            f"{_index_info['docs']:,} papers" if _index_info else 'not installed (no data/plagiarism)')
 logger.info('Email: %s', mailer.describe())
 if not mailer.is_configured():
     logger.warning('Email is not configured, so no verification code or password reset can be sent and new accounts '
@@ -737,6 +756,9 @@ def housekeeping():
                          (now - ABANDONED_ORDER_RETENTION,))
             conn.execute('DELETE FROM email_codes WHERE expires_at <= ?', (now,))
             engage.housekeeping(conn, now)
+            accounts.housekeeping(conn, now)
+            support.housekeeping(conn, now)
+            checks.housekeeping(conn, now)
             conn.commit()
         finally:
             conn.close()
@@ -843,6 +865,8 @@ def template_globals():
         'free_daily_words': engage.FREE_DAILY_WORDS,
         'referrer_bonus_words': engage.REFERRER_BONUS_WORDS,
         'referred_bonus_words': engage.REFERRED_BONUS_WORDS,
+        'check_limits': checks.LIMITS,
+        'support_unread': lambda: support.unread_count(session.get('user_id')) if has_request_context() and session.get('user_id') else 0,
         'current_year': utcnow().year,
     }
 
@@ -871,7 +895,7 @@ def remember_referral():
 GATED_PREFIXES = ('/editor', '/dashboard', '/api/', '/humanize')
 # ...and what an unverified one may still do (verify, ask for a code, reset its password, use the free tools)
 UNVERIFIED_ALLOWED = ('/api/account/verify', '/api/account/resend-verification', '/api/send-otp', '/api/reset-password',
-                      '/api/tools/')
+                      '/api/tools/', '/api/account/delete', '/api/account/export', '/api/support/')
 
 @app.before_request
 def account_gate():
@@ -903,6 +927,8 @@ def account_gate():
 
 # Pages listed in the sitemap: (path, template whose change date is used as lastmod)
 SITEMAP_PAGES = [('/', 'landing.html'), ('/pricing', 'pricing.html'), ('/docs', 'docs.html'), ('/signup', 'signup.html'),
+                 ('/ai-detector', 'ai_detector.html'), ('/grammar-checker', 'grammar_checker.html'),
+                 ('/plagiarism-checker', 'plagiarism.html'),
                  ('/ai-phrase-checker', 'tools_ai_phrases.html'), ('/word-counter', 'tools_word_counter.html'),
                  ('/privacy', 'privacy.html'), ('/terms', 'terms.html'), ('/refunds', 'refunds.html'),
                  ('/contact', 'contact.html')]
@@ -957,6 +983,12 @@ def web_manifest():
         ],
         'shortcuts': [
             {'name': 'Editor', 'short_name': 'Editor', 'description': 'Humanize a text', 'url': '/editor',
+             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
+            {'name': 'AI detector', 'short_name': 'AI detector', 'url': '/ai-detector',
+             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
+            {'name': 'Grammar checker', 'short_name': 'Grammar', 'url': '/grammar-checker',
+             'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
+            {'name': 'Plagiarism checker', 'short_name': 'Plagiarism', 'url': '/plagiarism-checker',
              'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
             {'name': 'AI phrase checker', 'short_name': 'Phrase checker', 'url': '/ai-phrase-checker',
              'icons': [{'src': asset('img/icon-192.png'), 'sizes': '192x192', 'type': 'image/png'}]},
@@ -1150,7 +1182,7 @@ def account_info():
     return jsonify({
         "username": user['username'], "email": user['email'],
         "email_verified": bool(user['email_verified']), "verification_required": verification_required(),
-        "referral": referral, "quota": quota,
+        "has_password": accounts.signs_in_with_password(user), "referral": referral, "quota": quota,
     })
 
 @app.route('/api/account/resend-verification', methods=['POST'])
@@ -1745,7 +1777,7 @@ def create_billing_order():
     country, _ = visitor_country()
     try:
         order = billing.create_order(session['user_id'], product_id, country, utcnow(), get_str(data, 'coupon'))
-    except billing.CouponError as e:
+    except (billing.CouponError, billing.NotOnSale) as e:
         return jsonify({"error": str(e)}), 400
     except billing.PaymentError as e:
         return jsonify({"error": str(e)}), 502
@@ -1812,8 +1844,12 @@ def verify_billing_subscription():
 @app.route('/api/billing/autopay/cancel', methods=['POST'])
 @login_required
 def cancel_billing_autopay():
+    data = request.get_json(silent=True)
+    family = data.get('family', 'api') if isinstance(data, dict) else 'api'
+    if family not in ('api', 'editor'):
+        return jsonify({"error": "Unknown plan."}), 400
     try:
-        billing.cancel_autopay(session['user_id'], utcnow())
+        billing.cancel_autopay(session['user_id'], utcnow(), family)
     except billing.PaymentError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"success": True, **billing.account_status(session['user_id'], utcnow())})
@@ -1982,6 +2018,13 @@ def scheduled_tasks():
                                  username=row['username'], plan_name=billing.plan_label(row['plan_id']),
                                  end_date=db.to_datetime(row['period_end']).strftime('%d %b %Y'),
                                  remaining=f"{max(0, row['requests_limit'] - row['requests_used']):,}",
+                                 pricing_url=f'{public_base_url()}/pricing'))
+    for row in billing.claim_editor_reminders(utcnow()):
+        student = row['source'] == 'student'
+        sent += bool(mailer.send(row['email'], f"Your {BUSINESS_NAME} {'student plan' if student else billing.EDITOR_NAME} ends soon",
+                                 'editor_expiring', username=row['username'], student=student,
+                                 end_date=db.to_datetime(row['period_end']).strftime('%d %b %Y'),
+                                 school_email=row['school_email'], dashboard_url=f'{public_base_url()}/dashboard',
                                  pricing_url=f'{public_base_url()}/pricing'))
     logger.info('Scheduled tasks: %s expiry reminder(s) sent', sent)
     nudges = engage.send_get_started_emails(utcnow())
@@ -2377,6 +2420,14 @@ app.register_blueprint(admin.bp)
 # Daily words, stats, ratings, share links, the free tools and the installable app
 app.register_blueprint(engage.bp)
 engage.setup(limiter, too_many_requests, public_base_url, BUSINESS_NAME, request_account)
+# Account deletion and data download, students, the support inbox and the checkers (AI detector, grammar, plagiarism)
+app.register_blueprint(accounts.bp)
+accounts.setup(limiter, too_many_requests, verify_password, app.secret_key, public_base_url, BUSINESS_NAME, admin.admin_emails)
+app.register_blueprint(students.bp)
+app.register_blueprint(support.bp)
+support.setup(turnstile_passed, public_base_url, BUSINESS_NAME, client_ip)
+app.register_blueprint(checks.bp)
+checks.setup(jobs, limiter, too_many_requests, client_ip)
 
 if __name__ == '__main__':
     # Running on 5001 to avoid conflicts. Debug mode only when FLASK_DEBUG=1 (never in production)

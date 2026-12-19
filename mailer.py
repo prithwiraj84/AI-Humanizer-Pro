@@ -76,6 +76,8 @@ def _send_brevo(message):
         'to': [{'email': message['To']}],
         'subject': str(message['Subject']),
     }
+    if message['Reply-To']:
+        payload['replyTo'] = {'email': str(message['Reply-To'])}
     if html is not None:
         payload['htmlContent'] = html.get_content()
     if text is not None:
@@ -121,12 +123,15 @@ def deliver(message):
     return True
 
 
-def build(to, subject, template, attachments=(), **context):
-    """Render a template pair into an EmailMessage. `attachments`: (filename, bytes, mime type)."""
+def build(to, subject, template, attachments=(), reply_to=None, **context):
+    """Render a template pair into an EmailMessage. `attachments`: (filename, bytes, mime type); `reply_to`: where
+    a reply should go, when that isn't the sender."""
     message = EmailMessage()
     message['From'] = formataddr((os.environ.get('BUSINESS_NAME', 'AI Humanizer'), os.environ.get('SENDER_EMAIL', '')))
     message['To'] = to
     message['Subject'] = subject
+    if reply_to:
+        message['Reply-To'] = reply_to
     context.setdefault('subject', subject)
     context.setdefault('business_name', os.environ.get('BUSINESS_NAME', 'AI Humanizer'))
     message.set_content(render_template(f'emails/{template}.txt', **context))
@@ -137,9 +142,9 @@ def build(to, subject, template, attachments=(), **context):
     return message
 
 
-def send(to, subject, template, attachments=(), **context):
+def send(to, subject, template, attachments=(), reply_to=None, **context):
     """Render and send. Returns True if sent (inline) or queued (background)."""
-    message = build(to, subject, template, attachments, **context)
+    message = build(to, subject, template, attachments, reply_to, **context)
     if os.environ.get('MAIL_SYNC') == '1':
         return deliver(message)
     if not is_configured():

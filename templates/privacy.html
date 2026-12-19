@@ -37,7 +37,7 @@
         <header class="docs-hero reveal">
             <span class="eyebrow">Legal</span>
             <h1 class="display">Privacy policy</h1>
-            <p class="lede">Last updated 18 December 2026. This policy explains what personal data {{ business_name }} collects when you use {{ site_url.split('://')[-1] }}, the editor and the API, why we collect it, and the choices and rights you have.</p>
+            <p class="lede">Last updated 19 December 2026. This policy explains what personal data {{ business_name }} collects when you use {{ site_url.split('://')[-1] }}, the editor and the API, why we collect it, and the choices and rights you have.</p>
 
             <div class="card legal-summary">
                 <strong>The short version</strong>
@@ -46,7 +46,8 @@
                     <li>{{ icon('check') }}We collect only what we need to run your account, the API and payments.</li>
                     <li>{{ icon('check') }}We don't sell your data, show ads or use tracking cookies.</li>
                     <li>{{ icon('check') }}Razorpay handles payments; we never see your card, UPI or bank details.</li>
-                    <li>{{ icon('check') }}You can ask to access, correct or delete your data at any time.</li>
+                    <li>{{ icon('check') }}The AI detector, grammar and plagiarism checkers run on our own server; your text isn't sent to any other service.</li>
+                    <li>{{ icon('check') }}You can download your data or delete your account yourself from the dashboard, at any time.</li>
                 </ul>
             </div>
         </header>
@@ -64,7 +65,9 @@
                 <li><strong>Account details:</strong> your username and email address, and your password, which we store only as a salted one-way hash (scrypt). We cannot see or recover your password.</li>
                 <li><strong>API key names</strong> you choose when creating keys.</li>
                 <li><strong>Billing details</strong>, if you add them for your invoices: business name, GSTIN, state and billing address.</li>
-                <li><strong>Messages</strong> you send us, such as support or refund requests.</li>
+                <li><strong>Support messages:</strong> what you write to us through Support or the contact form (topic, subject and message), your name and email address if you aren't signed in, and our replies.</li>
+                <li><strong>School email address</strong>, if you verify one for the free student plan: the address, when you verified it and until when the plan runs. We email it a 6-digit code (stored only as a one-way hash, valid for 15 minutes) and use it for nothing else.</li>
+                <li><strong>Your dictionary:</strong> words you add in the grammar checker so they aren't marked as mistakes.</li>
             </ul>
 
             <h3>Information from Google or GitHub, if you sign in with them</h3>
@@ -83,6 +86,10 @@
                 <li><strong>Ratings:</strong> if you rate a result, your rating, the reasons you pick, any comment, the tone and word count. The original and rewritten text are included only if you tick the box to send them.</li>
                 <li><strong>Share links:</strong> if you create one, the original and rewritten text, the tone, and how many times the link was opened.</li>
                 <li><strong>Account status:</strong> if we suspend an account for breaking our terms, the date and the reason.</li>
+                <li><strong>Editor plan:</strong> whether you have Editor Pro or the student plan, how you got it (paid, student or given by us), its billing period and end date, and whether we've sent a renewal reminder.</li>
+                <li><strong>Checker usage:</strong> how many AI-detector and plagiarism checks you ran each day (counts only), for the daily limits.</li>
+                <li><strong>Plagiarism check history:</strong> each plagiarism check you run is kept for 30 days so you can reopen its report and download the PDF: the text you checked, the report, the options you chose and the names of the sources you added (not the sources' text). You can delete a check sooner from the checker page.</li>
+                <li><strong>Plagiarism fingerprints:</strong> unless you untick “Save fingerprints of this text”, we keep a list of one-way hashes of short word sequences from the text you checked, with the date, the word count and your account ID. They can't be turned back into your text. Later checks by other people are compared with them; a match tells them only that a document checked here on a certain date had similar wording, never whose it was or any of its text.</li>
                 <li><strong>Plan and quota:</strong> your API plan, whether it is a 30-day or yearly plan, how many requests it includes and how many you have used, its start and end dates, your top-up balance, and whether we have sent you a usage warning or renewal reminder for it.</li>
                 <li><strong>Payment records:</strong> what you bought, the amount, currency, any coupon and discount, the country used to set the price, Razorpay’s order, payment, subscription and refund IDs, the status and dates. If you turn on auto-renewal, we also keep Razorpay’s subscription ID and its status (we never see your card or UPI details).</li>
                 <li><strong>Invoices:</strong> for each purchase, the invoice number and date, what was bought, the amounts and taxes, and the name, email address and billing details on your account at the time.</li>
@@ -105,7 +112,7 @@
                 <li><strong>Share links.</strong> When you click Share, we store the original and the rewrite so that anyone with the link can see them. The link stops working and the text is deleted after 30 days, or straight away when you delete the link from your dashboard. Share pages ask search engines not to index them.</li>
                 <li><strong>Ratings with text.</strong> When you rate a result you can tick a box to send the text with your rating, so we can see what went wrong. Only our staff can read it; it is used to improve the rewriting and is removed after 180 days (the rating itself stays).</li>
             </ul>
-            <p>The free AI phrase checker works the same way: your text is checked in memory and discarded. The word counter runs entirely in your browser; its text never reaches our server. If something fails while processing, our error logs record only the type of error and where in our code it happened, not its message, because messages could quote your text.</p>
+            <p>The AI detector, the grammar checker and the free AI phrase checker work the same way: your text is checked in memory on our own server and discarded. Long checks run as a background job, kept in memory only until you collect the result (at most a few minutes). The plagiarism checker is different only in what you choose: its reports are kept in your history for 30 days and, unless you untick it, fingerprints of the text are kept (see section 2). Sources you add to a plagiarism check are compared in memory and never stored. Uploaded files (.docx, .pdf, .txt) are read in memory and not saved. The word counter runs entirely in your browser; its text never reaches our server. If something fails while processing, our error logs record only the type of error and where in our code it happened, not its message, because messages could quote your text.</p>
             <p>To let you reopen recent work, the editor saves your six most recent results (the original and rewritten text) in your own browser’s local storage, separately for each account, so other people who sign in on the same browser don’t see them. This stays on your device, and you can delete it with “Clear history” in the editor or through your browser settings.</p>
         </section>
 
@@ -121,12 +128,15 @@
                             <tr><td>Provide the editor and the API</td><td>Your text (in memory only), API keys, plan and usage</td><td>Contract</td></tr>
                             <tr><td>Sell API plans and top-ups, renew plans you set to renew, apply coupons and keep payment records</td><td>Payment records, email, name</td><td>Contract; legal obligation (tax and accounting)</td></tr>
                             <tr><td>Issue invoices and receipts</td><td>Invoices, billing details, email, name</td><td>Contract; legal obligation (GST and accounting)</td></tr>
+                            <tr><td>Run the AI detector, grammar and plagiarism checkers, keep your plagiarism reports and your dictionary, and apply daily limits</td><td>Your text (in memory, or in your history for plagiarism checks), checker counts, your dictionary</td><td>Contract</td></tr>
+                            <tr><td>Find copied text between documents checked on this site</td><td>Plagiarism fingerprints (one-way hashes), if you allow them</td><td>Consent (the “Save fingerprints” box, which you can untick for each check)</td></tr>
+                            <tr><td>Verify students for the free student plan</td><td>School email address, verification code</td><td>Contract</td></tr>
                             <tr><td>Run the referral program</td><td>Referral records</td><td>Contract</td></tr>
                             <tr><td>Confirm your email address and stop fake or automated sign-ups</td><td>Email address, Cloudflare Turnstile check result, IP address (in memory)</td><td>Legitimate interests (preventing abuse of free requests)</td></tr>
                             <tr><td>Show prices for your region</td><td>IP address (country lookup)</td><td>Legitimate interests (fair, affordable pricing)</td></tr>
                             <tr><td>Keep the service secure: rate limits, account lockout, fraud prevention</td><td>IP address (in memory), security records, server logs</td><td>Legitimate interests; legal obligation</td></tr>
-                            <tr><td>Send service emails: email confirmation, password-reset codes, receipts, usage warnings at 80% of your requests and reminders before a plan ends</td><td>Email address, username, plan and usage, payment records</td><td>Contract</td></tr>
-                            <tr><td>Answer your requests and provide support</td><td>Your messages and account details</td><td>Contract; legitimate interests</td></tr>
+                            <tr><td>Send service emails: email confirmation, password-reset and account-deletion codes, receipts, usage warnings at 80% of your requests, reminders before a plan ends, and replies to your support messages</td><td>Email address, username, plan and usage, payment records</td><td>Contract</td></tr>
+                            <tr><td>Answer your requests and provide support</td><td>Support conversations, your name and email, account details</td><td>Contract; legitimate interests</td></tr>
                             <tr><td>Comply with the law and protect our rights</td><td>Information required in each case</td><td>Legal obligation; legitimate interests</td></tr>
                         </tbody>
                     </table>
@@ -191,6 +201,13 @@
                             <tr><td>Text you rewrite</td><td>Not kept: discarded once the response is sent</td></tr>
                             <tr><td>Share links (with their text)</td><td>30 days, or until you delete the link</td></tr>
                             <tr><td>Text sent with a rating (only if you choose to)</td><td>180 days; the rating itself until your account is deleted</td></tr>
+                            <tr><td>Text checked by the AI detector or grammar checker, and plagiarism sources</td><td>Not kept: discarded once the result is sent</td></tr>
+                            <tr><td>Plagiarism check history (text and report)</td><td>30 days, or until you delete the check</td></tr>
+                            <tr><td>Plagiarism fingerprints (hashes only, if you allow them)</td><td>2 years, or until your account is deleted; the oldest go first if the collection reaches its size limit</td></tr>
+                            <tr><td>Support conversations</td><td>Until your account is deleted; closed conversations are deleted after 1 year. Links in emails to visitors without an account stop working after 180 days</td></tr>
+                            <tr><td>School email and student plan</td><td>Until the plan ends and your account is deleted</td></tr>
+                            <tr><td>Daily checker counters</td><td>Deleted after 7 days</td></tr>
+                            <tr><td>Codes for account deletion and the student plan</td><td>Valid for 15 minutes; deleted after use or shortly after expiring</td></tr>
                             <tr><td>Editor usage records (numbers only) and bonus words</td><td>Until your account is deleted; daily word counters are deleted after 7 days</td></tr>
                             <tr><td>Email confirmation codes</td><td>Valid for 15 minutes; deleted after use or shortly after expiring</td></tr>
                             <tr><td>Account details, API keys (including revoked keys), plan, top-up balance, usage, referral records and billing details</td><td>Until your account is deleted</td></tr>
@@ -205,7 +222,7 @@
                     </table>
                 </div>
             </div>
-            <p>When you ask us to delete your account, we delete your account details, API keys, usage records, share links, the text sent with ratings, plan, referral records and billing details within 30 days (ratings stay only as anonymous counts) and turn off any auto-renewal, except payment records and invoices that the law requires us to keep (these are kept without your name and email address where the law allows).</p>
+            <p>When you delete your account (from the dashboard, or by asking us), we turn off any auto-renewal and delete your account details, API keys, usage records, share links, the text sent with ratings, plans, school email, referral records, billing details, support conversations, plagiarism check history, plagiarism fingerprints and your dictionary (ratings stay only as anonymous counts). Deleting from the dashboard happens at once; a request to us is handled within 30 days. Payment records and invoices that the law requires us to keep are kept without your name and email address where the law allows.</p>
         </section>
 
         <section id="security" class="doc-section">
@@ -227,14 +244,14 @@
                 <li><strong>Access:</strong> get a summary or copy of the personal data we hold about you.</li>
                 <li><strong>Correction:</strong> have inaccurate or incomplete data corrected or updated.</li>
                 <li><strong>Deletion:</strong> have your account and personal data erased, subject to records we must keep by law.</li>
-                <li><strong>Portability:</strong> receive your data in a structured, commonly used format.</li>
+                <li><strong>Portability:</strong> receive your data in a structured, commonly used format. “Download my data” on your dashboard (Account tab) gives you a ZIP of JSON files with your invoices.</li>
                 <li><strong>Withdraw consent:</strong> stop using the service and ask us to delete your account at any time.</li>
                 <li><strong>Objection and restriction</strong> (EU and UK): object to processing based on legitimate interests, or ask us to limit it.</li>
                 <li><strong>Nomination</strong> (India): nominate someone to exercise your rights if you die or become unable to.</li>
                 <li><strong>Grievance redressal:</strong> raise a complaint with our Grievance Officer, and escalate it to the Data Protection Board of India, or to your local data protection authority in the EU or UK.</li>
                 <li><strong>California residents:</strong> the rights to know, delete and correct, and not to be discriminated against for using them. We do not sell or share personal information as those terms are defined in California law.</li>
             </ul>
-            <p>To use any of these rights, {% if contact_email %}email <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}contact us through the <a href="/contact">contact page</a>{% endif %} from the email address on your account, so we can confirm it is you. It is free, and we reply within 30 days, or sooner where the law requires. You can also revoke API keys yourself from the dashboard, and clear your editor history in the editor.</p>
+            <p>To use any of these rights, {% if contact_email %}email <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}contact us through the <a href="/contact">contact page</a>{% endif %} from the email address on your account, so we can confirm it is you. It is free, and we reply within 30 days, or sooner where the law requires. You can also do much of this yourself: download your data and delete your account from the Account tab of your dashboard, revoke API keys, delete plagiarism checks, and clear your editor history in the editor.</p>
         </section>
 
         <section id="children" class="doc-section">

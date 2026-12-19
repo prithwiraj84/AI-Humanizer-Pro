@@ -13,7 +13,7 @@
     <article class="legal reveal">
         <span class="eyebrow">Support</span>
         <h1 class="display">Contact us</h1>
-        <p class="lede">Questions about your account, an API plan, a payment or a refund? Get in touch, and include your account’s email address so we can find it.</p>
+        <p class="lede">Questions about your account, a plan, a payment, a refund or one of the tools? Send us a message below, and use your account’s email address so we can find it.</p>
 
         <div class="contact-grid">
             {% if contact_email %}
@@ -42,6 +42,39 @@
             </div>
         </div>
 
+        <section class="card contact-form-card" id="message">
+            <div class="stat-title">{{ icon('message') }}Send us a message</div>
+            {% if session.get('user_id') %}
+            <p class="muted">You're signed in, so your message and our reply will be in <a class="text-link" href="/support">Support</a> (in your account menu), and we'll email you when we reply.</p>
+            {% else %}
+            <p class="muted">We reply by email, usually within a working day. Have an account? <a class="text-link" href="/login?next=/support">Sign in</a> to keep your messages in one place.</p>
+            {% endif %}
+            <form id="contactForm" class="contact-form" novalidate>
+                {% if not session.get('user_id') %}
+                <div class="contact-row">
+                    <div class="field"><label for="cName">Your name</label><input class="input" id="cName" maxlength="80" autocomplete="name"></div>
+                    <div class="field"><label for="cEmail">Email</label><input class="input" id="cEmail" type="email" maxlength="254" autocomplete="email" required></div>
+                </div>
+                {% endif %}
+                <div class="contact-row">
+                    <div class="field"><label for="cCategory">Topic</label>
+                        <select class="input" id="cCategory">
+                            <option value="account">My account</option><option value="billing">Payments and plans</option>
+                            <option value="api">The API</option><option value="bug">Something is broken</option>
+                            <option value="tools">The checkers (AI, grammar, plagiarism)</option><option value="other">Something else</option>
+                        </select></div>
+                    <div class="field"><label for="cSubject">Subject</label><input class="input" id="cSubject" maxlength="150" required></div>
+                </div>
+                <div class="field"><label for="cMessage">Message</label>
+                    <textarea class="input" id="cMessage" rows="6" maxlength="5000" required></textarea>
+                    <span class="hint-text">Never send passwords or card numbers.</span></div>
+                {% if turnstile_site_key and not session.get('user_id') %}
+                <div class="field turnstile-field"><div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-theme="light" data-size="flexible" data-action="contact"></div></div>
+                {% endif %}
+                <button class="btn btn-primary" type="submit">{{ icon('arrow-right') }}<span>Send message</span></button>
+            </form>
+        </section>
+
         <h2>Before you write</h2>
         <ul>
             <li>Payment and refund questions: see the <a href="/refunds">refund policy</a> first; it covers most cases.</li>
@@ -52,4 +85,38 @@
 </main>
 
 {% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+{% if turnstile_site_key and not session.get('user_id') %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+<script>
+    document.getElementById('contactForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+        const widget = document.querySelector('.cf-turnstile');
+        const token = widget ? (widget.querySelector('[name="cf-turnstile-response"]') || {}).value : '';
+        if (document.getElementById('cEmail') && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val('cEmail'))) { toast('Enter your email address, so we can reply.', 'error'); return; }
+        if (!val('cSubject') || !val('cMessage')) { toast('Add a subject and a message.', 'error'); return; }
+        if (widget && !token) { toast('Please complete the check that you are not a robot.', 'error'); return; }
+        const btn = e.target.querySelector('[type="submit"]');
+        btn.disabled = true;
+        try {
+            const response = await fetch('/api/support/contact', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: val('cName'), email: val('cEmail'), category: val('cCategory'), subject: val('cSubject'),
+                                       message: val('cMessage'), turnstile_token: token || '' }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+            toast(data.message);
+            e.target.reset();
+            if (data.redirect) setTimeout(() => { window.location.href = data.redirect; }, 900);
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            btn.disabled = false;
+            if (window.turnstile && widget) window.turnstile.reset(widget);
+        }
+    });
+</script>
 {% endblock %}

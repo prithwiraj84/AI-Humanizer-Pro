@@ -1,0 +1,9 @@
+{% extends 'emails/_layout.html' %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">{% if is_new %}New support message{% else %}New reply in a conversation{% endif %}</h1>
+<p><strong>{{ sender }}</strong> ({{ email }}{% if not signed_in %}, not signed in{% endif %}) · {{ category }}<br>Subject: {{ subject_line }}</p>
+<div style="margin:18px 0;padding:14px 16px;background:#F3F1EC;border-radius:10px;white-space:pre-wrap;color:#16171B;">{{ message }}</div>
+{% with url = admin_url, label = 'Open in the admin page' %}{% include 'emails/_button.html' %}{% endwith %}
+<p>Replying to this email goes straight to the sender, but replies sent from the admin page are kept with the conversation.</p>
+{% endblock %}
+{% block footer %}You get these because your address is in ADMIN_EMAILS.{% endblock %}

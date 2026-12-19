@@ -1,11 +1,14 @@
 # AI Humanizer Pro
 
 Rewrite AI-generated drafts in a natural, human voice. Pick a tone, review every highlighted change,
-and use the same engine from your own apps through a paid REST API.
+and use the same engine from your own apps through a paid REST API. Check texts with three tools that
+run on the server itself, with no outside service: an AI detector, a grammar checker and a plagiarism
+checker.
 
 The web editor is free with a confirmed account: 5,000 words a day, plus bonus words for inviting
-friends, and unlimited with any paid API plan. The REST API is sold as prepaid plans and top-ups through
-Razorpay, priced by region so it stays affordable everywhere.
+friends. Editor Pro (monthly or yearly, priced on the admin page) and the free student plan (for a
+confirmed school email) make it unlimited, and so does any paid API plan. The REST API is sold as
+prepaid plans and top-ups through Razorpay, priced by region so it stays affordable everywhere.
 
 ## Features
 
@@ -94,6 +97,54 @@ Razorpay, priced by region so it stays affordable everywhere.
   and length limits for titles, meta descriptions and social posts.
 - A "get started" email to new accounts that confirmed their email but haven't used the editor after a
   day (sent once, by the daily task).
+
+**Checkers** (run on the server: no outside service, nothing paid)
+- AI detector (`/ai-detector`): a RoBERTa classifier
+  ([fakespot-ai/roberta-base-ai-text-detection-v1](https://huggingface.co/fakespot-ai/roberta-base-ai-text-detection-v1),
+  Apache 2.0, 8-bit, about 130 MB) scores the text and each paragraph and gives one of three bands:
+  "Likely AI" (99% or more), "Unclear" and "Likely human" (under 20%), with two supporting signals (how
+  much sentence length varies, and AI-typical phrases). The thresholds were set on half of a labelled
+  set of human answers, encyclopedia-style answers, pre-2020 arXiv abstracts, ChatGPT answers and AI
+  drafts. On the other half, 2.7% of 519 human-written texts were wrongly called "Likely AI" (38.5%
+  "Unclear"), 98.1% of 480 AI-written texts were caught, and all 180 texts rewritten by our own
+  humanizer were still called "Likely AI". The page says so, and that a score is not proof and
+  shouldn't be the only reason to accuse anyone. Texts need at least 50 words. Limits: 500 words a
+  check and 10 checks a day without an account, 2,000 words and 20 a day for free accounts, 10,000 and
+  200 for Editor Pro and students. Longer texts run in the background.
+- Grammar checker (`/grammar-checker`): spelling against the SCOWL size-60 word list (US and UK, with
+  inflected forms; names, acronyms, addresses and code are skipped, and each account has its own
+  dictionary), rules for a/an, repeated words, confusable words (its/it's, your/you're, their/there,
+  then/than, "could of", lose/loose, affect/effect), subject-verb agreement, capitals, punctuation and
+  mixed US/UK spelling, and optional style hints (long sentences, passive voice, wordy phrases). An
+  optional deep check (signed in) adds a small T5 correction model
+  ([visheratin/t5-efficient-mini-grammar-correction](https://huggingface.co/visheratin/t5-efficient-mini-grammar-correction),
+  MIT, about 33 MB). Its edits are kept only when small, and never when they touch names, numbers or
+  what a content word means. On text held out from development, the rules raised 4.0 needless
+  suggestions per 1,000 words of clean human text (mostly rare words) and caught 255 of 261 planted
+  mistakes of the kinds they check (98%); the deep check adds about 1.2 needless suggestions per 1,000
+  words, so it is off by default. Underlines by category, click to accept or ignore, and "Accept all".
+  Up to 1,000 words a check without an account, 5,000 signed in, 20,000 for Editor Pro and students.
+- Plagiarism checker (`/plagiarism-checker`, signed in): compares a text (pasted, or a .txt, .docx or
+  .pdf file) with three things:
+  - your own sources (up to 10, pasted or uploaded), word for word and sentence by sentence for
+    reworded sentences, confirmed by the meaning-check model where it is installed;
+  - documents checked on this site before, by fingerprint only: one-way hashes, never the text, and a
+    match shows only a date. Untick "Save fingerprints" to store none;
+  - a built-in index of 3.1 million arXiv paper abstracts, with title, first authors, year and a link
+    back to arXiv.
+
+  Quotations and the reference list are left out by default. The report gives the similarity, split
+  into same words, same meaning and matched in the index or on the site, the sources ranked, colour
+  highlights and a PDF, and it stays in your history for 30 days. In a test with passages planted in
+  unrelated text, every passage was found when its original was given as a source (copied word for
+  word: 100% of it highlighted; lightly edited: 75%; reworded by our humanizer: 86%). The index found
+  25 of 25 whole copied abstracts, 15 of 25 copied stretches of about 50 words, 18 of 50 lightly edited
+  copies and 21 of 50 reworded ones, and none of 100 clean texts matched anything. It doesn't search
+  the web, books, paywalled journals or full papers. Free accounts get 3 checks a day of up to 1,500
+  words; Editor Pro and students get 30 of up to 5,000.
+- The detector and grammar models load on first use and unload after 10 idle minutes, and one heavy
+  check runs at a time (others wait, shown as "queued"), so all of it fits a 2 GB server. The editor's
+  output pane has a Check menu that opens the result in any of the three.
 
 **Rewriting engine** (rule-based, no external AI service)
 - A sentence planner decides what each sentence gets. It lists every edit that is safe there (word
@@ -299,6 +350,7 @@ Razorpay, priced by region so it stays affordable everywhere.
 - `GET /api/quota`, share links (`/api/shares`), ratings (`/api/feedback`) and the two free tools
   (`/api/tools/ai-phrases`, `/api/tools/text-stats`, no key needed) with an API key too.
 - Machine-readable error `code`s, an OpenAPI 3.1 file at `/openapi.json`, and the full guide at `/docs`.
+- The three checkers are site features for now; they aren't part of the API.
 - API keys stored as hashes, rate limits per key, quota headers on every response.
 - Dashboard with usage charts (requests per day and per key), recent activity and key management.
 
@@ -309,6 +361,15 @@ Razorpay, priced by region so it stays affordable everywhere.
 - Coupon codes and a referral program (free requests for both sides on a friend's first purchase).
 - GST invoices as PDF: CGST + SGST or IGST, zero-rated exports, gapless numbering per financial year.
 - Emails for receipts, an 80% quota warning and a reminder before a plan ends.
+- Editor Pro: unlimited editor words and the checkers' larger limits for 30 days or a year (12 months
+  for the price of 10), separate from API plans. The monthly price for each region is set on the admin
+  page's Plans tab; until one is set, Editor Pro isn't offered there. It can auto-renew next to an API
+  plan (one of each), and coupons apply to it only when they name `editor`.
+- Student plan: a free year of the same for an account that confirms a school email address with a
+  6-digit code. Addresses ending in .edu, .edu.xx or .ac.xx count, and so do the 10,597 university
+  domains in the bundled list (Hipo university-domains-list) and any domain the admin allows; a bare .ac
+  domain, free email providers and blocked domains never do. One school address serves one account. It
+  is confirmed again each year, with a reminder two weeks before it ends.
 
 **Accounts and security**
 - Email and password sign-up with Cloudflare Turnstile bot protection, or Google and GitHub sign-in.
@@ -324,9 +385,22 @@ Razorpay, priced by region so it stays affordable everywhere.
   working, auto-renewal cancelled) and reinstate it, or delete it: an account with payments is
   anonymized so its invoices stay on record; one without is removed. The Ratings tab shows result
   ratings, and the Email tab shows whether email is set up, the last send or error, and sends a test.
+  The Support tab answers messages; Plans sets Editor Pro's prices; Students lists student plans, revokes
+  them and keeps the allowed and blocked school domains.
+- Delete account (dashboard, Account tab): the password, or an emailed code for accounts that sign in
+  with Google or GitHub, and the word DELETE. Auto-renewals are cancelled first. Paid invoices are kept
+  without the name and email, as tax law requires; everything else goes, including support
+  conversations, check history and stored fingerprints.
+- Download my data: a ZIP of JSON files (profile, words per day, share links, ratings, API keys by
+  their first characters only, usage, plans, payments, referrals, support conversations, check history
+  and dictionary) with the invoice PDFs, up to 3 a day.
+- Support inbox: signed-in users write from `/support` and read the replies there (a dot in the menu
+  shows a new one); visitors use the form on `/contact`, with the bot check, and get the reply by email
+  with a private link back to the conversation. New messages are emailed to the admins, with Reply-To
+  set to the sender.
 
 **Site**
-- Landing, pricing, docs, terms, privacy, refund and contact pages.
+- Landing, pricing, docs, terms, privacy, refund, contact and support pages.
 - SEO: canonical links, sitemap, robots.txt, structured data and social preview images.
 
 ## Tech stack
@@ -334,10 +408,10 @@ Razorpay, priced by region so it stays affordable everywhere.
 | Area | Used |
 |---|---|
 | Web | Python 3.11, Flask 3, Jinja templates, plain CSS and JavaScript, gunicorn |
-| NLP | spaCy 3.8, lemminflect; NLTK only for building the synonym table; CTranslate2 and sentencepiece for Deep Rewrite |
+| NLP | spaCy 3.8, lemminflect; NLTK only for building the synonym table; CTranslate2 and sentencepiece for Deep Rewrite, the AI detector and the grammar deep check |
 | Data | SQLite locally, PostgreSQL in production (psycopg 3 with a connection pool) |
 | Payments | Razorpay Orders, Subscriptions and Refunds over its REST API |
-| Other | Authlib (OAuth), fpdf2 (invoice PDFs), DB-IP country database (regional pricing), Cloudflare Turnstile |
+| Other | Authlib (OAuth), fpdf2 (invoice and report PDFs), pypdf (reading uploaded PDFs), DB-IP country database (regional pricing), Cloudflare Turnstile |
 
 ## Project structure
 
@@ -350,16 +424,26 @@ invoices.py          GST calculation, invoice numbering and PDF rendering
 admin.py             Admin panel (Flask blueprint)
 engage.py            Free daily words, invite words, dashboard stats, ratings, share links, free tools,
                      the app's service worker and offline page (Flask blueprint)
+accounts.py          Deleting your own account, "Download my data", emailed confirmation codes
+students.py          The student plan: school email check and codes (Flask blueprint)
+support.py           Support inbox for users, visitors and the admin (Flask blueprint)
+checks.py            AI detector, grammar and plagiarism pages and APIs, limits, check history, PDF reports
+toolmodels.py        The detector and grammar models: loaded on first use, unloaded when idle, one at a time
+grammar.py           Grammar checker: spelling, rules and the correction model's edits
+plagiarism.py        Plagiarism engine: fingerprints, source comparison, the site's memory, the arXiv index,
+                     reading uploads
 mailer.py            Transactional email over SMTP or Brevo's HTTPS API
 db.py                SQLite / PostgreSQL access layer
 templates/           Pages, partials and email templates
 static/              CSS, JavaScript and images
 data/                Lexicon and phrase table (lexicon10.json, phrases10.json), synonym, word-pair,
-                     action-noun, noun-kind and person-noun tables, WordNet licence (GeoIP and the
-                     Deep Rewrite models are downloaded or uploaded separately)
+                     action-noun, noun-kind and person-noun tables, spelling word lists, university
+                     domains, and their licences (GeoIP, the models and the plagiarism index are
+                     downloaded or uploaded separately)
 scripts/             build_synonyms.py (also builds the noun kinds), build_collocations.py,
-                     build_nominalizations.py, build_person_nouns.py, fetch_geoip.py,
-                     build_paraphraser.py, fetch_paraphraser.py
+                     build_nominalizations.py, build_person_nouns.py, build_spelling_extra.py,
+                     fetch_geoip.py, build_paraphraser.py, fetch_paraphraser.py,
+                     build_plagiarism_index.py, update_university_domains.py
 .github/workflows/   Daily job that sends plan-expiry reminders
 start.py             Production start command for hosts such as Botkeep (python start.py)
 gunicorn.conf.py     Server settings tuned for small instances
@@ -435,6 +519,17 @@ production. Leaving an optional value empty turns that feature off.
 | `DEEP_REWRITE_SECONDS` | Time a Deep Rewrite aims to stay within for each 2,500 characters (default 45), and its second pass within half as much again. It is not a hard cap: back-translation is skipped once 40% of it has gone, the bolder, steered and fresh rewrites once they would take it past 80%, and the second pass once all of it has gone; with two Deep Rewrites running at once, both skip back-translation and those extra rewrites. Lower it (say to 30) if your host's proxy cuts off requests after 60 seconds. |
 | `DEEP_REWRITE_QUEUE` | Deep Rewrite requests allowed at once, running or waiting (default 2); more get a 503 at once. |
 | `PARAPHRASER_THREADS` | CPU threads for each model (default 2 on a server with at least 2 CPUs, otherwise 1). |
+| `DETECTOR_DIR`, `GRAMMAR_DIR`, `PLAGIARISM_DIR` | Where the checkers' models and index live, if not in `data/`. |
+| `DETECTOR_URL`, `GRAMMAR_URL`, `PLAGIARISM_URL` | Download links for `detector.zip`, `grammar.zip` and `plagiarism.zip`; `start.py` installs a missing one from them. |
+| `MIN_FREE_MB` | Free disk space `start.py` keeps when it unpacks an uploaded zip (default 150). A zip that would leave less stays where it is, with a message in the Console. |
+| `DETECTOR_WORDS_GUEST`, `DETECTOR_WORDS_FREE`, `DETECTOR_WORDS_PRO` | AI detector words per check without an account, for free accounts, and for Editor Pro and students (defaults 500, 2,000, 10,000). |
+| `DETECTOR_DAILY_GUEST`, `DETECTOR_DAILY_FREE`, `DETECTOR_DAILY_PRO` | AI detector checks per day (defaults 10, 20, 200). |
+| `GRAMMAR_WORDS_GUEST`, `GRAMMAR_WORDS_FREE`, `GRAMMAR_WORDS_PRO` | Grammar checker words per check (defaults 1,000, 5,000, 20,000). |
+| `PLAGIARISM_WORDS_FREE`, `PLAGIARISM_WORDS_PRO` | Plagiarism checker words per check (defaults 1,500 and 5,000). |
+| `PLAGIARISM_DAILY_FREE`, `PLAGIARISM_DAILY_PRO` | Plagiarism checks per day (defaults 3 and 30). |
+| `PLAGIARISM_SITE_MAX_DOCS` | Most documents kept in the site's memory of fingerprints (default 20,000; the oldest go first, and none stays longer than two years). |
+| `TOOL_MODEL_IDLE_SECONDS` | Idle seconds before the detector and grammar models are unloaded (default 600). |
+| `TOOL_QUEUE_SECONDS` | How long a background check waits for its turn before it gives up (default 120). |
 | `GUNICORN_TIMEOUT` | Seconds a worker may go silent before gunicorn restarts it (default 120). It doesn't cut off a long request; the proxy's or client's timeout does, so give Deep Rewrite clients a long one. |
 
 Empty or malformed numbers in these settings fall back to the default, with a warning in the log.
@@ -462,6 +557,21 @@ only because it changed less, so adding it lowered the amount of change. None is
 The packages and models take about 1.0 GB of disk, and about 1.2 GB while uploaded model zips are
 being unpacked.
 
+The three checkers fit too. Measured the same way: about 1.18 GB in use with every model and the
+plagiarism index loaded, and a peak of about 1.5 GB with an Ultimate rewrite and a check running at
+the same time (one heavy check runs at a time, so two checks don't add up). That peak leaves much less
+free than the 0.4 GB above, about 0.1 GB, so the swap matters more. After 10 idle minutes the
+detector and grammar models are unloaded, back to about 0.98 GB. The plagiarism index is read from
+disk as needed rather than loaded into memory. A check of about 2,000 words took 4.6 seconds for the
+detector, 3.5 seconds for the grammar deep check, and well under a second for the plagiarism index.
+On disk they add about 440 MB once unpacked: the detector 131 MB (zip 116 MB), the grammar model
+33 MB (zip 30 MB) and the plagiarism index 271 MB (zip 258 MB), plus under 1 MB of word lists in the
+repository. A zip needs its own size again while it is unpacked, so upload them one at a time,
+smallest first: `grammar.zip`, restart, then `detector.zip`, restart, then `plagiarism.zip`.
+`start.py` won't unpack a zip that would leave under 150 MB free (`MIN_FREE_MB`); it says so in the
+Console and leaves the zip in place. On a 2 GB disk with about 1 GB used before this round, about
+0.5 GB stays free afterwards.
+
 1. **Create the server** from GitHub (this repo, branch `main`) with Python 3.12, and give it most
    of your plan's RAM, CPU and storage.
 2. **Start command:** `python start.py`, not `python app.py` (that's the development server).
@@ -483,7 +593,14 @@ being unpacked.
    sentences it found no safe rewrite for. Files over 4 MB go up by SFTP (the panel's
    SFTP page has the address and temporary credentials): `sftp -P <port> <user>@<host>`, then
    `cd data`, `put entailment.zip` and `bye`.
-6. **Point outside services at the new address:** Google and GitHub sign-in callback URLs
+6. **Checkers (optional):** upload `grammar.zip`, `detector.zip` and `plagiarism.zip` (built below)
+   into `data` the same way, one at a time in that order, restarting after each (or set
+   `GRAMMAR_URL`, `DETECTOR_URL` and `PLAGIARISM_URL`). The Console then shows
+   `Checkers: AI detector available; grammar deep check available; plagiarism index 3,128,527 papers`.
+   Without them the grammar checker still runs its spelling and rules, and the plagiarism checker
+   still compares your sources and the site's own documents; the AI detector page says it isn't
+   installed.
+7. **Point outside services at the new address:** Google and GitHub sign-in callback URLs
    (`/login/google/callback`, `/login/github/callback`), the Razorpay webhook, the Turnstile
    hostname and the `SITE_URL` secret in GitHub Actions. Then test sign-in, the editor and a payment
    before switching the old host off.
@@ -500,6 +617,18 @@ python scripts/build_paraphraser.py --backtranslate --entailment --zip
 # writes data/paraphraser/ (~225 MB) + paraphraser.zip, data/backtranslate/ (~160 MB) + backtranslate.zip
 # and data/entailment/ (~88 MB) + entailment.zip (~78 MB)
 python scripts/build_paraphraser.py --skip-t5 --entailment --zip     # only the meaning check
+```
+
+The checkers' two models are built the same way, and the plagiarism index from arXiv's metadata
+snapshot (CC0, about 2.6 GB to download; the build took about 11 minutes on an 8-core PC and keeps
+the index under `--max-mb`, 300 MB by default, by keeping fewer fingerprints):
+
+```bash
+python scripts/build_paraphraser.py --skip-t5 --detector --grammar --zip
+# writes data/detector/ (~131 MB) + detector.zip (~116 MB) and data/grammar/ (~33 MB) + grammar.zip (~30 MB)
+python -c "from huggingface_hub import snapshot_download; snapshot_download('librarian-bots/arxiv-metadata-snapshot', repo_type='dataset', local_dir='arxiv', allow_patterns=['README.md', 'data/*.parquet'])"
+python scripts/build_plagiarism_index.py arxiv --zip
+# writes data/plagiarism/ (~271 MB) + plagiarism.zip (~258 MB)
 ```
 
 All are git-ignored. The T5 model is
@@ -587,5 +716,16 @@ examples in several languages, is at `/docs` on the running site, and an OpenAPI
   converted to CTranslate2 8-bit, otherwise unchanged.
 - Meaning check model: [cross-encoder/nli-MiniLM2-L6-H768](https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768)
   by the sentence-transformers project (Apache 2.0); converted to CTranslate2 8-bit, otherwise unchanged.
+- AI detector model: [fakespot-ai/roberta-base-ai-text-detection-v1](https://huggingface.co/fakespot-ai/roberta-base-ai-text-detection-v1)
+  by Fakespot, Apache 2.0; converted to CTranslate2 8-bit, otherwise unchanged.
+- Grammar model: [visheratin/t5-efficient-mini-grammar-correction](https://huggingface.co/visheratin/t5-efficient-mini-grammar-correction)
+  by visheratin (MIT), trained on Google's C4_200M synthetic data (CC BY 4.0); converted to
+  CTranslate2 8-bit, otherwise unchanged.
+- Spelling word list: [SCOWL](http://wordlist.aspell.net/) by Kevin Atkinson (licence in
+  `data/SCOWL_LICENSE.txt`).
+- University domains: [Hipo university-domains-list](https://github.com/Hipo/university-domains-list)
+  (MIT, licence in `data/UNIVERSITY_DOMAINS_LICENSE.txt`).
+- Plagiarism index: [arXiv](https://arxiv.org) metadata (CC0 1.0). Thank you to arXiv for use of its
+  open access interoperability. Each match links back to the paper on arXiv.
 
 Developed by Prithwiraj Das.

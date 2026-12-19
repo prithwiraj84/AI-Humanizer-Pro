@@ -614,3 +614,44 @@ function notify(title, body) {
         n.onclick = () => { window.focus(); n.close(); };
     } catch { /* some mobile browsers only allow notifications from the service worker */ }
 }
+
+// --- CHECKERS (AI detector, grammar, plagiarism): run a check, following a background job if the server starts one ---
+const countWordsQuick = (text) => (String(text).match(/[^\s]+/g) || []).length;
+
+async function runCheck(url, body, { onProgress, form = false } = {}) {
+    const init = form
+        ? { method: 'POST', body }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    const fail = (data, status) => {
+        const error = new Error(data.error || (status === 429 ? 'Too many checks. Please wait a moment.' : 'The check failed. Please try again.'));
+        error.code = data.code; error.status = status;
+        return error;
+    };
+    const response = await fetch(url, init);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw fail(data, response.status);
+    if (response.status !== 202 || !data.status_url) return data;
+    let wait = 900;
+    for (;;) {
+        await new Promise(resolve => setTimeout(resolve, wait));
+        wait = Math.min(2500, wait + 300);
+        const r = await fetch(data.status_url, { cache: 'no-store' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw fail(d, r.status);
+        if (d.status === 'running') { if (onProgress) onProgress(d.progress || 0, d.queued); continue; }
+        return d;
+    }
+}
+
+// Text handed from the editor to a checker ("Check for AI", "Check grammar", "Check plagiarism")
+function takeHandoff() {
+    try {
+        const text = sessionStorage.getItem('tools:prefill');
+        if (text) sessionStorage.removeItem('tools:prefill');
+        return text || '';
+    } catch { return ''; }
+}
+function handOff(text, url) {
+    try { sessionStorage.setItem('tools:prefill', text); } catch {}
+    window.location.href = url;
+}

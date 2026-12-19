@@ -40,7 +40,7 @@ def env_int(name, default, minimum=0):
 
 
 # The editor: free words a day per account (0 = no limit), and bonus words that never expire, used once the day's
-# words run out. An active paid API plan (and an admin account) removes the daily limit.
+# words run out. Editor Pro, the student plan, an active paid API plan (and an admin account) remove the daily limit.
 FREE_DAILY_WORDS = env_int('FREE_DAILY_WORDS', 5000)
 UNLIMITED_WITH_PLAN = os.environ.get('EDITOR_UNLIMITED_WITH_PLAN', '1') != '0'
 # Referrals: when a friend who signed up with your link verifies their email, you both get bonus words
@@ -204,28 +204,44 @@ def day_of(now):
     return now.strftime('%Y-%m-%d')
 
 
-def is_unlimited(conn, user, now):
+def plan_of(conn, user, now):
+    """Which plan sets the account's editor words: 'pro' (Editor Pro, bought or given by an admin), 'student',
+    'api' (an active paid API plan), 'admin' (an admin account), 'open' (no daily limit for anyone) or 'free'."""
     if FREE_DAILY_WORDS == 0:
-        return True
+        return 'open'
     import admin    # (imported here: admin is loaded by the app before any request)
     if (user['email'] or '').lower() in admin.admin_emails():
-        return True
+        return 'admin'
+    editor = billing.editor_plan(conn, user['id'], now)
+    if editor:
+        return 'student' if editor['source'] == 'student' else 'pro'
     if UNLIMITED_WITH_PLAN:
         sub = conn.execute('SELECT plan_id, period_end FROM api_subscriptions WHERE user_id = ?', (user['id'],)).fetchone()
         if sub and sub['plan_id'] not in (billing.TRIAL_PLAN, billing.NO_PLAN) and db.to_datetime(sub['period_end']) > now:
-            return True
-    return False
+            return 'api'
+    return 'free'
+
+
+def is_unlimited(conn, user, now):
+    return plan_of(conn, user, now) != 'free'
+
+
+def has_pro_tools(conn, user, now):
+    """The larger limits of the AI detector, grammar and plagiarism checkers: Editor Pro, students, paid API plans
+    and admins."""
+    return user is not None and plan_of(conn, user, now) in ('pro', 'student', 'api', 'admin')
 
 
 def allowance(conn, user, now):
     """What the account may still rewrite today."""
-    unlimited = is_unlimited(conn, user, now)
+    plan = plan_of(conn, user, now)
+    unlimited = plan != 'free'
     row = conn.execute('SELECT words FROM editor_daily WHERE user_id = ? AND day = ?', (user['id'], day_of(now))).fetchone()
     used = row['words'] if row else 0
     daily_left = max(0, FREE_DAILY_WORDS - used)
     bonus = user['bonus_words'] or 0
     midnight = datetime(now.year, now.month, now.day) + timedelta(days=1)
-    return {'unlimited': unlimited, 'daily_limit': FREE_DAILY_WORDS, 'used_today': used, 'daily_left': daily_left,
+    return {'unlimited': unlimited, 'plan': plan, 'daily_limit': FREE_DAILY_WORDS, 'used_today': used, 'daily_left': daily_left,
             'bonus': bonus, 'left': None if unlimited else daily_left + bonus,
             'resets_in': int((midnight - now).total_seconds())}
 
@@ -242,8 +258,8 @@ def quota_for(user_id, now=None):
 
 def out_of_words_message(words, quota):
     left = quota['left'] or 0
-    tail = ('They reset at midnight UTC. Invite friends from your dashboard to earn bonus words, or get an API plan '
-            'for unlimited use.')
+    tail = ('They reset at midnight UTC. For unlimited words, get Editor Pro, or the free student plan with a school '
+            'email (both on your dashboard); you can also invite friends to earn bonus words.')
     if left <= 0:
         return f"You've used today's {quota['daily_limit']:,} free words. {tail}"
     return f'This text has {words:,} words, but you have {left:,} left today. Shorten it, or: {tail[0].lower()}{tail[1:]}'
@@ -892,7 +908,7 @@ def send_get_started_emails(now):
     base = _deps.get('base_url', lambda: '')()
     sent = 0
     for row in claimed:
-        sent += bool(mailer.send(row['email'], f"Your first rewrite takes 10 seconds", 'get_started',
+        sent += bool(mailer.send(row['email'], "Your first rewrite takes 10 seconds", 'get_started',
                                  username=row['username'], editor_url=f'{base}/editor',
                                  checker_url=f'{base}/ai-phrase-checker', daily_words=f'{FREE_DAILY_WORDS:,}'))
     return sent

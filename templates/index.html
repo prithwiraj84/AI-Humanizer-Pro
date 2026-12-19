@@ -85,6 +85,16 @@
                         <span class="legend-item"><span class="legend-swatch is-kept"></span>Longest unchanged</span>
                     </span>
                     <div class="pane-actions">
+                        <div class="menu" data-menu>
+                            <button class="btn btn-ghost btn-sm" type="button" data-menu-button aria-expanded="false" aria-haspopup="true" title="Check the text with the AI detector, grammar or plagiarism checker">{{ icon('search') }}<span>Check</span></button>
+                            <div class="menu-panel menu-panel-right menu-panel-up" data-menu-panel hidden>
+                                <button type="button" class="menu-item menu-item-compact" onclick="checkWith('/ai-detector')">{{ icon('bot') }}Check for AI</button>
+                                <button type="button" class="menu-item menu-item-compact" onclick="checkWith('/grammar-checker')">{{ icon('spell-check') }}Check grammar</button>
+                                <button type="button" class="menu-item menu-item-compact" onclick="checkWith('/plagiarism-checker')">{{ icon('file-search') }}Check plagiarism</button>
+                                <div class="menu-sep"></div>
+                                <small class="menu-note">Checks the rewrite, or your original if there's no rewrite yet.</small>
+                            </div>
+                        </div>
                         <button class="btn btn-ghost btn-sm" type="button" id="shareBtn" onclick="shareResult(this)" title="Get a link that shows the before and after">{{ icon('share') }}<span>Share</span></button>
                         <button class="btn btn-ghost btn-sm" type="button" onclick="copyResult(this)">{{ icon('copy') }}<span>Copy</span></button>
                         <button class="btn btn-ghost btn-sm" type="button" onclick="downloadText()">{{ icon('download') }}<span>Download</span></button>
@@ -239,6 +249,12 @@
 
     // Exact text returned by the server (the on-screen diff is only for display)
     let lastResult = '';
+    // "Check": hand the rewrite (or the original) to a checker page
+    function checkWith(url) {
+        const text = lastResult || document.getElementById('inputText').value;
+        if (!text.trim()) { toast('Write or paste some text first.', 'error'); return; }
+        handOff(text, url);
+    }
 
     const inputEl = document.getElementById('inputText');
     const outputEl = document.getElementById('output-display');

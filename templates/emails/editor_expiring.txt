@@ -1,0 +1,14 @@
+{% if student %}Your student plan ends on {{ end_date }}
+
+Hi {{ username }}, your free student plan (unlimited editor words) ends on {{ end_date }}.
+To keep it for another year, confirm your school email{% if school_email %} ({{ school_email }}){% endif %} again from your dashboard.
+If you've left school, your account simply goes back to the free daily words.
+
+Renew: {{ dashboard_url }}
+{% else %}Your Editor Pro plan ends on {{ end_date }}
+
+Hi {{ username }}, your Editor Pro plan (unlimited editor words and higher checker limits) ends on {{ end_date }}.
+After that your account goes back to the free daily words. Renewing before then adds to your remaining days.
+
+Renew: {{ pricing_url }}
+{% endif %}

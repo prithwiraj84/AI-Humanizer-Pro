@@ -1,0 +1,8 @@
+{% extends 'emails/_layout.html' %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Your account has been deleted</h1>
+<p>Hi {{ username }}, as you asked, your {{ business_name }} account has been deleted, along with your saved texts, share links, API keys, support conversations, check history and stored plagiarism fingerprints.</p>
+{% if kept %}<p>Your payments and invoices are kept, without your name and email, because tax law requires us to keep them.</p>{% endif %}
+<p>You're welcome back any time with a new account.</p>
+{% endblock %}
+{% block footer %}This is the last email we'll send to this address about the account.{% endblock %}

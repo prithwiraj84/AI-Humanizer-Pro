@@ -28,6 +28,67 @@
     {% endif %}
 </div>
 
+{% set cl = check_limits %}
+<h3 class="pricing-group-title" id="editor">Editor plans <span class="muted">for writing in the browser</span></h3>
+<div class="pricing-grid pricing-grid-editor{{ ' is-two' if not pricing.editor }}">
+    <article class="card plan plan-editor">
+        <h3 class="plan-name">Free</h3>
+        <p class="plan-blurb">For everyday writing.</p>
+        <div class="plan-price"><span class="amount">{{ '₹0' if pricing.currency == 'INR' else '$0' }}</span><span class="period">forever</span></div>
+        <p class="plan-unit">&nbsp;</p>
+        {% if signed_in %}<a class="btn btn-secondary btn-lg btn-block" href="/editor">Open the editor</a>
+        {% else %}<a class="btn btn-secondary btn-lg btn-block" href="/signup?next=/editor">Sign up free</a>{% endif %}
+        <ul class="plan-features">
+            <li>{{ icon('check') }}<span><strong>{{ '{:,}'.format(free_daily_words) }}</strong> editor words a day</span></li>
+            <li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.free_words) }} words per check, {{ cl.detect.free_daily }} a day</span></li>
+            <li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.free_words) }} words per check</span></li>
+            <li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.free_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.free_words) }} words each</span></li>
+        </ul>
+    </article>
+    {% if pricing.editor %}
+    <article class="card plan plan-editor plan-best" data-plan="{{ pricing.editor.id }}"
+             data-amount-monthly="{{ pricing.editor.amount }}" data-amount-yearly="{{ pricing.editor.yearly.amount }}">
+        <span class="plan-badge">Unlimited</span>
+        <h3 class="plan-name">{{ pricing.editor.name }}</h3>
+        <p class="plan-blurb">For people who write every day.</p>
+        <div class="plan-price">
+            <span class="price-was" hidden></span>
+            <span class="amount" data-monthly="{{ pricing.editor.price }}" data-yearly="{{ pricing.editor.yearly.price }}">{{ pricing.editor.price }}</span>
+            <span class="period" data-monthly="/ 30 days" data-yearly="/ year">/ 30 days</span>
+        </div>
+        <p class="plan-unit" data-monthly="Separate from API plans" data-yearly="{{ pricing.editor.yearly.per_month }} a month, billed yearly · save {{ pricing.editor.yearly.savings }}">Separate from API plans</p>
+        {% if not pricing.enabled %}
+        <button class="btn btn-primary btn-lg btn-block" type="button" disabled>Coming soon</button>
+        {% elif signed_in %}
+        <button class="btn btn-primary btn-lg btn-block" type="button" onclick="buyFromCard(this)">Get {{ pricing.editor.name }}</button>
+        {% else %}
+        <a class="btn btn-primary btn-lg btn-block" href="/signup?next=/pricing%23editor">Get {{ pricing.editor.name }}</a>
+        {% endif %}
+        <ul class="plan-features">
+            <li>{{ icon('check') }}<span><strong>Unlimited</strong> editor words, Ultimate mode included</span></li>
+            <li>{{ icon('check') }}<span>AI detector: {{ '{:,}'.format(cl.detect.pro_words) }} words per check, {{ cl.detect.pro_daily }} a day</span></li>
+            <li>{{ icon('check') }}<span>Grammar checker: {{ '{:,}'.format(cl.grammar.pro_words) }} words per check</span></li>
+            <li>{{ icon('check') }}<span>Plagiarism checker: {{ cl.plagiarism.pro_daily }} checks a day, {{ '{:,}'.format(cl.plagiarism.pro_words) }} words each</span></li>
+        </ul>
+    </article>
+    {% endif %}
+    <article class="card plan plan-editor plan-student">
+        <h3 class="plan-name">Students</h3>
+        <p class="plan-blurb">{{ 'Everything in ' ~ pricing.editor.name if pricing.editor else 'Unlimited words' }}, free.</p>
+        <div class="plan-price"><span class="amount">{{ '₹0' if pricing.currency == 'INR' else '$0' }}</span><span class="period">/ year</span></div>
+        <p class="plan-unit">With a school or university email</p>
+        {% if signed_in %}<a class="btn btn-secondary btn-lg btn-block" href="/dashboard#student">Verify my school email</a>
+        {% else %}<a class="btn btn-secondary btn-lg btn-block" href="/signup?next=/dashboard%23student">Sign up as a student</a>{% endif %}
+        <ul class="plan-features">
+            <li>{{ icon('check') }}<span><strong>Unlimited</strong> editor words</span></li>
+            <li>{{ icon('check') }}<span>The same checker limits as {{ pricing.editor.name if pricing.editor else 'paid plans' }}</span></li>
+            <li>{{ icon('graduation') }}<span>Emails ending in .edu, .edu.xx or .ac.xx, or from a listed university</span></li>
+            <li>{{ icon('check') }}<span>Confirm your email once a year to keep it</span></li>
+        </ul>
+    </article>
+</div>
+
+<h3 class="pricing-group-title">API plans <span class="muted">for your own apps</span></h3>
 <div class="pricing-grid">
     {% for plan in pricing.plans %}
     <article class="card plan{{ ' plan-best' if plan.best }}" data-plan="{{ plan.id }}"
@@ -94,6 +155,6 @@
 </div>
 
 <p class="pricing-note">
-    The web editor is free.{% if pricing.trial_requests %} New accounts also get {{ pricing.trial_requests }} free API requests to test their integration.{% endif %}
+    The web editor is free up to {{ '{:,}'.format(free_daily_words) }} words a day.{% if pricing.trial_requests %} New accounts also get {{ pricing.trial_requests }} free API requests to test their integration.{% endif %}
     Payments are handled securely by Razorpay{% if pricing.currency == 'INR' %}, and every purchase comes with an invoice{% endif %}.
 </p>

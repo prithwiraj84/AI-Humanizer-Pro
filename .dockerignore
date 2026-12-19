@@ -18,3 +18,11 @@ data/backtranslate/
 data/backtranslate.zip
 data/entailment/
 data/entailment.zip
+# The checkers' models and paper index, about 440 MB (mount them elsewhere and set DETECTOR_DIR, GRAMMAR_DIR and
+# PLAGIARISM_DIR)
+data/detector/
+data/detector.zip
+data/grammar/
+data/grammar.zip
+data/plagiarism/
+data/plagiarism.zip

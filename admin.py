@@ -1,6 +1,7 @@
 """
 Admin panel: look up users, see payments, issue refunds, grant plans, credits and bonus words, manage coupons,
-suspend, reinstate or delete accounts, read ratings of results, and check that email is being sent.
+suspend, reinstate or delete accounts, read ratings of results, set Editor Pro's prices, manage the student plan
+and its email domains, answer the support inbox (support.py), and check that email is being sent.
 
 Admins are the accounts whose email is listed in ADMIN_EMAILS (comma-separated) and has been
 verified (by the emailed link, Google/GitHub sign-in or a password reset), so nobody can claim
@@ -16,6 +17,7 @@ from functools import wraps
 
 from flask import Blueprint, abort, g, jsonify, render_template, request, session
 
+import accounts
 import billing
 import db
 import engage
@@ -123,12 +125,17 @@ def overview():
         requests_day = conn.execute('SELECT COUNT(*) AS n FROM api_usage WHERE timestamp >= ?', (now - timedelta(days=1),)).fetchone()['n']
         suspended = conn.execute('SELECT COUNT(*) AS n FROM users WHERE banned_at IS NOT NULL').fetchone()['n']
         editor = engage.admin_overview(conn, now)
+        plans = conn.execute('''SELECT SUM(CASE WHEN source = 'student' THEN 1 ELSE 0 END) AS students,
+                                       SUM(CASE WHEN source != 'student' THEN 1 ELSE 0 END) AS pro
+                                FROM editor_plans WHERE period_end > ?''', (now,)).fetchone()
+        support_open = conn.execute("SELECT COUNT(*) AS n FROM support_threads WHERE status = 'open'").fetchone()['n']
     finally:
         conn.close()
     return jsonify({
         'users': users['total'] or 0, 'verified': users['verified'] or 0, 'signups_week': users['week'] or 0,
         'paying': paying, 'autopay': autopay, 'requests_day': requests_day, 'suspended': suspended,
         'editor': editor, 'mail': mail_status(),
+        'editor_pro': plans['pro'] or 0, 'students': plans['students'] or 0, 'support_open': support_open,
         'revenue_30d': [{'currency': r['currency'], 'total': billing.format_price(r['total'] or 0, r['currency']), 'payments': r['n']}
                         for r in revenue],
     })
@@ -183,6 +190,7 @@ def user_detail(user_id):
         editor = conn.execute('''SELECT COUNT(*) AS runs, COALESCE(SUM(words), 0) AS words, MAX(created_at) AS last
                                  FROM editor_activity WHERE user_id = ?''', (user_id,)).fetchone()
         shares = conn.execute('SELECT COUNT(*) AS n FROM shares WHERE user_id = ? AND expires_at > ?', (user_id, now)).fetchone()['n']
+        editor_plan = conn.execute('SELECT * FROM editor_plans WHERE user_id = ?', (user_id,)).fetchone()
     finally:
         conn.close()
 
@@ -195,6 +203,9 @@ def user_detail(user_id):
                  'suspended_reason': user['banned_reason'], 'admin_account': user['email'].lower() in admin_emails()},
         'editor': {'runs': editor['runs'] or 0, 'words': editor['words'] or 0, 'last_used': ts(editor['last']),
                    'bonus_words': user['bonus_words'] or 0, 'quota': quota, 'live_shares': shares},
+        'editor_plan': {'source': editor_plan['source'], 'cycle': editor_plan['cycle'], 'period_end': ts(editor_plan['period_end']),
+                        'active': db.to_datetime(editor_plan['period_end']) > now, 'school_email': editor_plan['school_email'],
+                        'verified_at': ts(editor_plan['verified_at'])} if editor_plan else None,
         'subscription': {'plan': billing.plan_label(sub['plan_id']), 'cycle': sub['cycle'], 'requests_limit': sub['requests_limit'],
                          'requests_used': sub['requests_used'], 'credits': sub['credits'], 'period_end': ts(sub['period_end']),
                          'active': db.to_datetime(sub['period_end']) > now and sub['requests_used'] < sub['requests_limit']} if sub else None,
@@ -220,7 +231,13 @@ def grant(user_id):
     try:
         if not conn.execute('SELECT 1 FROM users WHERE id = ?', (user_id,)).fetchone():
             return jsonify({'error': 'User not found.'}), 404
-        billing.grant_product(conn, user_id, product_id, db.utcnow())
+        product = billing.PRODUCTS[product_id]
+        if product['kind'] == 'editor':
+            # Given, not bought: the dashboard says "from us", and it isn't a paid plan to renew
+            billing.grant_editor_plan(conn, user_id, db.utcnow(), billing.CYCLES[product['cycle']]['period'], 'admin',
+                                      product['cycle'])
+        else:
+            billing.grant_product(conn, user_id, product_id, db.utcnow())
         log_action(conn, 'grant', user_id, product=product_id, note=note)
         conn.commit()
     finally:
@@ -304,20 +321,9 @@ def target_user(conn, user_id):
 
 
 def stop_autopay(user_id):
-    """Cancel live auto-renewal at Razorpay. Returns None, or an error message if it couldn't be cancelled."""
-    conn = db.connect()
-    try:
-        live = billing.live_autopay(conn, user_id)
-    finally:
-        conn.close()
-    if live is None:
-        return None
-    try:
-        billing.cancel_autopay(user_id, db.utcnow())
-    except Exception as e:
-        logger.error('Admin could not cancel auto-renewal for user %s: %s', user_id, type(e).__name__)
-        return "Auto-renewal couldn't be cancelled at Razorpay. Cancel it in the Razorpay dashboard."
-    return None
+    """Cancel every live auto-renewal (API plan and Editor Pro) at Razorpay. Returns None, or an error message if
+    one couldn't be cancelled."""
+    return accounts.stop_autopay(user_id)
 
 
 @bp.route('/api/users/<int:user_id>/suspend', methods=['POST'])
@@ -366,37 +372,9 @@ def reinstate(user_id):
     return jsonify({'success': True, 'message': 'Account reinstated. It can sign in again.'})
 
 
-DELETED = 'deleted'
-
-
-def delete_account(conn, user, now):
-    """Remove an account's personal data. With payments or invoices on record (kept for accounting and tax law),
-    the account row stays as an anonymous placeholder; otherwise it is removed entirely. The caller commits."""
-    user_id = user['id']
-    keys = [r['id'] for r in conn.execute('SELECT id FROM api_keys WHERE user_id = ?', (user_id,))]
-    for key_id in keys:
-        conn.execute('DELETE FROM api_usage WHERE api_key_id = ?', (key_id,))
-    conn.execute('DELETE FROM api_keys WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM oauth_accounts WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM email_codes WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM password_resets WHERE lower(email) = ?', (user['email'].lower(),))
-    conn.execute('DELETE FROM login_failures WHERE email = ?', (user['email'].lower(),))
-    conn.execute('UPDATE users SET referred_by = NULL WHERE referred_by = ?', (user_id,))
-    engage.delete_user_data(conn, user_id)
-    kept = conn.execute('''SELECT 1 FROM payments WHERE user_id = ? AND status != 'created'
-                           UNION SELECT 1 FROM invoices WHERE user_id = ?''', (user_id, user_id)).fetchone()
-    conn.execute("DELETE FROM payments WHERE user_id = ? AND status = 'created'", (user_id,))
-    if kept:
-        conn.execute('''UPDATE users SET username = ?, email = ?, password = '!deleted', avatar_url = NULL, referral_code = NULL,
-                               bonus_words = 0, banned_at = ?, banned_reason = ? WHERE id = ?''',
-                     (f'deleted-{user_id}', f'deleted-{user_id}@deleted.invalid', now, DELETED, user_id))
-        conn.execute('DELETE FROM billing_profiles WHERE user_id = ?', (user_id,))
-        return 'anonymized'
-    conn.execute('DELETE FROM referrals WHERE referrer_id = ? OR referred_id = ?', (user_id, user_id))
-    for table in ('api_subscriptions', 'billing_profiles', 'autopay_subscriptions'):
-        conn.execute(f'DELETE FROM {table} WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM users WHERE id = ?', (user_id,))
-    return 'deleted'
+DELETED = accounts.DELETED
+# Deleting an account is shared with the dashboard's "Delete account" (accounts.py)
+delete_account = accounts.delete_user
 
 
 @bp.route('/api/users/<int:user_id>/delete', methods=['POST'])
@@ -580,7 +558,7 @@ def create_coupon():
         except ValueError:
             return jsonify({'error': 'Use YYYY-MM-DD for the expiry date.'}), 400
     targets = [t.strip() for t in str(data.get('applies_to') or '').split(',') if t.strip()]
-    allowed = set(billing.PRODUCTS) | {'plans', 'monthly', 'yearly'}
+    allowed = set(billing.PRODUCTS) | {'plans', 'monthly', 'yearly', 'editor'}
     if any(t not in allowed for t in targets):
         return jsonify({'error': 'Unknown product in "applies to".'}), 400
 
@@ -613,6 +591,53 @@ def toggle_coupon(code):
     if not updated:
         return jsonify({'error': 'Coupon not found.'}), 404
     return jsonify({'success': True})
+
+# ==========================================
+#   PLANS: EDITOR PRO PRICES
+# ==========================================
+
+TIER_LABELS = {'india': 'India', 'lower': 'Lower-income countries', 'middle': 'Middle-income countries',
+               'high': 'High-income countries'}
+
+
+@bp.route('/api/plans')
+@admin_required
+def editor_plan_prices():
+    prices = billing.editor_prices()
+    tiers = []
+    for tier, info in billing.PRICE_TIERS.items():
+        amount = prices.get(tier)
+        tiers.append({'tier': tier, 'label': TIER_LABELS.get(tier, tier), 'currency': info['currency'],
+                      'monthly': f'{amount / 100:g}' if amount else '',
+                      'monthly_price': billing.format_price(amount, info['currency']) if amount else None,
+                      'yearly_price': billing.format_price(amount * billing.CYCLES['yearly']['price_months'], info['currency'])
+                      if amount else None,
+                      'api_pro_price': billing.format_price(info['prices']['pro'], info['currency'])})
+    return jsonify({'tiers': tiers, 'on_sale': bool(prices), 'name': billing.EDITOR_NAME,
+                    'min_price': billing.format_price(billing.MIN_CHARGE, 'INR') + ' / ' + billing.format_price(billing.MIN_CHARGE, 'USD')})
+
+
+@bp.route('/api/plans', methods=['POST'])
+@admin_required
+def set_editor_plan_price():
+    data = body()
+    tier = data.get('tier')
+    if tier not in billing.PRICE_TIERS:
+        return jsonify({'error': 'Unknown region.'}), 400
+    raw = str(data.get('monthly') or '').strip()
+    amount = to_minor(raw) if raw else None
+    if raw and (amount is None or amount < billing.MIN_CHARGE or amount > 10_000_000):
+        return jsonify({'error': 'Enter a monthly price of at least 1 (or leave it empty to stop selling Editor Pro there).'}), 400
+    conn = db.connect()
+    try:
+        billing.set_editor_price(conn, tier, amount)
+        log_action(conn, 'editor_price', None, tier=tier, amount=amount)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'message': (f"{billing.EDITOR_NAME} for {TIER_LABELS[tier]}: "
+                                                 f"{billing.format_price(amount, billing.PRICE_TIERS[tier]['currency'])} a month."
+                                                 if amount else f"{billing.EDITOR_NAME} is no longer sold in {TIER_LABELS[tier]}.")})
 
 # ==========================================
 #   AUDIT LOG

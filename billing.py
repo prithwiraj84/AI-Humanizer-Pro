@@ -7,8 +7,12 @@ What can be bought
     while a plan is active.
   - Top-ups: extra requests that never expire. They're used once the plan's requests run out
     (or the plan ends), so occasional users don't need a plan at all.
+  - Editor Pro: unlimited words in the web editor, for 30 days or a year (at the price of 10 months).
+    Separate from API plans. Its monthly price per region is set on the admin page (settings
+    table); until one is set, Editor Pro isn't offered. Verified students get the same plan free
+    for a year (students.py); both live in editor_plans.
 New accounts get a small one-time trial so developers can test their integration. The web
-editor stays free.
+editor has free words every day (engage.py).
 
 Prices follow the visitor's country (from their IP address, looked up in a local copy of
 DB-IP's free database), grouped by World Bank income level so the API stays affordable
@@ -22,7 +26,8 @@ Payment flows
     the browser closes first; fulfilment is idempotent, so a purchase is granted exactly once.
   - Auto-renewal (optional, rupee plans only, RAZORPAY_AUTOPAY=1): a Razorpay Subscription
     charges the card or UPI AutoPay mandate every cycle, and each `subscription.charged`
-    webhook grants one cycle. Needs Subscriptions enabled on the Razorpay account.
+    webhook grants one cycle. Needs Subscriptions enabled on the Razorpay account. An account
+    can have one for its API plan and one for Editor Pro ("families").
 
 After a purchase is committed, the functions in `on_paid` run (the app uses them to issue the
 invoice and email the receipt).
@@ -32,6 +37,7 @@ import hmac
 import logging
 import os
 import secrets
+import time
 from datetime import timedelta
 from typing import NamedTuple
 
@@ -68,6 +74,11 @@ PLAN_PERIOD = CYCLES['monthly']['period']
 TOPUP_ID = 'topup'
 TOPUP_REQUESTS = 2_000
 
+# Editor Pro: unlimited editor words (kind 'editor'); its price comes from the admin page
+EDITOR_PLAN = 'editor_pro'
+EDITOR_NAME = 'Editor Pro'
+EDITOR_REMINDER_WINDOW = timedelta(days=3)
+
 # Referral program: credits for both sides when a referred account makes its first purchase
 REFERRER_CREDITS = 1_000
 REFERRED_CREDITS = 500
@@ -100,6 +111,13 @@ def _build_products():
         'name': f'Top-up, {TOPUP_REQUESTS:,} requests',
         'description': f'API top-up: {TOPUP_REQUESTS:,} requests (no expiry)',
     }
+    for cycle_id, cycle in CYCLES.items():
+        product_id = EDITOR_PLAN if cycle_id == 'monthly' else f'{EDITOR_PLAN}_{cycle_id}'
+        products[product_id] = {
+            'id': product_id, 'kind': 'editor', 'plan': EDITOR_PLAN, 'cycle': cycle_id, 'requests': 0,
+            'name': f"{EDITOR_NAME}, {cycle['label']}",
+            'description': f"{EDITOR_NAME}: unlimited editor words, {cycle['label']}",
+        }
     return products
 
 
@@ -186,12 +204,51 @@ def format_price(amount, currency):
     return f'{symbol}{value:,.0f}' if value == int(value) else f'{symbol}{value:,.2f}'
 
 
+_editor_prices = {'at': float('-inf'), 'prices': {}}
+
+
+def editor_prices():
+    """Editor Pro's monthly price per pricing tier (smallest currency unit), as set on the admin page; a tier
+    without one isn't offered Editor Pro. Read again at most every 30 seconds (and at once after a change here)."""
+    if time.monotonic() - _editor_prices['at'] > 30:
+        prices = {}
+        conn = db.connect()
+        try:
+            for tier in PRICE_TIERS:
+                value = db.get_setting(conn, f'editor_price_{tier}')
+                if value and value.isdigit() and int(value) >= MIN_CHARGE:
+                    prices[tier] = int(value)
+        finally:
+            conn.close()
+        _editor_prices.update(at=time.monotonic(), prices=prices)
+    return dict(_editor_prices['prices'])
+
+
+def set_editor_price(conn, tier, amount):
+    """Save Editor Pro's monthly price for a tier (None removes it); the caller commits."""
+    db.set_setting(conn, f'editor_price_{tier}', amount)
+    _editor_prices['at'] = float('-inf')
+
+
 def price_for(product_id, tier):
+    """A product's price for a pricing tier, or None for Editor Pro where no price is set."""
     product = PRODUCTS[product_id]
     prices = PRICE_TIERS[tier]['prices']
     if product['kind'] == 'topup':
         return prices[TOPUP_ID]
+    if product['kind'] == 'editor':
+        monthly = editor_prices().get(tier)
+        return monthly * CYCLES[product['cycle']]['price_months'] if monthly else None
     return prices[product['plan']] * CYCLES[product['cycle']]['price_months']
+
+
+def family_of(product_id):
+    """Which auto-renewal family a product belongs to: 'editor' (Editor Pro) or 'api'."""
+    return 'editor' if PRODUCTS.get(product_id, {}).get('kind') == 'editor' else 'api'
+
+
+def family_products(family):
+    return [pid for pid, p in PRODUCTS.items() if p['kind'] != 'topup' and family_of(pid) == family]
 
 
 def product_name(product_id):
@@ -218,10 +275,19 @@ def pricing_for(country_code, country_name=None):
                        'savings': format_price(amount * 12 - yearly, currency)},
         })
     topup = price_for(TOPUP_ID, tier)
+    editor = None
+    monthly = price_for(EDITOR_PLAN, tier)
+    if monthly:
+        yearly = price_for(f'{EDITOR_PLAN}_yearly', tier)
+        per_month = round(yearly / 1200) * 100 if currency == 'INR' else round(yearly / 12)
+        editor = {'id': EDITOR_PLAN, 'name': EDITOR_NAME, 'amount': monthly, 'price': format_price(monthly, currency),
+                  'yearly': {'id': f'{EDITOR_PLAN}_yearly', 'amount': yearly, 'price': format_price(yearly, currency),
+                             'per_month': format_price(per_month, currency),
+                             'savings': format_price(monthly * 12 - yearly, currency)}}
     return {'country': country_code, 'country_name': country_name, 'tier': tier, 'currency': currency,
             'plans': plans, 'enabled': is_enabled(), 'trial_requests': trial_requests(),
             'topup': {'id': TOPUP_ID, 'requests': TOPUP_REQUESTS, 'amount': topup, 'price': format_price(topup, currency)},
-            'autopay': autopay_enabled() and currency == 'INR'}
+            'editor': editor, 'autopay': autopay_enabled() and currency == 'INR'}
 
 # ==========================================
 #   COUPONS
@@ -235,16 +301,24 @@ class CouponError(PaymentError):
     """A coupon can't be used; the message is safe to show to the user."""
 
 
+class NotOnSale(PaymentError):
+    """The product has no price in the buyer's region (Editor Pro before the admin sets one)."""
+
+
 def normalize_code(code):
     return code.strip().upper() if isinstance(code, str) else ''
 
 
 def coupon_applies(applies_to, product_id):
-    """applies_to: comma-separated product ids and groups ('plans', 'monthly', 'yearly', 'topup'); empty = everything."""
+    """applies_to: comma-separated product ids and groups ('plans', 'monthly', 'yearly', 'topup', 'editor'); empty =
+    every API product. Editor Pro is only discounted by a coupon that names it ('editor' or its product id), so
+    coupons made before it existed don't apply to it."""
     targets = {t.strip() for t in (applies_to or '').split(',') if t.strip()}
+    product = PRODUCTS[product_id]
+    if product['kind'] == 'editor':
+        return bool(targets & {product_id, 'editor'})
     if not targets:
         return True
-    product = PRODUCTS[product_id]
     return bool(targets & {product_id, product['cycle'], 'plans' if product['kind'] == 'plan' else TOPUP_ID})
 
 
@@ -290,11 +364,13 @@ def coupon_info(code, user_id, now):
     cycles = {PRODUCTS[a]['cycle'] for a in applies if PRODUCTS[a]['kind'] == 'plan'}
     parts = []
     if plans:
-        names = 'all plans' if len(plans) == len(PLANS) else \
+        names = 'all API plans' if len(plans) == len(PLANS) else \
             ' and '.join(filter(None, [', '.join(PLANS[p]['name'] for p in plans[:-1]), PLANS[plans[-1]]['name']])) + ' plans'
         parts.append(names + ('' if len(cycles) > 1 else f" ({CYCLES[cycles.pop()]['label']})"))
     if TOPUP_ID in applies:
         parts.append('top-ups')
+    if any(PRODUCTS[a]['kind'] == 'editor' for a in applies):
+        parts.append(EDITOR_NAME)
     return {'code': code, 'percent_off': coupon['percent_off'], 'products': applies, 'summary': ' and '.join(parts)}
 
 
@@ -305,6 +381,8 @@ def quote(product_id, country_code, coupon_code=None, user_id=None, now=None):
     tier = tier_for_country(country_code)
     currency = PRICE_TIERS[tier]['currency']
     original = price_for(product_id, tier)
+    if original is None:
+        raise NotOnSale(f"{EDITOR_NAME} isn't on sale in your region yet.")
     result = {'product': product_id, 'name': PRODUCTS[product_id]['name'], 'currency': currency,
               'original': original, 'amount': original, 'discount': 0, 'coupon': None, 'percent_off': 0}
     code = normalize_code(coupon_code)
@@ -485,29 +563,34 @@ def razorpay_plan_for(product_id, currency, amount):
         conn.close()
 
 
-def live_autopay(conn, user_id):
-    return conn.execute(f'''SELECT * FROM autopay_subscriptions WHERE user_id = ? AND status IN ({",".join("?" * len(AUTOPAY_LIVE))})
-                            ORDER BY created_at DESC LIMIT 1''', (user_id, *AUTOPAY_LIVE)).fetchone()
+def live_autopay(conn, user_id, family='api', statuses=AUTOPAY_LIVE):
+    """The account's live auto-renewal in a family ('api' plans or 'editor' Pro), or None."""
+    products = family_products(family)
+    return conn.execute(f'''SELECT * FROM autopay_subscriptions WHERE user_id = ? AND status IN ({",".join("?" * len(statuses))})
+                              AND product_id IN ({",".join("?" * len(products))})
+                            ORDER BY created_at DESC LIMIT 1''', (user_id, *statuses, *products)).fetchone()
 
 
 def create_autopay(user_id, product_id, country_code, now):
     """Start a Razorpay Subscription for a plan; Checkout then sets up the card or UPI AutoPay mandate."""
     product = PRODUCTS.get(product_id)
-    if not product or product['kind'] != 'plan':
+    if not product or product['kind'] not in ('plan', 'editor'):
         raise PaymentError('Auto-renewal is available for plans only.')
     tier = tier_for_country(country_code)
     currency = PRICE_TIERS[tier]['currency']
     if currency != 'INR':
         raise PaymentError('Auto-renewal is available for payments in rupees only.')
+    amount = price_for(product_id, tier)
+    if amount is None:
+        raise NotOnSale(f"{EDITOR_NAME} isn't on sale in your region yet.")
 
     conn = db.connect()
     try:
-        if live_autopay(conn, user_id):
+        if live_autopay(conn, user_id, family_of(product_id)):
             raise PaymentError('Auto-renewal is already on. Turn it off first to switch plans.')
     finally:
         conn.close()
 
-    amount = price_for(product_id, tier)
     plan_id = razorpay_plan_for(product_id, currency, amount)
     subscription = razorpay_request('POST', '/subscriptions', {
         'plan_id': plan_id, 'total_count': CYCLES[product['cycle']]['autopay_count'], 'quantity': 1, 'customer_notify': 1,
@@ -571,17 +654,32 @@ def update_autopay_status(subscription_id, status, now):
         conn.close()
 
 
-def cancel_autopay(user_id, now):
+def cancel_autopay(user_id, now, family='api'):
     """Stop future charges. What's already paid for stays active until the period ends."""
     conn = db.connect()
     try:
-        sub = live_autopay(conn, user_id)
+        sub = live_autopay(conn, user_id, family)
     finally:
         conn.close()
     if sub is None:
         raise PaymentError("Auto-renewal isn't on.")
     razorpay_request('POST', f"/subscriptions/{sub['razorpay_subscription_id']}/cancel", {'cancel_at_cycle_end': 0})
     update_autopay_status(sub['razorpay_subscription_id'], 'cancelled', now)
+
+
+def cancel_all_autopay(user_id, now):
+    """Cancel every live auto-renewal of the account (before it is suspended or deleted). Raises PaymentError if
+    Razorpay can't be reached. Returns how many were cancelled."""
+    conn = db.connect()
+    try:
+        subs = conn.execute(f'''SELECT * FROM autopay_subscriptions WHERE user_id = ?
+                                  AND status IN ({",".join("?" * len(AUTOPAY_LIVE))})''', (user_id, *AUTOPAY_LIVE)).fetchall()
+    finally:
+        conn.close()
+    for sub in subs:
+        razorpay_request('POST', f"/subscriptions/{sub['razorpay_subscription_id']}/cancel", {'cancel_at_cycle_end': 0})
+        update_autopay_status(sub['razorpay_subscription_id'], 'cancelled', now)
+    return len(subs)
 
 # ==========================================
 #   PLANS, CREDITS & QUOTA
@@ -630,6 +728,8 @@ def grant_product(conn, user_id, product_id, now, grace=timedelta(0)):
     product = PRODUCTS[product_id]
     if product['kind'] == 'topup':
         add_credits(conn, user_id, product['requests'], now)
+    elif product['kind'] == 'editor':
+        grant_editor_plan(conn, user_id, now, CYCLES[product['cycle']]['period'], 'paid', product['cycle'], grace)
     else:
         grant_plan(conn, user_id, product['plan'], now, product['cycle'], grace)
 
@@ -637,6 +737,12 @@ def grant_product(conn, user_id, product_id, now, grace=timedelta(0)):
 def revoke_product(conn, user_id, product_id, now):
     """Take back what a refunded purchase added, without going below what was already used."""
     product = PRODUCTS.get(product_id)
+    if product and product['kind'] == 'editor':
+        plan = conn.execute('SELECT period_end FROM editor_plans WHERE user_id = ?', (user_id,)).fetchone()
+        if plan:
+            period_end = max(now, db.to_datetime(plan['period_end']) - CYCLES[product['cycle']]['period'])
+            conn.execute('UPDATE editor_plans SET period_end = ?, updated_at = ? WHERE user_id = ?', (period_end, now, user_id))
+        return
     row = conn.execute('SELECT * FROM api_subscriptions WHERE user_id = ?', (user_id,)).fetchone()
     if product is None or row is None:
         return
@@ -647,6 +753,82 @@ def revoke_product(conn, user_id, product_id, now):
     limit = max(row['requests_used'], row['requests_limit'] - product['requests'])
     period_end = max(now, db.to_datetime(row['period_end']) - CYCLES[product['cycle']]['period'])
     conn.execute('UPDATE api_subscriptions SET requests_limit = ?, period_end = ? WHERE user_id = ?', (limit, period_end, user_id))
+
+
+# ==========================================
+#   EDITOR PRO AND THE STUDENT PLAN
+# ==========================================
+
+def init_tables(conn):
+    # Unlimited editor words until period_end: bought (Editor Pro), a verified student's free year, or given by an
+    # admin. One row per account; school_email (lower case) is unique, so one school address serves one account.
+    conn.execute(db.ddl('''CREATE TABLE IF NOT EXISTS editor_plans
+                    (user_id INTEGER PRIMARY KEY,
+                     source TEXT NOT NULL,
+                     cycle TEXT,
+                     period_end TIMESTAMP NOT NULL,
+                     school_email TEXT,
+                     verified_at TIMESTAMP,
+                     reminder_sent INTEGER NOT NULL DEFAULT 0,
+                     created_at TIMESTAMP NOT NULL,
+                     updated_at TIMESTAMP)'''))
+    conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_editor_plans_school ON editor_plans (school_email)')
+
+
+def editor_plan(conn, user_id, now):
+    """The account's active editor plan row (source 'paid', 'student' or 'admin'), or None."""
+    row = conn.execute('SELECT * FROM editor_plans WHERE user_id = ?', (user_id,)).fetchone()
+    return row if row and db.to_datetime(row['period_end']) > now else None
+
+
+def grant_editor_plan(conn, user_id, now, period, source, cycle=None, grace=timedelta(0), school_email=None):
+    """Add `period` of unlimited editor words. The remaining days of an active plan carry over (whatever its source);
+    the plan then takes the new source. The caller commits."""
+    row = conn.execute('SELECT * FROM editor_plans WHERE user_id = ?', (user_id,)).fetchone()
+    leftover = timedelta(0)
+    if row and db.to_datetime(row['period_end']) > now:
+        leftover = max(timedelta(0), db.to_datetime(row['period_end']) - now - grace)
+    end = now + period + grace + leftover
+    if row is None:
+        conn.execute('''INSERT INTO editor_plans (user_id, source, cycle, period_end, school_email, verified_at, reminder_sent,
+                                                  created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)''',
+                     (user_id, source, cycle, end, school_email, now if school_email else None, now, now))
+    else:
+        # COALESCE, not "CASE WHEN ? IS NULL": PostgreSQL can't tell the type of a bare parameter there
+        conn.execute('''UPDATE editor_plans SET source = ?, cycle = ?, period_end = ?, reminder_sent = 0, updated_at = ?,
+                                                school_email = COALESCE(?, school_email),
+                                                verified_at = COALESCE(?, verified_at)
+                        WHERE user_id = ?''', (source, cycle, end, now, school_email, now if school_email else None, user_id))
+    return end
+
+
+def end_editor_plan(conn, user_id, now):
+    """End the account's editor plan now (an admin revoking it). The caller commits."""
+    conn.execute('UPDATE editor_plans SET period_end = ?, updated_at = ? WHERE user_id = ? AND period_end > ?',
+                 (now, now, user_id, now))
+
+
+def claim_editor_reminders(now, paid_window=EDITOR_REMINDER_WINDOW, student_window=timedelta(days=14)):
+    """Editor plans ending soon whose owner hasn't been reminded: bought ones (without auto-renewal) within
+    `paid_window`, student ones within `student_window` (time to confirm the school email again). Each is marked
+    as reminded, so a reminder goes out once per period."""
+    editor = family_products('editor')
+    conn = db.connect()
+    try:
+        rows = conn.execute(f'''
+            SELECT e.*, u.username, u.email FROM editor_plans e JOIN users u ON u.id = e.user_id
+            WHERE e.reminder_sent = 0 AND e.period_end > ? AND u.banned_at IS NULL
+              AND ((e.source = 'paid' AND e.period_end <= ? AND NOT EXISTS (
+                        SELECT 1 FROM autopay_subscriptions a WHERE a.user_id = e.user_id
+                        AND a.status IN ({",".join("?" * len(AUTOPAY_LIVE))}) AND a.product_id IN ({",".join("?" * len(editor))})))
+                   OR (e.source = 'student' AND e.period_end <= ?))''',
+            (now, now + paid_window, *AUTOPAY_LIVE, *editor, now + student_window)).fetchall()
+        due = [row for row in rows if conn.execute(
+            'UPDATE editor_plans SET reminder_sent = 1 WHERE user_id = ? AND reminder_sent = 0', (row['user_id'],)).rowcount == 1]
+        conn.commit()
+        return due
+    finally:
+        conn.close()
 
 
 class Charge(NamedTuple):
@@ -736,6 +918,8 @@ def claim_expiry_reminders(now, window=REMINDER_WINDOW):
 def plan_label(plan_id):
     if plan_id == TRIAL_PLAN:
         return 'Free trial'
+    if plan_id == EDITOR_PLAN:
+        return EDITOR_NAME
     return PLANS.get(plan_id, {}).get('name', plan_id)
 
 # ==========================================
@@ -848,10 +1032,16 @@ def account_status(user_id, now):
                                    FROM payments p LEFT JOIN invoices i ON i.payment_id = p.id
                                    WHERE p.user_id = ? AND p.status IN ('paid', 'refunded')
                                    ORDER BY p.paid_at DESC LIMIT 20''', (user_id,)).fetchall()
-        autopay = conn.execute('''SELECT * FROM autopay_subscriptions WHERE user_id = ? AND status IN ('authenticated', 'active', 'pending', 'halted')
-                                  ORDER BY created_at DESC LIMIT 1''', (user_id,)).fetchone()
+        shown = AUTOPAY_LIVE + ('halted',)
+        autopay = live_autopay(conn, user_id, 'api', shown)
+        editor_autopay = live_autopay(conn, user_id, 'editor', shown)
+        editor = conn.execute('SELECT * FROM editor_plans WHERE user_id = ?', (user_id,)).fetchone()
     finally:
         conn.close()
+
+    def autopay_summary(row):
+        return {'product': row['product_id'], 'name': product_name(row['product_id']), 'status': row['status'],
+                'price': format_price(row['amount'], row['currency'])} if row else None
 
     plan = None
     credits = sub['credits'] if sub else 0
@@ -871,9 +1061,12 @@ def account_status(user_id, now):
         'plan': plan,
         'credits': credits,
         'can_use_api': bool(plan and plan['active']) or credits > 0,
-        'autopay': {'product': autopay['product_id'], 'name': product_name(autopay['product_id']), 'status': autopay['status'],
-                    'price': format_price(autopay['amount'], autopay['currency'])} if autopay else None,
+        'autopay': autopay_summary(autopay),
         'autopay_available': autopay_enabled(),
+        'editor_plan': {'source': editor['source'], 'cycle': editor['cycle'], 'period_end': db.timestamp_str(editor['period_end']),
+                        'active': db.to_datetime(editor['period_end']) > now, 'school_email': editor['school_email'],
+                        'autopay': autopay_summary(editor_autopay)} if editor else
+                       ({'source': None, 'active': False, 'autopay': autopay_summary(editor_autopay)} if editor_autopay else None),
         'payments': [{'id': p['id'], 'plan': product_name(p['plan_id']), 'product': p['plan_id'],
                       'amount': format_price(p['amount'], p['currency']),
                       'refunded': p['status'] == 'refunded', 'auto_renewal': bool(p['razorpay_subscription_id']),

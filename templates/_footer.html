@@ -8,6 +8,7 @@
             <a href="/refunds">Refunds</a>
             <a href="/privacy">Privacy</a>
             <a href="/contact">Contact</a>
+            <a href="{{ '/support' if session.get('user_id') else '/contact#message' }}">Support</a>
         </nav>
     </div>
 </footer>

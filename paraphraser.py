@@ -160,13 +160,18 @@ class Model:
         for each sentence), so the model has to find wording of its own. The model bars sequences for a whole batch,
         so each sentence is a batch of its own."""
         candidates = [[] for _ in sentences]
+        unknown = self.sp.unk_id()
         for k, sentence in enumerate(sentences):
             tokens = self.source(sentence)
-            if len(tokens) > MAX_TOKENS or not barred[k]:
+            # A sequence to bar may only hold tokens the model knows (a backslash, say, isn't one, and the model
+            # refuses the whole request over it); the model can't write an unknown token anyway
+            suppress = [t for t in (self.target(b) for b in barred[k])
+                        if t and all(self.sp.piece_to_id(p) != unknown for p in t)]
+            if len(tokens) > MAX_TOKENS or not suppress:
                 continue
             results = self.translator.translate_batch(
                 [tokens] * n, beam_size=1, sampling_topk=topk, sampling_temperature=temperature, repetition_penalty=1.2,
-                no_repeat_ngram_size=3, max_decoding_length=MAX_TOKENS, suppress_sequences=[self.target(b) for b in barred[k]])
+                no_repeat_ngram_size=3, max_decoding_length=MAX_TOKENS, suppress_sequences=suppress)
             candidates[k] = [self.sp.decode(r.hypotheses[0]).strip() for r in results]
         return candidates
 

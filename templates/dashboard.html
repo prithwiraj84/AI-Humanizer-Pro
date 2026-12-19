@@ -14,7 +14,7 @@
         <div class="reveal">
             <span class="eyebrow">Your account</span>
             <h1 class="display">Dashboard</h1>
-            <p class="lede">Your writing at a glance: words humanized, time saved, invites, share links, and your API keys and billing.</p>
+            <p class="lede">Your writing at a glance: words humanized, time saved, invites and share links, your plans, API keys and billing, and your account.</p>
         </div>
         <a class="btn btn-primary reveal" style="--d: 1" href="/editor">{{ icon('pen') }}<span>Open editor</span></a>
     </header>
@@ -24,6 +24,7 @@
             <input type="radio" name="dashtab" id="tab-overview" value="overview" checked><label for="tab-overview">Overview</label>
             <input type="radio" name="dashtab" id="tab-api" value="api"><label for="tab-api">API</label>
             <input type="radio" name="dashtab" id="tab-billing" value="billing"><label for="tab-billing">Billing</label>
+            <input type="radio" name="dashtab" id="tab-account" value="account"><label for="tab-account">Account</label>
             <span class="segmented-thumb" aria-hidden="true"></span>
         </div>
     </div>
@@ -311,9 +312,101 @@
             </aside>
         </div>
     </section>
+
+    <!-- ACCOUNT -->
+    <section class="dash-panel" id="panel-account" hidden>
+        <div class="dash-grid">
+            <div class="dash-main">
+                <section class="card" id="editorPlanCard">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('pen') }}Editor plan</div>
+                        <a class="btn btn-secondary btn-sm" href="/pricing#editor">{{ icon('tag') }}<span>Plans</span></a>
+                    </div>
+                    <div class="card-body" id="editorPlanBody"><div class="skeleton-line" style="width: 60%"></div></div>
+                </section>
+
+                <section class="card student-card" id="student">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('graduation') }}Student plan</div>
+                    </div>
+                    <div class="card-body" id="studentBody"><div class="skeleton-line" style="width: 50%"></div></div>
+                </section>
+            </div>
+            <aside class="dash-side">
+                <section class="card">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('download') }}Your data</div>
+                    </div>
+                    <div class="card-body">
+                        <p class="side-desc">Download a copy of everything we hold about your account: profile, writing stats, share links, API keys (first characters only) and usage, payments with invoices, support messages and check history, as JSON files in a ZIP.</p>
+                        <a class="btn btn-secondary btn-block" href="/api/account/export" id="exportBtn">{{ icon('download') }}<span>Download my data</span></a>
+                        <p class="hint-text">Up to 3 downloads a day.</p>
+                    </div>
+                </section>
+
+                <section class="card danger-card" id="delete">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('trash') }}Delete account</div>
+                    </div>
+                    <div class="card-body">
+                        <p class="side-desc">Deletes your account, saved texts, share links, API keys, support messages, check history and plagiarism fingerprints, and turns off auto-renewal. Paid invoices are kept without your name, as tax law requires. This can't be undone.</p>
+                        <button class="btn btn-danger btn-block" type="button" onclick="openDelete()">{{ icon('trash') }}<span>Delete my account</span></button>
+                    </div>
+                </section>
+            </aside>
+        </div>
+    </section>
 </main>
 
 {% include '_footer.html' %}
+
+<!-- Delete Account Modal -->
+<div id="deleteAccountModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="deleteAccountTitle">
+    <div class="modal-dialog">
+        <div class="modal-head">
+            <div class="modal-icon danger">{{ icon('trash', 'icon-lg') }}</div>
+            <div class="modal-title" id="deleteAccountTitle">Delete your account?</div>
+            <p class="modal-desc">This can't be undone. Download your data first if you want a copy.</p>
+        </div>
+        <div class="modal-body">
+            <div class="field" id="delPasswordField">
+                <label class="label" for="delPassword">Your password</label>
+                <input class="input" type="password" id="delPassword" autocomplete="current-password">
+                <button type="button" class="link-btn hint-text" id="delUseCode">Signed up with Google or GitHub? Email me a code instead</button>
+            </div>
+            <div class="field" id="delCodeField" hidden>
+                <label class="label" for="delCode">Code from your email</label>
+                <div class="coupon-row">
+                    <input class="input mono" id="delCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456">
+                    <button class="btn btn-secondary" type="button" id="delSendCode">Send code</button>
+                </div>
+            </div>
+            <div class="field">
+                <label class="label" for="delConfirm">Type <strong>DELETE</strong> to confirm</label>
+                <input class="input mono" id="delConfirm" autocomplete="off" spellcheck="false">
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-secondary" type="button" onclick="closeModal('deleteAccountModal')">Cancel</button>
+            <button class="btn btn-danger-solid" type="button" id="delSubmit">Delete account</button>
+        </div>
+    </div>
+</div>
+
+<!-- Editor Pro auto-renewal off -->
+<div id="editorAutopayModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="editorAutopayTitle">
+    <div class="modal-dialog">
+        <div class="modal-head">
+            <div class="modal-icon">{{ icon('rotate', 'icon-lg') }}</div>
+            <div class="modal-title" id="editorAutopayTitle">Turn off Editor Pro auto-renewal?</div>
+            <p class="modal-desc">You keep Editor Pro until the end of the period you've paid for. Nothing more is charged.</p>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-secondary" type="button" onclick="closeModal('editorAutopayModal')">Keep it on</button>
+            <button class="btn btn-primary" type="button" onclick="cancelEditorAutopay(this)">Turn off</button>
+        </div>
+    </div>
+</div>
 
 <!-- Create Key Modal -->
 <div id="createKeyModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="createKeyTitle">
@@ -413,7 +506,10 @@
             params.delete('paid');
             if (!params.get('tab')) params.set('tab', 'api');
         }
-        showTab(['api', 'billing'].includes(params.get('tab')) ? params.get('tab') : 'overview', false);
+        const hashTab = ['#student', '#delete'].includes(location.hash) ? 'account' : null;
+        showTab(hashTab || (['api', 'billing', 'account'].includes(params.get('tab')) ? params.get('tab') : 'overview'), false);
+        if (hashTab) setTimeout(() => document.querySelector(location.hash).scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' }), 250);
+        loadStudent();
         if (location.hash === '#invite') {
             setTimeout(() => document.getElementById('invite').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' }), 250);
         }
@@ -501,7 +597,8 @@
         const card = document.getElementById('quotaCard');
         if (!q) { card.innerHTML = ''; return; }
         if (q.unlimited) {
-            card.innerHTML = `<div class="quota-big">Unlimited</div><p class="side-desc">Your plan includes unlimited words in the editor.</p>`;
+            const why = { student: 'Your free student plan', pro: 'Editor Pro', api: 'Your API plan', admin: 'Your admin account' }[q.plan] || 'Your plan';
+            card.innerHTML = `<div class="quota-big">Unlimited</div><p class="side-desc">${why} includes unlimited words in the editor.</p>`;
             return;
         }
         const hours = Math.floor(q.resets_in / 3600), minutes = Math.floor(q.resets_in % 3600 / 60);
@@ -514,7 +611,8 @@
                 <span class="plan-line-icon">${icon('gift')}</span>
                 <span><strong>${q.bonus.toLocaleString()}</strong> bonus words <span class="muted">· used after the daily words, never expire</span></span>
             </div>
-            <a class="btn btn-ghost btn-sm btn-block" href="/pricing">${icon('zap')}<span>Unlimited with an API plan</span></a>`;
+            <a class="btn btn-ghost btn-sm btn-block" href="/pricing#editor">${icon('zap')}<span>Unlimited with Editor Pro</span></a>
+            <a class="btn btn-ghost btn-sm btn-block" href="/dashboard?tab=account#student">${icon('graduation')}<span>Student? Unlimited for free</span></a>`;
     }
 
     // --- OVERVIEW: SHARE LINKS ---
@@ -579,6 +677,7 @@
     async function loadAccount() {
         try {
             const account = await getJson('/api/account');
+            hasPassword = account.has_password !== false;
             const referral = account.referral;
             if (referral && referral.url) {
                 const words = referral.words;
@@ -634,7 +733,7 @@
             box.innerHTML = `
                 <div class="empty" style="padding: 20px 0;">
                     <div class="empty-title">No payments yet</div>
-                    <div class="empty-desc">Receipts and GST invoices for API plans and top-ups appear here.</div>
+                    <div class="empty-desc">Receipts and GST invoices for your plans and top-ups appear here.</div>
                 </div>`;
             return;
         }
@@ -651,8 +750,9 @@
             </ul>`;
     }
 
-    function renderPlan({ plan, credits, autopay, payments }) {
+    function renderPlan({ plan, credits, autopay, payments, editor_plan }) {
         renderPayments(payments || []);
+        renderEditorPlan(editor_plan);
         const container = document.getElementById('planContainer');
         const cta = document.getElementById('planCta');
         const parts = [];
@@ -723,6 +823,129 @@
             button.disabled = false;
         }
     }
+
+    // --- ACCOUNT: EDITOR PLAN ---
+    let hasPassword = true;
+    function renderEditorPlan(ep) {
+        const box = document.getElementById('editorPlanBody');
+        if (!ep || (!ep.active && !ep.autopay)) {
+            box.innerHTML = `
+                <div class="usage-top"><span class="usage-name">Free <span class="pill pill-neutral">{{ '{:,}'.format(free_daily_words) }} words a day</span></span></div>
+                <p class="side-desc">Editor Pro gives you unlimited editor words and higher limits in the AI detector, grammar and plagiarism checkers. Students get it free.</p>
+                <div class="btn-row"><a class="btn btn-primary btn-sm" href="/pricing#editor">${icon('zap')}<span>See Editor Pro</span></a></div>`;
+            return;
+        }
+        const name = ep.source === 'student' ? 'Student plan' : 'Editor Pro';
+        const end = ep.period_end ? parseUtc(ep.period_end).toLocaleDateString([], DATE) : '';
+        const auto = ep.autopay && ep.autopay.status !== 'halted';
+        const line = !ep.active ? `Ended ${end}` : auto ? `Renews ${end}` : `Active until ${end}`;
+        const via = { paid: 'Paid', student: `Verified with ${ep.school_email || 'a school email'}`, admin: 'Given by the support team' }[ep.source] || '';
+        box.innerHTML = `
+            <div class="usage">
+                <div class="usage-top">
+                    <span class="usage-name">${name}${ep.cycle === 'yearly' ? ' <span class="pill pill-neutral">Yearly</span>' : ''} <span class="pill ${ep.active ? 'pill-success' : 'pill-danger'}">${ep.active ? 'Active' : 'Ended'}</span></span>
+                    <span class="hint">${escapeHtml(line)}</span>
+                </div>
+                <p class="side-desc">Unlimited editor words and higher checker limits.${via ? ` ${escapeHtml(via)}.` : ''}</p>
+                ${ep.autopay ? `<div class="plan-line"><span class="plan-line-icon">${icon('rotate')}</span>
+                    <span>Auto-renews: <strong>${escapeHtml(ep.autopay.name)}</strong> · ${escapeHtml(ep.autopay.price)}${ep.autopay.status === 'halted' ? ' <span class="pill pill-danger">Payment failed</span>' : ''}</span>
+                    ${auto ? `<button class="btn btn-ghost btn-sm" type="button" onclick="openModal('editorAutopayModal')">Turn off</button>` : ''}</div>` : ''}
+                ${ep.source === 'paid' || ep.source === 'admin' ? `<div class="btn-row"><a class="btn btn-secondary btn-sm" href="/pricing#editor">${ep.active ? 'Add more time' : 'Renew'}</a></div>` : ''}
+            </div>`;
+    }
+    async function cancelEditorAutopay(button) {
+        button.disabled = true;
+        try {
+            renderPlan(await postJson('/api/billing/autopay/cancel', { family: 'editor' }));
+            closeModal('editorAutopayModal');
+            toast('Auto-renewal is off. Editor Pro stays active until the period ends.');
+        } catch (error) {
+            toast(error.message, 'error');
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    // --- ACCOUNT: STUDENT PLAN ---
+    async function loadStudent() {
+        try { renderStudent(await getJson('/api/student')); } catch (error) { console.error('Error loading student plan:', error); }
+    }
+    function renderStudent(st) {
+        const box = document.getElementById('studentBody');
+        const end = st.period_end ? parseUtc(st.period_end).toLocaleDateString([], DATE) : '';
+        const head = st.active
+            ? `<div class="usage-top"><span class="usage-name">Verified <span class="pill pill-success">Active</span></span><span class="hint">Until ${escapeHtml(end)}</span></div>
+               <p class="side-desc">Unlimited words with ${escapeHtml(st.school_email)}. ${st.can_confirm ? 'Confirm your school email again to add another year.' : 'You can confirm it again in the last 30 days, to add another year.'}</p>`
+            : `<p class="side-desc">Studying at a school, college or university? Verify your school email address and get <strong>unlimited editor words and Editor Pro's checker limits, free for a year</strong>. Addresses ending in .edu, .edu.xx or .ac.xx count, as do those of universities on our list.</p>`;
+        if (st.active && !st.can_confirm) { box.innerHTML = head; return; }
+        box.innerHTML = head + `
+            <form class="student-form" id="studentForm" novalidate>
+                <div class="coupon-row">
+                    <input class="input" type="email" id="schoolEmail" placeholder="you@university.edu" value="${escapeHtml(st.school_email || '')}" aria-label="School email" autocomplete="email">
+                    <button class="btn btn-primary" type="submit" id="studentSend">Send code</button>
+                </div>
+            </form>
+            <form class="student-form" id="studentVerify" novalidate hidden>
+                <label class="label" for="studentCode">Enter the 6-digit code we emailed</label>
+                <div class="coupon-row">
+                    <input class="input mono" id="studentCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456">
+                    <button class="btn btn-primary" type="submit">Verify</button>
+                </div>
+            </form>
+            <p class="hint-text" id="studentHint">One account per school email. We only use the address to confirm you're a student.</p>`;
+        document.getElementById('studentForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('studentSend');
+            btn.disabled = true;
+            try {
+                const data = await postJson('/api/student/start', { email: document.getElementById('schoolEmail').value.trim() });
+                document.getElementById('studentHint').textContent = data.message;
+                document.getElementById('studentVerify').hidden = false;
+                document.getElementById('studentCode').focus();
+            } catch (error) { toast(error.message, 'error'); } finally { btn.disabled = false; }
+        });
+        document.getElementById('studentVerify').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                const data = await postJson('/api/student/verify', { code: document.getElementById('studentCode').value.trim() });
+                toast(data.message || 'Your student plan is active.');
+                loadStudent(); loadPlan(); loadAccount(); loadEditorStats();
+            } catch (error) { toast(error.message, 'error'); }
+        });
+    }
+
+    // --- ACCOUNT: DELETE ---
+    function openDelete() {
+        document.getElementById('delPasswordField').hidden = !hasPassword;
+        document.getElementById('delCodeField').hidden = hasPassword;
+        ['delPassword', 'delCode', 'delConfirm'].forEach(id => { document.getElementById(id).value = ''; });
+        openModal('deleteAccountModal');
+    }
+    document.getElementById('delUseCode').addEventListener('click', () => {
+        document.getElementById('delPasswordField').hidden = true;
+        document.getElementById('delCodeField').hidden = false;
+    });
+    document.getElementById('delSendCode').addEventListener('click', async (e) => {
+        e.currentTarget.disabled = true;
+        try { toast((await postJson('/api/account/delete/code')).message); }
+        catch (error) { toast(error.message, 'error'); }
+        finally { e.target.closest('button').disabled = false; }
+    });
+    document.getElementById('delSubmit').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        const usingCode = !document.getElementById('delCodeField').hidden;
+        const body = { confirm: document.getElementById('delConfirm').value.trim() };
+        if (usingCode) body.code = document.getElementById('delCode').value.trim(); else body.password = document.getElementById('delPassword').value;
+        btn.disabled = true;
+        try {
+            const data = await postJson('/api/account/delete', body);
+            toast(data.message);
+            setTimeout(() => { window.location.href = data.redirect || '/'; }, 1200);
+        } catch (error) {
+            toast(error.message, 'error');
+            btn.disabled = false;
+        }
+    });
 
     // --- BILLING DETAILS ---
     async function loadProfile() {

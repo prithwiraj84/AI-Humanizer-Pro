@@ -1,0 +1,9 @@
+{% if is_new %}New support message{% else %}New reply in a conversation{% endif %}
+
+From: {{ sender }} <{{ email }}>{% if not signed_in %} (not signed in){% endif %}
+Topic: {{ category }}
+Subject: {{ subject_line }}
+
+{{ message }}
+
+Reply from the admin page: {{ admin_url }}

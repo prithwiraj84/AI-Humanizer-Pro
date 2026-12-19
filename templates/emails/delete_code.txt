@@ -1,0 +1,6 @@
+Code to delete your {{ business_name }} account: {{ code }}
+
+Hi {{ username }}, enter this code on your dashboard to confirm that you want to delete your account.
+It expires in {{ minutes }} minutes. Deleting an account can't be undone.
+
+If you didn't ask for this, ignore this email and your account stays as it is.

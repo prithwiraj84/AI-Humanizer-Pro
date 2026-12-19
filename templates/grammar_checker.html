@@ -1,0 +1,359 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% set active_page = 'grammar' %}
+
+{% block title %}Free Grammar Checker: spelling, grammar and punctuation · AI Humanizer{% endblock %}
+{% block description %}Check spelling, grammar, punctuation and capitals, and fix each issue with one click. Runs on our own server; nothing is stored. Free, no sign-up.{% endblock %}
+{% block body_class %}app{% endblock %}
+
+{% block head %}
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "WebApplication", "name": "Grammar Checker", "applicationCategory": "UtilitiesApplication",
+ "operatingSystem": "Any", "url": "{{ site_url }}/grammar-checker", "isAccessibleForFree": true,
+ "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+ "description": "Finds spelling, grammar, punctuation and capitalization mistakes and suggests fixes."}
+</script>
+{% endblock %}
+
+{% block body %}
+{% include '_nav.html' %}
+
+<main class="container page">
+    <header class="page-head">
+        <div class="reveal">
+            <span class="eyebrow">Free tool</span>
+            <h1 class="display">Grammar <em>checker</em></h1>
+            <p class="lede">Spelling, grammar, punctuation and capitals, with a fix for each one. Click an underline to accept, ignore it, or add a word to your dictionary.</p>
+        </div>
+    </header>
+
+    <section class="tool-grid">
+        <div class="card tool-card reveal" style="--d: 1">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot"></span>Your text</span>
+                <span class="pane-meta" id="wordCount">0 / {{ '{:,}'.format(limits.words) }} words</span>
+            </div>
+            <textarea id="gramText" class="tool-textarea" placeholder="Paste or type your text…" aria-label="Text to check" maxlength="{{ max_chars }}" spellcheck="false"></textarea>
+            <div class="tool-options">
+                <label class="switch-field">
+                    <span class="switch"><input type="checkbox" id="styleOpt"><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>Style</strong><small>Long sentences, passive voice, wordy phrases</small></span>
+                </label>
+                {% if model_available %}
+                <label class="switch-field" {% if not session.get('user_id') %}title="Sign in to use the deep check"{% endif %}>
+                    <span class="switch"><input type="checkbox" id="deepOpt" {{ 'disabled' if not session.get('user_id') }}><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>Deep check</strong><small>{% if session.get('user_id') %}Also catches wrong verb forms; slower{% else %}Sign in to catch wrong verb forms too{% endif %}</small></span>
+                </label>
+                {% endif %}
+            </div>
+            <div class="pane-foot">
+                <div class="pane-actions">
+                    <button class="btn btn-ghost btn-sm" type="button" id="sampleBtn">{{ icon('file') }}<span>Try a sample</span></button>
+                    <button class="btn btn-ghost btn-sm" type="button" id="clearBtn">{{ icon('trash') }}<span>Clear</span></button>
+                </div>
+                <button class="btn btn-primary" type="button" id="checkBtn">{{ icon('spell-check') }}<span>Check text</span></button>
+            </div>
+        </div>
+
+        <div class="card tool-card reveal" style="--d: 2">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot dot-accent"></span>Suggestions</span>
+                <span class="status-chip" id="gramStatus" data-state="idle">Waiting for text</span>
+            </div>
+            <div class="phrase-output" id="gramOutput" aria-live="polite">
+                <div class="output-empty">
+                    <span class="empty-art">{{ icon('spell-check', 'icon-lg') }}</span>
+                    <div><strong>Underlines appear here</strong>Each one explains the issue and offers a fix.</div>
+                </div>
+            </div>
+            <div class="pane-foot">
+                <button class="btn btn-ghost btn-sm" type="button" id="copyBtn" disabled>{{ icon('copy') }}<span>Copy text</span></button>
+                <button class="btn btn-primary btn-sm" type="button" id="acceptAllBtn" disabled>{{ icon('check') }}<span>Accept all</span></button>
+            </div>
+        </div>
+    </section>
+
+    <section class="phrase-summary" id="gramSummary" hidden>
+        <div class="card stat">
+            <div class="score-badge" id="gramBadge"></div>
+            <div>
+                <div class="stat-title" id="gramTitle"></div>
+                <div class="stat-desc" id="gramDesc"></div>
+            </div>
+        </div>
+        <div class="card stat stat-wide">
+            <div class="stat-title">By type</div>
+            <div class="kind-chips" id="gramChips"></div>
+        </div>
+    </section>
+
+    <p class="hint tool-limits">
+        {% if limits.level == 'guest' %}Up to {{ '{:,}'.format(limits.words) }} words per check without an account. <a class="text-link" href="/signup?next=/grammar-checker">Sign up free</a> for {{ '{:,}'.format(limits.free_words) }} words, your own dictionary and the deep check.
+        {% elif limits.level == 'free' %}Up to {{ '{:,}'.format(limits.words) }} words per check. Editor Pro and the free student plan allow {{ '{:,}'.format(limits.pro_words) }}. <a class="text-link" href="/pricing#editor">See plans</a>
+        {% else %}Up to {{ '{:,}'.format(limits.words) }} words per check.{% endif %}
+        {% if session.get('user_id') %}<button type="button" class="link-btn" id="dictBtn">My dictionary</button>{% endif %}
+    </p>
+
+    <section class="tool-notes">
+        <div class="note">
+            <div class="note-title">{{ icon('info') }}What it checks</div>
+            <p>Spelling (US and UK), a/an, repeated words, subject–verb agreement, mixed-up words like its/it's, then/than and their/there, capitals, spacing, brackets and quotes, and mixed US/UK spelling. Names, numbers, links and code are skipped.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('gauge') }}How accurate it is</div>
+            <p>In our tests on clean, edited text it raised {{ measured.false_alarms_per_1000 }} needless suggestions per 1,000 words (mostly rare words), and it caught {{ measured.caught }} of {{ measured.planted }} mistakes of the kinds it checks that we planted ({{ measured.caught_pct }}%). The deep check adds about {{ measured.model_extra_alarms_per_1000 }} more per 1,000 words.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('shield') }}Private</div>
+            <p>Everything runs on our own server, with no outside service. Your text is checked and then discarded. Words you add to your dictionary are saved to your account.</p>
+        </div>
+    </section>
+</main>
+
+<div class="phrase-pop" id="gramPop" role="dialog" aria-labelledby="gramPopTitle" hidden>
+    <div class="phrase-pop-kind" id="gramPopKind"></div>
+    <div class="phrase-pop-title" id="gramPopTitle"></div>
+    <p class="phrase-pop-tip" id="gramPopTip"></p>
+    <div class="phrase-pop-sugs" id="gramPopSugs"></div>
+    <div class="phrase-pop-actions">
+        <button class="btn btn-ghost btn-sm" type="button" id="gramPopDict" hidden>Add to dictionary</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="gramPopIgnore">Ignore</button>
+    </div>
+</div>
+
+<div id="dictModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="dictTitle">
+    <div class="modal-dialog">
+        <div class="modal-head">
+            <div class="modal-icon">{{ icon('book', 'icon-lg') }}</div>
+            <div class="modal-title" id="dictTitle">My dictionary</div>
+            <p class="modal-desc">Words here are never marked as spelling mistakes.</p>
+        </div>
+        <div class="modal-body">
+            <div class="coupon-row dict-add">
+                <input class="input" id="dictWord" maxlength="40" placeholder="Add a word" aria-label="Word to add">
+                <button class="btn btn-secondary" type="button" id="dictAdd">Add</button>
+            </div>
+            <ul class="dict-list" id="dictList"></ul>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn btn-secondary" data-close>Done</button></div>
+    </div>
+</div>
+
+{% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const LIMIT = {{ limits.words | tojson }};
+    const CATS = {{ categories | tojson }};
+    const SIGNED_IN = {{ (session.get('user_id') is not none) | tojson }};
+    const SAMPLE = `Their are many reasons to write clearly. The report have a summary, and its often the only part people read.
+
+i think a short sentence is better then a long one.Good writing doesnt need fancy words, it needs a clear idea and a an honest voice. We has went through the draft twice and and found more mistakes than we expected.`;
+
+    const input = document.getElementById('gramText');
+    const output = document.getElementById('gramOutput');
+    const statusEl = document.getElementById('gramStatus');
+    const checkBtn = document.getElementById('checkBtn');
+    const pop = document.getElementById('gramPop');
+    const ignored = new Set();
+    let issues = [], checkedText = '', openIndex = null, lastResult = null;
+
+    const setStatus = (state, label) => { statusEl.dataset.state = state; statusEl.textContent = label; };
+    function updateCount() {
+        const n = countWordsQuick(input.value);
+        const el = document.getElementById('wordCount');
+        el.textContent = `${n.toLocaleString()} / ${LIMIT.toLocaleString()} words`;
+        el.classList.toggle('is-over', n > LIMIT);
+        if (lastResult && input.value !== checkedText) setStatus('idle', 'Text changed: check again');
+    }
+    input.addEventListener('input', updateCount);
+
+    // The server counts in code points; the browser in UTF-16 units (they differ after an emoji)
+    function toUtf16(text) {
+        if (!/[\uD800-\uDBFF]/.test(text)) return (i) => i;
+        const map = [0]; let u = 0;
+        for (const ch of text) { u += ch.length; map.push(u); }
+        return (i) => map[Math.min(i, map.length - 1)];
+    }
+    const issueKey = (text, it) => `${it.rule}|${text.slice(it.start, it.end).toLowerCase()}`;
+
+    async function check() {
+        const text = input.value;
+        if (!text.trim()) { toast('Paste some text to check.', 'error'); input.focus(); return; }
+        if (countWordsQuick(text) > LIMIT) { toast(`The limit is ${LIMIT.toLocaleString()} words per check.`, 'error'); return; }
+        checkBtn.disabled = true;
+        setStatus('working', 'Checking');
+        const deep = document.getElementById('deepOpt');
+        try {
+            lastResult = await runCheck('/api/tools/grammar', {
+                text, style: document.getElementById('styleOpt').checked, deep: !!(deep && deep.checked),
+            }, { onProgress: (p, queued) => setStatus('working', queued ? 'Queued' : `Checking ${Math.round(p * 100)}%`) });
+            const map = toUtf16(text);
+            issues = lastResult.issues.map(it => ({ ...it, start: map(it.start), end: map(it.end) }))
+                .filter(it => !ignored.has(issueKey(text, it)));
+            checkedText = text;
+            render(true);
+        } catch (e) {
+            setStatus('error', 'Failed');
+            toast(e.message, 'error');
+        } finally {
+            checkBtn.disabled = false;
+        }
+    }
+
+    function render(fresh = false) {
+        closePop();
+        const text = checkedText;
+        const parts = [];
+        let at = 0;
+        issues.forEach((it, i) => {
+            if (it.start < at) return;
+            parts.push(escapeHtml(text.slice(at, it.start)));
+            const label = CATS[it.category] || it.category;
+            parts.push(`<mark class="phrase gram-${it.category}" tabindex="0" role="button" data-i="${i}" aria-label="${escapeHtml(label)}: ${escapeHtml(it.message)}">${escapeHtml(text.slice(it.start, it.end)) || '&nbsp;'}</mark>`);
+            at = it.end;
+        });
+        parts.push(escapeHtml(text.slice(at)));
+        output.innerHTML = parts.join('');
+        if (fresh) { output.classList.remove('is-revealed'); void output.offsetWidth; output.classList.add('is-revealed'); }
+        document.getElementById('copyBtn').disabled = false;
+        document.getElementById('acceptAllBtn').disabled = !issues.some(it => it.suggestions.length);
+
+        const n = issues.length;
+        const words = Math.max(1, countWordsQuick(text));
+        const per100 = Math.round(n / words * 1000) / 10;
+        const badge = document.getElementById('gramBadge');
+        badge.className = `score-badge ${n === 0 ? 'is-low' : per100 < 2 ? 'is-medium' : 'is-high'}`;
+        badge.innerHTML = `<strong>${n}</strong><small>${n === 1 ? 'issue' : 'issues'}</small>`;
+        document.getElementById('gramTitle').textContent = n === 0 ? 'Looks clean' : n === 1 ? 'One thing to look at' : `${n} things to look at`;
+        document.getElementById('gramDesc').textContent = `${words.toLocaleString()} words checked${lastResult && lastResult.model_used ? ' with the deep check' : ''}.`
+            + (lastResult && lastResult.spelling_capped ? ' Spelling was checked for the first 200 different unknown words only.' : '');
+        const counts = {};
+        issues.forEach(it => { counts[it.category] = (counts[it.category] || 0) + 1; });
+        document.getElementById('gramChips').innerHTML = Object.keys(CATS).filter(c => counts[c])
+            .map(c => `<span class="kind-chip gram-${c}"><i></i>${escapeHtml(CATS[c])}<strong>${counts[c]}</strong></span>`).join('')
+            || '<span class="muted">No issues found.</span>';
+        document.getElementById('gramSummary').hidden = false;
+        setStatus('done', n ? `${n} found` : 'No issues');
+    }
+
+    // Change the text at one issue and move the others along, without checking again
+    function replaceAt(i, replacement) {
+        const it = issues[i];
+        const delta = replacement.length - (it.end - it.start);
+        checkedText = checkedText.slice(0, it.start) + replacement + checkedText.slice(it.end);
+        issues.splice(i, 1);
+        issues.forEach(o => { if (o.start >= it.end) { o.start += delta; o.end += delta; } });
+        input.value = checkedText;
+        updateCount();
+        render();
+    }
+
+    function openPop(mark) {
+        openIndex = Number(mark.dataset.i);
+        const it = issues[openIndex];
+        const kind = document.getElementById('gramPopKind');
+        kind.textContent = CATS[it.category] || it.category;
+        kind.className = `phrase-pop-kind gram-${it.category}`;
+        const original = checkedText.slice(it.start, it.end);
+        document.getElementById('gramPopTitle').textContent = original.trim() ? `“${original}”` : 'Here';
+        document.getElementById('gramPopTip').textContent = it.message;
+        document.getElementById('gramPopSugs').innerHTML = it.suggestions.map((s, k) =>
+            `<button class="sug" type="button" data-k="${k}">${s === '' ? '<em>remove</em>' : escapeHtml(s.replace(/ /g, '\u00a0') || ' ')}</button>`).join('');
+        document.getElementById('gramPopDict').hidden = !(SIGNED_IN && it.category === 'spelling');
+        output.querySelectorAll('mark.is-open').forEach(m => m.classList.remove('is-open'));
+        mark.classList.add('is-open');
+        pop.hidden = false;
+        const r = mark.getBoundingClientRect(), p = pop.getBoundingClientRect();
+        const top = r.bottom + 8 + p.height < window.innerHeight ? r.bottom + 8 : r.top - p.height - 8;
+        pop.style.top = `${Math.max(8, top) + window.scrollY}px`;
+        pop.style.left = `${Math.min(Math.max(8, r.left), window.innerWidth - p.width - 8) + window.scrollX}px`;
+        (pop.querySelector('.sug') || document.getElementById('gramPopIgnore')).focus({ preventScroll: true });
+    }
+    function closePop() {
+        pop.hidden = true;
+        output.querySelectorAll('mark.is-open').forEach(m => m.classList.remove('is-open'));
+        openIndex = null;
+    }
+    pop.addEventListener('click', (e) => {
+        const sug = e.target.closest('.sug');
+        if (sug && openIndex !== null) replaceAt(openIndex, issues[openIndex].suggestions[Number(sug.dataset.k)]);
+    });
+    document.getElementById('gramPopIgnore').addEventListener('click', () => {
+        if (openIndex === null) return;
+        ignored.add(issueKey(checkedText, issues[openIndex]));
+        issues.splice(openIndex, 1);
+        render();
+    });
+    document.getElementById('gramPopDict').addEventListener('click', async () => {
+        if (openIndex === null) return;
+        const word = checkedText.slice(issues[openIndex].start, issues[openIndex].end).trim();
+        if (await addWord(word)) {
+            issues = issues.filter(it => !(it.category === 'spelling' && checkedText.slice(it.start, it.end).trim().toLowerCase() === word.toLowerCase()));
+            render();
+        }
+    });
+    output.addEventListener('click', (e) => {
+        const mark = e.target.closest('mark.phrase');
+        if (mark) { e.stopPropagation(); openPop(mark); }
+    });
+    output.addEventListener('keydown', (e) => {
+        const mark = e.target.closest('mark.phrase');
+        if (mark && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openPop(mark); }
+    });
+    document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target)) closePop(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) closePop(); });
+    window.addEventListener('resize', closePop);
+
+    document.getElementById('acceptAllBtn').addEventListener('click', () => {
+        for (let i = issues.length - 1; i >= 0; i--) {
+            if (issues[i].suggestions.length) replaceAt(i, issues[i].suggestions[0]);
+        }
+        toast('All suggestions accepted. Check again to be sure nothing was missed.');
+    });
+    document.getElementById('copyBtn').addEventListener('click', (e) => copyText(input.value, e.currentTarget));
+    checkBtn.addEventListener('click', check);
+    input.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); check(); } });
+    document.getElementById('sampleBtn').addEventListener('click', () => { input.value = SAMPLE; updateCount(); check(); });
+    document.getElementById('clearBtn').addEventListener('click', () => { input.value = ''; updateCount(); input.focus(); });
+
+    // --- MY DICTIONARY ---
+    async function addWord(word) {
+        const response = await fetch('/api/dictionary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ word }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) { toast(data.error || "Couldn't add the word.", 'error'); return false; }
+        toast(`“${data.word}” added to your dictionary.`);
+        return true;
+    }
+    const dictModal = document.getElementById('dictModal');
+    async function loadDict() {
+        const response = await fetch('/api/dictionary', { cache: 'no-store' });
+        const data = await response.json().catch(() => ({ words: [] }));
+        document.getElementById('dictList').innerHTML = (data.words || []).map(w =>
+            `<li><span>${escapeHtml(w)}</span><button type="button" class="icon-btn" data-word="${escapeHtml(w)}" aria-label="Remove ${escapeHtml(w)}">${icon('x')}</button></li>`).join('')
+            || '<li class="muted">No words yet.</li>';
+    }
+    const dictBtn = document.getElementById('dictBtn');
+    if (dictBtn) {
+        dictBtn.addEventListener('click', () => { dictModal.classList.add('active'); loadDict(); setTimeout(() => document.getElementById('dictWord').focus(), 50); });
+        dictModal.addEventListener('click', (e) => { if (e.target === dictModal || e.target.closest('[data-close]')) dictModal.classList.remove('active'); });
+        document.getElementById('dictAdd').addEventListener('click', async () => {
+            const field = document.getElementById('dictWord');
+            if (field.value.trim() && await addWord(field.value.trim())) { field.value = ''; loadDict(); }
+        });
+        document.getElementById('dictWord').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('dictAdd').click(); });
+        document.getElementById('dictList').addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-word]');
+            if (!btn) return;
+            await fetch(`/api/dictionary/${encodeURIComponent(btn.dataset.word)}`, { method: 'DELETE' });
+            loadDict();
+        });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') dictModal.classList.remove('active'); });
+    }
+
+    const handed = takeHandoff();
+    if (handed) { input.value = handed; updateCount(); check(); }
+    updateCount();
+</script>
+{% endblock %}

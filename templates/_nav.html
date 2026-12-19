@@ -1,5 +1,6 @@
 {% from '_macros.html' import icon, logo %}
-{% set tools_active = active_page in ('ai-phrases', 'word-counter') %}
+{% set tools_active = active_page in ('ai-detector', 'grammar', 'plagiarism', 'ai-phrases', 'word-counter') %}
+{% set unread = support_unread() if session.get('user_id') else 0 %}
 <header class="nav">
     <div class="container nav-inner">
         <a href="/" class="brand">{{ logo() }}<span>AI Humanizer</span><span class="brand-tag">PRO</span></a>
@@ -10,9 +11,21 @@
             {% endif %}
             <div class="menu" data-menu>
                 <button type="button" class="nav-link {{ 'active' if tools_active }}" data-menu-button aria-expanded="false" aria-haspopup="true">
-                    {{ icon('sparkle') }}<span>Free tools</span>{{ icon('chevron-down', 'menu-caret') }}
+                    {{ icon('sparkle') }}<span>Tools</span>{{ icon('chevron-down', 'menu-caret') }}
                 </button>
                 <div class="menu-panel" data-menu-panel hidden>
+                    <a href="/ai-detector" class="menu-item {{ 'active' if active_page == 'ai-detector' }}">
+                        <span class="menu-item-icon">{{ icon('bot') }}</span>
+                        <span><strong>AI detector</strong><small>How likely a text is to be AI-written</small></span>
+                    </a>
+                    <a href="/grammar-checker" class="menu-item {{ 'active' if active_page == 'grammar' }}">
+                        <span class="menu-item-icon">{{ icon('spell-check') }}</span>
+                        <span><strong>Grammar checker</strong><small>Spelling, grammar and punctuation, with fixes</small></span>
+                    </a>
+                    <a href="/plagiarism-checker" class="menu-item {{ 'active' if active_page == 'plagiarism' }}">
+                        <span class="menu-item-icon">{{ icon('file-search') }}</span>
+                        <span><strong>Plagiarism checker</strong><small>Compare with your sources and 3M+ papers</small></span>
+                    </a>
                     <a href="/ai-phrase-checker" class="menu-item {{ 'active' if active_page == 'ai-phrases' }}">
                         <span class="menu-item-icon">{{ icon('highlighter') }}</span>
                         <span><strong>AI phrase checker</strong><small>Highlights phrases that sound machine-written</small></span>
@@ -37,7 +50,7 @@
                     <span class="avatar">{{ (session.get('username') or '?')[:1] | upper }}
                         {%- if session.get('avatar') %}<img src="{{ session.get('avatar') }}" alt="" width="30" height="30" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">{% endif -%}
                     </span>
-                    <span class="user-name">{{ session.get('username') }}</span>
+                    <span class="user-name">{{ session.get('username') }}</span>{% if unread %}<span class="unread-dot" aria-hidden="true"></span>{% endif %}
                     {{ icon('chevron-down', 'menu-caret') }}
                 </button>
                 <div class="menu-panel menu-panel-right" data-menu-panel hidden>
@@ -49,6 +62,7 @@
                     <a href="/dashboard" class="menu-item menu-item-compact">{{ icon('dashboard') }}Dashboard</a>
                     <a href="/dashboard?tab=api" class="menu-item menu-item-compact">{{ icon('key') }}API keys</a>
                     <a href="/dashboard#invite" class="menu-item menu-item-compact">{{ icon('gift') }}Invite friends</a>
+                    <a href="/support" class="menu-item menu-item-compact">{{ icon('message') }}Support{% if unread %}<span class="unread-dot" aria-label="{{ unread }} new {{ 'reply' if unread == 1 else 'replies' }}"></span>{% endif %}</a>
                     <button type="button" class="menu-item menu-item-compact" data-install hidden>{{ icon('download') }}Install app</button>
                     <div class="menu-sep"></div>
                     <a href="/logout" class="menu-item menu-item-compact">{{ icon('logout') }}Log out</a>
@@ -65,7 +79,10 @@
         <div class="container nav-sheet-inner">
             <a href="/editor" class="sheet-link {{ 'active' if active_page == 'editor' }}">{{ icon('pen') }}Editor</a>
             {% if session.get('user_id') %}<a href="/dashboard" class="sheet-link {{ 'active' if active_page == 'dashboard' }}">{{ icon('dashboard') }}Dashboard</a>{% endif %}
-            <div class="sheet-label">Free tools</div>
+            <div class="sheet-label">Tools</div>
+            <a href="/ai-detector" class="sheet-link {{ 'active' if active_page == 'ai-detector' }}">{{ icon('bot') }}AI detector</a>
+            <a href="/grammar-checker" class="sheet-link {{ 'active' if active_page == 'grammar' }}">{{ icon('spell-check') }}Grammar checker</a>
+            <a href="/plagiarism-checker" class="sheet-link {{ 'active' if active_page == 'plagiarism' }}">{{ icon('file-search') }}Plagiarism checker</a>
             <a href="/ai-phrase-checker" class="sheet-link {{ 'active' if active_page == 'ai-phrases' }}">{{ icon('highlighter') }}AI phrase checker</a>
             <a href="/word-counter" class="sheet-link {{ 'active' if active_page == 'word-counter' }}">{{ icon('type') }}Word counter</a>
             <div class="sheet-label">More</div>
@@ -74,6 +91,7 @@
             {% if session.get('user_id') and is_admin() %}<a href="/admin" class="sheet-link {{ 'active' if active_page == 'admin' }}">{{ icon('shield') }}Admin</a>{% endif %}
             <button type="button" class="sheet-link" data-install hidden>{{ icon('download') }}Install app</button>
             {% if session.get('user_id') %}
+            <a href="/support" class="sheet-link {{ 'active' if active_page == 'support' }}">{{ icon('message') }}Support{% if unread %}<span class="unread-dot"></span>{% endif %}</a>
             <a href="/logout" class="sheet-link">{{ icon('logout') }}Log out</a>
             {% else %}
             <div class="sheet-actions">

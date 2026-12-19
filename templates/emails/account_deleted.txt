@@ -1,0 +1,8 @@
+Your {{ business_name }} account has been deleted
+
+Hi {{ username }}, as you asked, your account has been deleted, along with your saved texts, share links,
+API keys, support conversations, check history and stored plagiarism fingerprints.
+{% if kept %}
+Your payments and invoices are kept, without your name and email, because tax law requires us to keep them.
+{% endif %}
+You're welcome back any time with a new account.

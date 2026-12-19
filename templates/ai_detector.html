@@ -1,0 +1,215 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% set active_page = 'ai-detector' %}
+
+{% block title %}Free AI Detector: how likely is a text to be AI-written? · AI Humanizer{% endblock %}
+{% block description %}Paste a text to see how likely it is to be AI-written, paragraph by paragraph. Runs on our own server; measured accuracy shown on the page. Free, no sign-up for short texts.{% endblock %}
+{% block body_class %}app{% endblock %}
+
+{% block head %}
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "WebApplication", "name": "AI Detector", "applicationCategory": "UtilitiesApplication",
+ "operatingSystem": "Any", "url": "{{ site_url }}/ai-detector", "isAccessibleForFree": true,
+ "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+ "description": "Estimates how likely a text is to be AI-written, paragraph by paragraph, with its measured accuracy."}
+</script>
+{% endblock %}
+
+{% block body %}
+{% include '_nav.html' %}
+
+<main class="container page">
+    <header class="page-head">
+        <div class="reveal">
+            <span class="eyebrow">Free tool</span>
+            <h1 class="display">AI <em>detector</em></h1>
+            <p class="lede">Paste a text to see how likely it is to be AI-written, with each paragraph shaded. It's a model's estimate, not proof. Its measured mistakes are listed below.</p>
+        </div>
+    </header>
+
+    {% if not available %}
+    <div class="callout callout-warning reveal" role="status">{{ icon('alert') }}<span>The AI detector isn't installed on this server yet. Please check back soon.</span></div>
+    {% endif %}
+
+    <section class="tool-grid">
+        <div class="card tool-card reveal" style="--d: 1">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot"></span>Your text</span>
+                <span class="pane-meta" id="wordCount">0 / {{ '{:,}'.format(limits.words) }} words</span>
+            </div>
+            <textarea id="detectText" class="tool-textarea" placeholder="Paste at least {{ min_words }} words: a paragraph or a whole essay…" aria-label="Text to check" maxlength="{{ max_chars }}"></textarea>
+            <div class="pane-foot">
+                <div class="pane-actions">
+                    <button class="btn btn-ghost btn-sm" type="button" id="clearBtn">{{ icon('trash') }}<span>Clear</span></button>
+                </div>
+                <button class="btn btn-primary" type="button" id="detectBtn" {{ 'disabled' if not available }}>{{ icon('bot') }}<span>Check for AI</span></button>
+            </div>
+        </div>
+
+        <div class="card tool-card reveal" style="--d: 2">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot dot-accent"></span>Result</span>
+                <span class="status-chip" id="detectStatus" data-state="idle">Waiting for text</span>
+            </div>
+            <div class="phrase-output detect-output" id="detectOutput" aria-live="polite">
+                <div class="output-empty">
+                    <span class="empty-art">{{ icon('bot', 'icon-lg') }}</span>
+                    <div><strong>The estimate appears here</strong>Each paragraph is shaded by how AI-like it reads.</div>
+                </div>
+            </div>
+            <div class="pane-foot">
+                <div class="detect-legend" aria-hidden="true"><span class="band-ai"><i></i>Likely AI</span><span class="band-unclear"><i></i>Unclear</span><span class="band-human"><i></i>Likely human</span></div>
+                <button class="btn btn-primary btn-sm" type="button" id="fixBtn" disabled>{{ icon('sparkle') }}<span>Open in editor</span></button>
+            </div>
+        </div>
+    </section>
+
+    <section class="phrase-summary" id="detectSummary" hidden>
+        <div class="card stat">
+            <div class="score-badge" id="bandBadge"></div>
+            <div>
+                <div class="stat-title" id="bandTitle"></div>
+                <div class="stat-desc" id="bandDesc"></div>
+            </div>
+        </div>
+        <div class="card stat stat-wide">
+            <div class="stat-title">Other signals <span class="muted">(no verdict on their own)</span></div>
+            <div class="kind-chips" id="signalChips"></div>
+        </div>
+    </section>
+
+    <p class="hint tool-limits">
+        {% if limits.level == 'guest' %}Up to {{ '{:,}'.format(limits.words) }} words per check without an account. <a class="text-link" href="/signup?next=/ai-detector">Sign up free</a> for {{ '{:,}'.format(limits.free_words) }} words per check ({{ limits.free_daily }} checks a day).
+        {% elif limits.level == 'free' %}Up to {{ '{:,}'.format(limits.words) }} words per check, {{ limits.daily }} checks a day. Editor Pro and the free student plan allow {{ '{:,}'.format(limits.pro_words) }} words and {{ limits.pro_daily }} checks a day. <a class="text-link" href="/pricing#editor">See plans</a>
+        {% else %}Up to {{ '{:,}'.format(limits.words) }} words per check, {{ limits.daily }} checks a day.{% endif %}
+    </p>
+
+    <section class="card accuracy-card reveal">
+        <div class="accuracy-head">
+            <div>
+                <div class="note-title">{{ icon('gauge') }}How often it's wrong (our tests)</div>
+                <p class="muted">Measured on texts whose author we knew and which weren't used to set the thresholds. "Likely AI" means a score of {{ (ai_at * 100) | round(0) | int }}% or more, "Likely human" under {{ (human_below * 100) | round(0) | int }}%.</p>
+            </div>
+        </div>
+        <div class="accuracy-grid">
+            <div class="accuracy-item"><strong>{{ cal.human_flagged }}%</strong><span>of {{ '{:,}'.format(cal.human_texts) }} human-written texts were wrongly called "Likely AI" ({{ cal.human_unclear }}% "Unclear")</span></div>
+            <div class="accuracy-item"><strong>{{ cal.ai_caught }}%</strong><span>of {{ '{:,}'.format(cal.ai_texts) }} AI-written texts were called "Likely AI"</span></div>
+            <div class="accuracy-item"><strong>{{ cal.humanized_flagged | round(0) | int }}%</strong><span>of {{ cal.humanized_texts }} texts rewritten by our own humanizer were still called "Likely AI"</span></div>
+        </div>
+        <p class="hint">The AI texts are mostly ChatGPT answers; some may overlap with what the model learned from, so real-world catch rates for other AI tools can be lower. Texts under {{ min_words }} words aren't checked.</p>
+    </section>
+
+    <section class="tool-notes">
+        <div class="note">
+            <div class="note-title">{{ icon('shield') }}Not proof</div>
+            <p>No detector can prove who wrote a text. Don't use this, or any detector, as the only reason to accuse someone. Formal, formulaic or heavily edited human writing can score high.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('info') }}How it works</div>
+            <p>A RoBERTa model trained to tell human from AI text ({{ cal.model }}, {{ cal.license }} licence) runs on our own server. Your text isn't sent anywhere else, and it isn't stored after the check.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('sparkle') }}Rewritten text</div>
+            <p>Paraphrased or humanized text is often still flagged, including our own humanizer's output (see above). We don't tune this detector to favour our tools.</p>
+        </div>
+    </section>
+</main>
+
+{% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const LIMIT = {{ limits.words | tojson }};
+    const MIN_WORDS = {{ min_words | tojson }};
+    const SIGNED_IN = {{ (session.get('user_id') is not none) | tojson }};
+    const input = document.getElementById('detectText');
+    const output = document.getElementById('detectOutput');
+    const statusEl = document.getElementById('detectStatus');
+    const detectBtn = document.getElementById('detectBtn');
+    const fixBtn = document.getElementById('fixBtn');
+    let checkedText = '', result = null;
+
+    const setStatus = (state, label) => { statusEl.dataset.state = state; statusEl.textContent = label; };
+    function updateCount() {
+        const n = countWordsQuick(input.value);
+        const el = document.getElementById('wordCount');
+        el.textContent = `${n.toLocaleString()} / ${LIMIT.toLocaleString()} words`;
+        el.classList.toggle('is-over', n > LIMIT);
+        if (result && input.value !== checkedText) setStatus('idle', 'Text changed: check again');
+    }
+    input.addEventListener('input', updateCount);
+
+    const BANDS = {
+        ai: ['Likely AI', 'is-high', 'The model finds this text very similar to AI writing.'],
+        unclear: ['Unclear', 'is-medium', "The model can't tell. Many human texts land here too."],
+        human: ['Likely human', 'is-low', 'The model finds little that looks AI-written.'],
+    };
+
+    async function detect() {
+        const text = input.value;
+        const words = countWordsQuick(text);
+        if (words < MIN_WORDS) { toast(`Paste at least ${MIN_WORDS} words.`, 'error'); input.focus(); return; }
+        if (words > LIMIT) { toast(`The limit is ${LIMIT.toLocaleString()} words per check.`, 'error'); return; }
+        detectBtn.disabled = true;
+        setStatus('working', 'Checking');
+        try {
+            result = await runCheck('/api/tools/ai-detect', { text }, {
+                onProgress: (p, queued) => setStatus('working', queued ? 'Queued' : `Checking ${Math.round(p * 100)}%`),
+            });
+            checkedText = text;
+            render(text);
+            setStatus('done', result.label);
+        } catch (e) {
+            setStatus('error', 'Failed');
+            toast(e.message, 'error');
+        } finally {
+            detectBtn.disabled = false;
+        }
+    }
+
+    function render(text) {
+        const parts = [];
+        let at = 0;
+        for (const p of result.paragraphs) {
+            if (p.start > at) parts.push(escapeHtml(text.slice(at, p.start)));
+            const pct = Math.round(p.score * 100);
+            parts.push(`<span class="detect-para band-${p.band}" title="${BANDS[p.band][0]}: ${pct}% AI score">${escapeHtml(text.slice(p.start, p.end))}</span>`);
+            at = p.end;
+        }
+        if (at < text.length) parts.push(escapeHtml(text.slice(at)));
+        output.innerHTML = parts.join('');
+        output.classList.remove('is-revealed');
+        void output.offsetWidth;
+        output.classList.add('is-revealed');
+        fixBtn.disabled = false;
+
+        const [title, cls, desc] = BANDS[result.band];
+        const badge = document.getElementById('bandBadge');
+        badge.className = `score-badge ${cls}`;
+        badge.innerHTML = `<strong>${Math.round(result.percent)}%</strong><small>AI score</small>`;
+        document.getElementById('bandTitle').textContent = title;
+        const mixed = new Set(result.paragraphs.map(p => p.band)).size > 1;
+        document.getElementById('bandDesc').textContent =
+            `${desc} ${result.words.toLocaleString()} words${mixed ? '; the paragraphs differ, see the shading' : ''}.`;
+        const chips = [];
+        const v = result.signals.sentence_variation;
+        if (v) chips.push(`<span class="kind-chip"><i class="sig-dot"></i>Sentence length: ${escapeHtml(v.label)}<strong>${v.average_words} avg</strong></span>`);
+        const ph = result.signals.ai_phrases;
+        if (ph) chips.push(`<span class="kind-chip"><i class="sig-dot"></i>AI-typical phrases<strong>${ph.count}</strong></span>`);
+        document.getElementById('signalChips').innerHTML = chips.join('') || '<span class="muted">Too short for other signals.</span>';
+        document.getElementById('detectSummary').hidden = false;
+    }
+
+    detectBtn.addEventListener('click', detect);
+    input.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); detect(); } });
+    document.getElementById('clearBtn').addEventListener('click', () => { input.value = ''; updateCount(); input.focus(); });
+    fixBtn.addEventListener('click', () => {
+        try { sessionStorage.setItem('humanizer:prefill', input.value); } catch {}
+        window.location.href = SIGNED_IN ? '/editor' : '/signup?next=/editor';
+    });
+    const handed = takeHandoff();
+    if (handed) { input.value = handed; updateCount(); if (!detectBtn.disabled) detect(); }
+    updateCount();
+</script>
+{% endblock %}

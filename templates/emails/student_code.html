@@ -1,0 +1,7 @@
+{% extends 'emails/_layout.html' %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Confirm your school email</h1>
+<p>Hi {{ username }}, enter this code on your {{ business_name }} dashboard to start your free student plan (unlimited editor words for a year). It expires in {{ minutes }} minutes.</p>
+<p style="margin:22px 0;padding:16px;background:#F3F1EC;border-radius:10px;text-align:center;font-size:28px;font-weight:700;letter-spacing:8px;color:#16171B;">{{ code }}</p>
+{% endblock %}
+{% block footer %}If you didn't ask for this, ignore this email; nothing changes.{% endblock %}

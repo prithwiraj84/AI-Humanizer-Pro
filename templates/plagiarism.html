@@ -1,0 +1,417 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% set active_page = 'plagiarism' %}
+{% set signed_in = session.get('user_id') is not none %}
+
+{% block title %}Plagiarism Checker: compare with your sources and 3M+ research papers · AI Humanizer{% endblock %}
+{% block description %}Check a text against your own sources, documents checked on this site and millions of arXiv paper abstracts. Copied wording and close paraphrases are highlighted, with authors and links. Runs on our own server.{% endblock %}
+{% block body_class %}app{% endblock %}
+
+{% block head %}
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "WebApplication", "name": "Plagiarism Checker", "applicationCategory": "UtilitiesApplication",
+ "operatingSystem": "Any", "url": "{{ site_url }}/plagiarism-checker", "isAccessibleForFree": true,
+ "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+ "description": "Compares a text with the user's sources, documents checked on the site and arXiv paper abstracts, highlighting copied and paraphrased passages."}
+</script>
+{% endblock %}
+
+{% block body %}
+{% include '_nav.html' %}
+
+<main class="container page">
+    <header class="page-head">
+        <div class="reveal">
+            <span class="eyebrow">{{ 'Free with an account' if not signed_in else 'Plagiarism checker' }}</span>
+            <h1 class="display">Plagiarism <em>checker</em></h1>
+            <p class="lede">Compare your text with your own sources, documents checked on this site{% if index %} and {{ '{:,}'.format(index.docs) }} research paper abstracts from arXiv{% endif %}. Copied wording and close paraphrases are highlighted, with the source's title, authors and link.</p>
+        </div>
+    </header>
+
+    {% if not signed_in %}
+    <section class="card plag-signin reveal">
+        <div class="plag-signin-icon">{{ icon('file-search', 'icon-lg') }}</div>
+        <div>
+            <div class="stat-title">Sign in to check for plagiarism</div>
+            <p class="muted">Free accounts get {{ all_limits.free_daily }} checks a day of up to {{ '{:,}'.format(all_limits.free_words) }} words. Editor Pro and the free student plan get {{ all_limits.pro_daily }} a day of up to {{ '{:,}'.format(all_limits.pro_words) }} words.</p>
+        </div>
+        <div class="plag-signin-actions">
+            <a class="btn btn-secondary" href="/login?next=/plagiarism-checker">Sign in</a>
+            <a class="btn btn-primary" href="/signup?next=/plagiarism-checker">Create a free account</a>
+        </div>
+    </section>
+    {% else %}
+    <section class="plag-layout">
+        <div class="card tool-card reveal" style="--d: 1">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot"></span>Your text</span>
+                <span class="pane-meta" id="wordCount">0 / {{ '{:,}'.format(limits.words) }} words</span>
+            </div>
+            <div class="plag-inputs">
+                <input class="input input-sm plag-title" id="docTitle" maxlength="120" placeholder="Title (optional)" aria-label="Title">
+                <label class="btn btn-ghost btn-sm upload-btn">{{ icon('upload') }}<span id="docFileLabel">Upload .docx, .pdf or .txt</span>
+                    <input type="file" id="docFile" accept=".txt,.docx,.pdf,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+                </label>
+                <button type="button" class="link-btn" id="docFileClear" hidden>Remove file</button>
+            </div>
+            <textarea id="plagText" class="tool-textarea" placeholder="Paste your essay, article or paper…" aria-label="Text to check"></textarea>
+
+            <details class="plag-sources" id="sourcesBox">
+                <summary>{{ icon('file') }}<span>Your sources <span class="muted">(optional, up to {{ max_sources }})</span></span><span class="pill pill-neutral" id="sourceCount" hidden></span></summary>
+                <p class="hint-text">Paste or upload the texts you used. They're compared sentence by sentence, including reworded sentences, and never stored.</p>
+                <div id="sourceList" class="source-list"></div>
+                <div class="source-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" id="addSource">{{ icon('plus') }}<span>Paste a source</span></button>
+                    <label class="btn btn-ghost btn-sm upload-btn">{{ icon('upload') }}<span>Upload sources</span>
+                        <input type="file" id="sourceFiles" multiple accept=".txt,.docx,.pdf,.md" hidden>
+                    </label>
+                </div>
+            </details>
+
+            <div class="tool-options plag-options">
+                <label class="switch-field"><span class="switch"><input type="checkbox" id="optQuotes" checked><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>Leave out quotes</strong><small>Text in quotation marks isn't counted</small></span></label>
+                <label class="switch-field"><span class="switch"><input type="checkbox" id="optRefs" checked><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>Leave out references</strong><small>The bibliography at the end isn't counted</small></span></label>
+                <label class="switch-field"><span class="switch"><input type="checkbox" id="optSite" checked><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>Compare with documents checked here</strong><small>Finds copies between people who use this site</small></span></label>
+                <label class="switch-field"><span class="switch"><input type="checkbox" id="optSave" checked><span class="switch-track"></span><span class="switch-thumb"></span></span>
+                    <span class="switch-text"><strong>Save fingerprints of this text</strong><small>Only hashes, never the text, so later copies are found</small></span></label>
+            </div>
+            <div class="pane-foot">
+                <span class="hint" id="quotaHint">{{ used_today }} of {{ limits.daily }} checks used today</span>
+                <button class="btn btn-primary" type="button" id="plagBtn">{{ icon('file-search') }}<span>Check for plagiarism</span></button>
+            </div>
+            <div class="plag-progress" id="plagProgress" hidden><div class="plag-progress-bar"><i id="plagBar"></i></div><span id="plagStage">Starting…</span></div>
+        </div>
+
+        <div class="card tool-card plag-report reveal" style="--d: 2">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot dot-accent"></span>Report</span>
+                <span class="status-chip" id="plagStatus" data-state="idle">No check yet</span>
+            </div>
+            <div class="plag-report-body" id="reportBody">
+                <div class="output-empty">
+                    <span class="empty-art">{{ icon('file-search', 'icon-lg') }}</span>
+                    <div><strong>The report appears here</strong>Similarity, matching sources and highlighted passages.</div>
+                </div>
+            </div>
+            <div class="pane-foot" id="reportFoot" hidden>
+                <a class="btn btn-ghost btn-sm" id="pdfLink" href="#" target="_blank" rel="noopener">{{ icon('download') }}<span>PDF report</span></a>
+                <button class="btn btn-ghost btn-sm" type="button" id="toEditor">{{ icon('pen') }}<span>Rewrite in editor</span></button>
+            </div>
+        </div>
+    </section>
+
+    <section class="card plag-text-card" id="highlightCard" hidden>
+        <div class="pane-head">
+            <span class="pane-title"><span class="dot"></span>Highlighted text</span>
+            <div class="detect-legend"><span class="plag-key-exact"><i></i>Same words</span><span class="plag-key-meaning"><i></i>Same meaning</span><span class="plag-key-match"><i></i>Matches a paper or a document checked here</span><span class="plag-key-excluded"><i></i>Left out</span></div>
+        </div>
+        <div class="plag-text" id="plagHighlighted"></div>
+    </section>
+
+    <section class="card plag-history">
+        <div class="pane-head">
+            <span class="pane-title"><span class="dot"></span>Your checks <span class="muted">(kept {{ history_days }} days)</span></span>
+        </div>
+        <ul class="share-list" id="historyList"><li class="muted">Loading…</li></ul>
+    </section>
+    {% endif %}
+
+    <section class="tool-notes">
+        <div class="note">
+            <div class="note-title">{{ icon('search') }}What it compares with</div>
+            <p><strong>Your sources</strong>, word for word and sentence by sentence (reworded sentences too{% if not meaning_check %}, when nearly the same words are used{% endif %}). <strong>Documents checked on this site</strong>, by fingerprint; matches show only a date, never whose it was or its text. {% if index %}<strong>{{ '{:,}'.format(index.docs) }} arXiv paper abstracts</strong> (physics, maths, computer science, biology, economics and more), with title, authors, year and a link.{% else %}The built-in research-paper index isn't installed on this server yet.{% endif %}</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('check') }}How well it finds copies</div>
+            <p>In our test, passages planted in unrelated text were all found when the original was given as one of your sources{% if meaning_check %}: copied word for word ({{ measured.yours.verbatim }}% of the passage highlighted), lightly edited ({{ measured.yours.edited }}%) or reworded by our humanizer ({{ measured.yours.humanized }}%){% endif %}. In the arXiv index it found {{ measured.index_whole[0] }} of {{ measured.index_whole[1] }} whole copied abstracts, {{ measured.index_slice[0] }} of {{ measured.index_slice[1] }} copied stretches of about 50 words, {{ measured.index_edited[0] }} of {{ measured.index_edited[1] }} lightly edited and {{ measured.index_humanized[0] }} of {{ measured.index_humanized[1] }} reworded copies. None of {{ measured.clean_texts }} clean texts matched anything. If you have the original, add it as a source.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('alert') }}What it can't see</div>
+            <p>It doesn't search the open web, books, paywalled journals or the full text of papers (only arXiv abstracts are indexed), and it never sends your text to another service. A low score isn't proof that a text is original; a high one isn't proof of cheating. Look at the matches yourself.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('shield') }}Your text</div>
+            <p>Reports (with the text) stay in your history for {{ history_days }} days and you can delete them sooner. Fingerprints are one-way hashes that can't be turned back into text; they're kept {{ (site_days / 365) | round(0) | int }} years, or until you delete your account. Untick "Save fingerprints" to keep none.</p>
+        </div>
+    </section>
+</main>
+
+{% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+{% if signed_in %}
+<script>
+    const LIMIT = {{ limits.words | tojson }};
+    const DAILY = {{ limits.daily | tojson }};
+    const MAX_SOURCES = {{ max_sources | tojson }};
+    const input = document.getElementById('plagText');
+    const statusEl = document.getElementById('plagStatus');
+    const plagBtn = document.getElementById('plagBtn');
+    const docFile = document.getElementById('docFile');
+    const sourceList = document.getElementById('sourceList');
+    let usedToday = {{ used_today | tojson }};
+    let current = null, focusSource = null;
+
+    const setStatus = (state, label) => { statusEl.dataset.state = state; statusEl.textContent = label; };
+    function updateCount() {
+        const n = countWordsQuick(input.value);
+        const el = document.getElementById('wordCount');
+        el.textContent = docFile.files.length ? 'File attached' : `${n.toLocaleString()} / ${LIMIT.toLocaleString()} words`;
+        el.classList.toggle('is-over', !docFile.files.length && n > LIMIT);
+    }
+    input.addEventListener('input', updateCount);
+    docFile.addEventListener('change', () => {
+        const f = docFile.files[0];
+        document.getElementById('docFileLabel').textContent = f ? f.name : 'Upload .docx, .pdf or .txt';
+        document.getElementById('docFileClear').hidden = !f;
+        input.disabled = !!f;
+        input.placeholder = f ? 'The uploaded file will be checked.' : 'Paste your essay, article or paper…';
+        updateCount();
+    });
+    document.getElementById('docFileClear').addEventListener('click', () => { docFile.value = ''; docFile.dispatchEvent(new Event('change')); });
+
+    // --- SOURCES ---
+    const uploadedSources = new DataTransfer();
+    function sourceCount() { return sourceList.querySelectorAll('.source-item').length; }
+    function refreshSources() {
+        const n = sourceCount();
+        const chip = document.getElementById('sourceCount');
+        chip.hidden = !n; chip.textContent = `${n}`;
+        document.getElementById('addSource').disabled = n >= MAX_SOURCES;
+    }
+    function addSource(file = null) {
+        if (sourceCount() >= MAX_SOURCES) { toast(`Up to ${MAX_SOURCES} sources at a time.`, 'error'); return; }
+        const item = document.createElement('div');
+        item.className = 'source-item';
+        if (file) {
+            item.dataset.file = file.name;
+            item.innerHTML = `<div class="source-file">${icon('file')}<span>${escapeHtml(file.name)}</span><span class="muted">${Math.max(1, Math.round(file.size / 1024))} KB</span></div>
+                <button type="button" class="icon-btn" data-remove aria-label="Remove source">${icon('x')}</button>`;
+        } else {
+            item.innerHTML = `<div class="source-paste"><input class="input input-sm" maxlength="120" placeholder="Name, e.g. the article's title" aria-label="Source name">
+                <textarea class="input" rows="4" placeholder="Paste the source text…" aria-label="Source text"></textarea></div>
+                <button type="button" class="icon-btn" data-remove aria-label="Remove source">${icon('x')}</button>`;
+        }
+        sourceList.appendChild(item);
+        refreshSources();
+        if (!file) item.querySelector('input').focus();
+    }
+    document.getElementById('addSource').addEventListener('click', () => addSource());
+    document.getElementById('sourceFiles').addEventListener('change', (e) => {
+        for (const f of e.target.files) {
+            if (sourceCount() >= MAX_SOURCES) { toast(`Up to ${MAX_SOURCES} sources at a time.`, 'error'); break; }
+            uploadedSources.items.add(f);
+            addSource(f);
+        }
+        e.target.value = '';
+    });
+    sourceList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-remove]');
+        if (!btn) return;
+        const item = btn.closest('.source-item');
+        if (item.dataset.file) {
+            const keep = new DataTransfer();
+            let dropped = false;
+            for (const f of uploadedSources.files) { if (!dropped && f.name === item.dataset.file) { dropped = true; continue; } keep.items.add(f); }
+            uploadedSources.items.clear();
+            for (const f of keep.files) uploadedSources.items.add(f);
+        }
+        item.remove();
+        refreshSources();
+    });
+
+    // --- CHECK ---
+    async function runPlagiarism() {
+        const text = input.value;
+        if (!docFile.files.length) {
+            if (!text.trim()) { toast('Paste a text or upload a file to check.', 'error'); input.focus(); return; }
+            if (countWordsQuick(text) > LIMIT) { toast(`The limit is ${LIMIT.toLocaleString()} words per check.`, 'error'); return; }
+        }
+        const form = new FormData();
+        form.append('text', docFile.files.length ? '' : text);
+        form.append('title', document.getElementById('docTitle').value);
+        if (docFile.files.length) form.append('document', docFile.files[0]);
+        const pasted = [...sourceList.querySelectorAll('.source-item:not([data-file])')].map(item => ({
+            name: item.querySelector('input').value.trim(), text: item.querySelector('textarea').value,
+        })).filter(s => s.text.trim());
+        form.append('sources', JSON.stringify(pasted));
+        for (const f of uploadedSources.files) form.append('source_files', f);
+        form.append('quotes', document.getElementById('optQuotes').checked);
+        form.append('references', document.getElementById('optRefs').checked);
+        form.append('site', document.getElementById('optSite').checked);
+        form.append('save', document.getElementById('optSave').checked);
+
+        plagBtn.disabled = true;
+        setStatus('working', 'Checking');
+        const progress = document.getElementById('plagProgress');
+        progress.hidden = false;
+        setProgress(0.02, 'Uploading…');
+        try {
+            const result = await runCheck('/api/checks/plagiarism', form, {
+                form: true,
+                onProgress: (p, queued) => setProgress(p, queued ? 'Waiting for another check to finish…'
+                    : p < 0.6 && (pasted.length || uploadedSources.files.length) ? 'Comparing with your sources…'
+                    : p < 0.8 ? 'Comparing with documents checked here…' : 'Searching the paper index…'),
+            });
+            usedToday += 1;
+            document.getElementById('quotaHint').textContent = `${usedToday} of ${DAILY} checks used today`;
+            showReport(result, result.text);
+            loadHistory();
+        } catch (e) {
+            setStatus('error', 'Failed');
+            toast(e.message, 'error');
+        } finally {
+            plagBtn.disabled = false;
+            progress.hidden = true;
+        }
+    }
+    function setProgress(p, label) {
+        document.getElementById('plagBar').style.width = `${Math.round(Math.max(0.02, p) * 100)}%`;
+        document.getElementById('plagStage').textContent = label;
+    }
+    plagBtn.addEventListener('click', runPlagiarism);
+
+    // --- REPORT ---
+    function toUtf16(text) {
+        if (!/[\uD800-\uDBFF]/.test(text)) return (i) => i;
+        const map = [0]; let u = 0;
+        for (const ch of text) { u += ch.length; map.push(u); }
+        return (i) => map[Math.min(i, map.length - 1)];
+    }
+    function sourceLabel(s) {
+        if (s.kind === 'yours') return { title: s.title || 'Your source', meta: 'Your source' };
+        if (s.kind === 'site') return { title: 'A document checked on this site', meta: s.date ? `Checked on ${s.date}` : 'Checked here earlier' };
+        const meta = [s.authors, s.year, s.source || 'arXiv'].filter(Boolean).join(' · ');
+        return { title: s.title || 'Untitled paper', meta, url: s.url };
+    }
+    function showReport(report, text) {
+        current = { report, text };
+        focusSource = null;
+        const r = report;
+        const level = r.similarity >= 25 ? 'is-high' : r.similarity >= 8 ? 'is-medium' : 'is-low';
+        const srcHtml = r.sources.length ? r.sources.map((s, i) => {
+            const l = sourceLabel(s);
+            const kinds = new Set(s.spans.map(x => x[2]));
+            return `<li class="plag-source" data-src="${i}" tabindex="0" role="button" aria-pressed="false">
+                <span class="plag-source-pct ${kinds.has('exact') ? 'k-exact' : kinds.has('meaning') ? 'k-meaning' : 'k-match'}">${s.percent}%</span>
+                <span class="plag-source-text"><strong>${escapeHtml(l.title)}</strong><small>${escapeHtml(l.meta)}${l.url ? ` · <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener nofollow">open ${icon('external')}</a>` : ''}</small></span>
+            </li>`;
+        }).join('') : '<li class="muted plag-none">No matching sources found.</li>';
+        const ex = r.excluded || { quotes: 0, references: 0 };
+        document.getElementById('reportBody').innerHTML = `
+            <div class="plag-score">
+                <div class="score-badge ${level}"><strong>${r.similarity}%</strong><small>similar</small></div>
+                <div class="plag-split">
+                    <div><i class="k-exact"></i>Same words<strong>${r.same_words}%</strong></div>
+                    <div><i class="k-meaning"></i>Same meaning<strong>${r.same_meaning}%</strong></div>
+                    <div><i class="k-match"></i>Papers and site<strong>${r.matched_index}%</strong></div>
+                </div>
+            </div>
+            <p class="hint-text">${r.counted_words.toLocaleString()} of ${r.words.toLocaleString()} words counted${ex.quotes ? `, ${ex.quotes.toLocaleString()} in quotes left out` : ''}${ex.references ? `, ${ex.references.toLocaleString()} in references left out` : ''}.${r.index ? '' : ' The paper index wasn\'t searched.'}</p>
+            <div class="plag-sources-title">Matching sources <span class="muted">(click one to show only its passages)</span></div>
+            <ul class="plag-source-list">${srcHtml}</ul>`;
+        document.getElementById('reportFoot').hidden = !report.history_id;
+        if (report.history_id) document.getElementById('pdfLink').href = `/api/checks/history/${report.history_id}.pdf`;
+        setStatus('done', r.sources.length ? `${r.similarity}% similar` : 'No matches');
+        renderText();
+        document.getElementById('highlightCard').hidden = false;
+    }
+    function renderText() {
+        const { report, text } = current;
+        const map = toUtf16(text);
+        const kind = new Array(text.length).fill(null), src = new Array(text.length).fill(-1);
+        const rank = { exact: 3, meaning: 2, match: 1 };
+        report.sources.forEach((s, i) => {
+            if (focusSource !== null && focusSource !== i) return;
+            for (const [a0, b0, k] of s.spans) {
+                const a = map(a0), b = map(b0);
+                for (let j = a; j < b && j < text.length; j++) {
+                    if (!kind[j] || rank[k] > rank[kind[j]]) { kind[j] = k; src[j] = i; }
+                }
+            }
+        });
+        for (const [a0, b0] of (report.excluded_spans || [])) {
+            for (let j = map(a0); j < map(b0) && j < text.length; j++) if (!kind[j]) kind[j] = 'excluded';
+        }
+        const out = [];
+        let at = 0;
+        while (at < text.length) {
+            let end = at;
+            while (end < text.length && kind[end] === kind[at] && src[end] === src[at]) end++;
+            const piece = escapeHtml(text.slice(at, end));
+            out.push(kind[at] ? `<span class="plag-hl plag-${kind[at]}"${src[at] >= 0 ? ` data-src="${src[at]}" title="${escapeHtml(sourceLabel(report.sources[src[at]]).title)}"` : ''}>${piece}</span>` : piece);
+            at = end;
+        }
+        document.getElementById('plagHighlighted').innerHTML = out.join('');
+    }
+    document.getElementById('reportBody').addEventListener('click', (e) => {
+        if (e.target.closest('a')) return;
+        const item = e.target.closest('.plag-source');
+        if (!item || !current) return;
+        const i = Number(item.dataset.src);
+        focusSource = focusSource === i ? null : i;
+        document.querySelectorAll('.plag-source').forEach(el => {
+            const on = Number(el.dataset.src) === focusSource;
+            el.classList.toggle('is-active', on);
+            el.setAttribute('aria-pressed', on);
+        });
+        renderText();
+        if (focusSource !== null) {
+            const first = document.querySelector(`#plagHighlighted [data-src="${i}"]`);
+            if (first) first.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        }
+    });
+    document.getElementById('reportBody').addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.plag-source')) { e.preventDefault(); e.target.click(); }
+    });
+    document.getElementById('toEditor').addEventListener('click', () => {
+        if (!current) return;
+        try { sessionStorage.setItem('humanizer:prefill', current.text.slice(0, 20000)); } catch {}
+        window.location.href = '/editor';
+    });
+
+    // --- HISTORY ---
+    async function loadHistory() {
+        const list = document.getElementById('historyList');
+        try {
+            const response = await fetch('/api/checks/history', { cache: 'no-store' });
+            const data = await response.json();
+            const rows = (data.history || []).filter(h => h.kind === 'plagiarism');
+            list.innerHTML = rows.length ? rows.map(h => `<li data-id="${h.id}">
+                <div class="share-main"><span class="share-preview"><strong>${escapeHtml(h.title || 'Untitled')}</strong></span>
+                <span class="share-meta muted">${parseUtc(h.created_at).toLocaleString()} · ${(h.words || 0).toLocaleString()} words · ${h.score}% similar</span></div>
+                <div class="share-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-open>Open</button>
+                    <a class="btn btn-ghost btn-sm" href="/api/checks/history/${h.id}.pdf" target="_blank" rel="noopener">PDF</a>
+                    <button type="button" class="icon-btn" data-delete aria-label="Delete this check">${icon('trash')}</button>
+                </div></li>`).join('') : '<li class="muted">No checks yet.</li>';
+        } catch { list.innerHTML = '<li class="muted">Couldn\'t load your checks.</li>'; }
+    }
+    document.getElementById('historyList').addEventListener('click', async (e) => {
+        const row = e.target.closest('li[data-id]');
+        if (!row) return;
+        const id = row.dataset.id;
+        if (e.target.closest('[data-open]')) {
+            const response = await fetch(`/api/checks/history/${id}`, { cache: 'no-store' });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) { toast(data.error || "Couldn't open that check.", 'error'); return; }
+            showReport({ ...data.report, history_id: data.id }, data.text);
+            document.querySelector('.plag-report').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+        } else if (e.target.closest('[data-delete]')) {
+            if (!confirm('Delete this check and its report?')) return;
+            await fetch(`/api/checks/history/${id}`, { method: 'DELETE' });
+            loadHistory();
+        }
+    });
+
+    const handed = takeHandoff();
+    if (handed) { input.value = handed; }
+    updateCount();
+    loadHistory();
+</script>
+{% endif %}
+{% endblock %}

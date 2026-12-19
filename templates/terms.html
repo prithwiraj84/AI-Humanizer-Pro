@@ -8,6 +8,8 @@
     ('service', 'The service'),
     ('your-content', 'Your content'),
     ('output', 'Output and AI detection'),
+    ('checkers', 'The checkers'),
+    ('editor-plans', 'Editor Pro and students'),
     ('acceptable-use', 'Acceptable use'),
     ('api', 'API access'),
     ('payments', 'Plans, pricing and payment'),
@@ -44,7 +46,7 @@
         <header class="docs-hero reveal">
             <span class="eyebrow">Legal</span>
             <h1 class="display">Terms and conditions</h1>
-            <p class="lede">Last updated 18 December 2026. Please read these terms carefully. They form a binding agreement between you and {{ business_name }} about your use of {{ site_url.split('://')[-1] }}, the editor and the API.</p>
+            <p class="lede">Last updated 19 December 2026. Please read these terms carefully. They form a binding agreement between you and {{ business_name }} about your use of {{ site_url.split('://')[-1] }}, the editor and the API.</p>
 
             <div class="card legal-summary">
                 <strong>The short version</strong>
@@ -82,12 +84,12 @@
 
         <section id="service" class="doc-section">
             <h2>4. The service</h2>
-            <p>The Service rewrites text you provide in a tone you choose and shows what changed. The Editor is free with an account, up to the number of free words a day shown in the Editor, plus any bonus words; an API plan makes it unlimited. The API, for use from your own software, needs a paid plan after any free trial requests. We may improve, change or remove features over time; if a change materially reduces a paid plan you have already bought, you may ask for a refund of the unused part.</p>
+            <p>The Service rewrites text you provide in a tone you choose and shows what changed. The Editor is free with an account, up to the number of free words a day shown in the Editor, plus any bonus words; Editor Pro, the free student plan or an API plan makes it unlimited. The Service also includes an AI detector, a grammar checker and a plagiarism checker, with the limits shown on their pages. The API, for use from your own software, needs a paid plan after any free trial requests. We may improve, change or remove features over time; if a change materially reduces a paid plan you have already bought, you may ask for a refund of the unused part.</p>
         </section>
 
         <section id="your-content" class="doc-section">
             <h2>5. Your content</h2>
-            <p>You keep all rights to the text you submit (“Input”) and to the rewritten text you receive (“Output”). You give us a limited, non-exclusive licence to process your Input only to provide the Output to you. As our Privacy Policy explains, we do not store your Input or Output on our servers and do not use them to train any model.</p>
+            <p>You keep all rights to the text you submit (“Input”) and to the rewritten text you receive (“Output”). You give us a limited, non-exclusive licence to process your Input only to provide the Output to you. As our Privacy Policy explains, we do not store your Input or Output on our servers and do not use them to train any model. The exceptions are the ones you choose: share links, text sent with a rating, plagiarism check reports kept in your history for 30 days, and plagiarism fingerprints (one-way hashes, which you can turn off for each check).</p>
             <p>You are responsible for your Input, and you confirm that you have the rights needed to submit it and that it does not break any law or anyone else’s rights.</p>
         </section>
 
@@ -100,8 +102,27 @@
             </ul>
         </section>
 
+        <section id="checkers" class="doc-section">
+            <h2>7. The AI detector, grammar checker and plagiarism checker</h2>
+            <ul>
+                <li><strong>Estimates, not proof.</strong> The AI detector gives a statistical estimate from a machine-learning model, and it is sometimes wrong in both directions; its measured error rates are shown on its page. Don't use it, or any detector, as the only basis for accusing anyone or for any decision about a person.</li>
+                <li><strong>What the plagiarism checker covers.</strong> It compares text only with the sources you add, documents checked on this site and the research-paper abstracts in its built-in index (from arXiv). It does not search the wider internet, books, paywalled journals or full papers. A low similarity score doesn't prove that a text is original, and a high one doesn't prove plagiarism: quotations, common phrases and properly cited passages can match.</li>
+                <li><strong>Suggestions.</strong> Grammar suggestions are produced automatically and can be wrong. Review them before accepting.</li>
+                <li><strong>Your uploads.</strong> Only check text and add sources you have the right to use. Don't upload other people's personal data or confidential documents you aren't allowed to share with us.</li>
+                <li><strong>Fair use of limits.</strong> Daily limits apply per account. Creating extra accounts or automating the pages to get around them isn't allowed.</li>
+            </ul>
+        </section>
+
+        <section id="editor-plans" class="doc-section">
+            <h2>8. Editor Pro and the student plan</h2>
+            <ul>
+                <li><strong>Editor Pro</strong> is bought separately from API plans, for 30 days or a year, on the same payment, auto-renewal, coupon and refund terms as API plans (section 11 and the refund policy). Coupons apply to Editor Pro only if they say so. It doesn't include API requests.</li>
+                <li><strong>The student plan</strong> gives Editor Pro's features free for a year to a person who verifies an email address at a school, college or university that they currently attend. One account per school email. You must confirm it again each year to keep the plan. We may end the plan if the address wasn't yours to use, the domain isn't really an educational institution, or the plan is shared or resold.</li>
+            </ul>
+        </section>
+
         <section id="acceptable-use" class="doc-section">
-            <h2>7. Acceptable use</h2>
+            <h2>9. Acceptable use</h2>
             <p>You must not use the Service to:</p>
             <ul>
                 <li>break any law, or create, process or share unlawful, defamatory, hateful, harassing or sexually exploitative content;</li>
@@ -115,7 +136,7 @@
         </section>
 
         <section id="api" class="doc-section">
-            <h2>8. API access</h2>
+            <h2>10. API access</h2>
             <ul>
                 <li>API keys are confidential and tied to your account. Keep them out of public code and client-side apps.</li>
                 <li>Each plan includes a set number of requests for its period (30 days or a year). Requests are also rate limited (currently 30 per minute per key; each item in a batch request counts as one request). The <a href="/docs">API documentation</a> describes the current limits, which we may change with reasonable notice.</li>
@@ -125,7 +146,7 @@
         </section>
 
         <section id="payments" class="doc-section">
-            <h2>9. Plans, pricing and payment</h2>
+            <h2>11. Plans, pricing and payment</h2>
             <ul>
                 <li><strong>Prepaid plans:</strong> each purchase gives API access for 30 days, or for a year (365 days) with a yearly plan, with the plan’s number of requests. A yearly plan includes 12 months of requests up front. Unless you turn on auto-renewal, you are only charged when you choose to buy.</li>
                 <li><strong>Auto-renewal (optional):</strong> if you turn it on at checkout, you authorise us, through Razorpay, to charge your card or UPI AutoPay mandate the plan’s price at the start of every period until you turn it off. You can turn it off at any time from your dashboard, or by cancelling the mandate in your UPI app or with your bank; no further charges are made and the plan stays active until the end of the period already paid for. If a renewal payment fails, auto-renewal may stop and the plan ends at the end of its period. We will tell you before we change the price of a plan that renews automatically, and the new price applies only from the next renewal after that notice.</li>
@@ -142,30 +163,30 @@
         </section>
 
         <section id="refunds" class="doc-section">
-            <h2>10. Refunds and cancellation</h2>
+            <h2>12. Refunds and cancellation</h2>
             <p>Our <a href="/refunds">Refund and Cancellation Policy</a> explains when refunds are available and how to request one. Nothing in these terms limits any refund rights you have under consumer protection law.</p>
         </section>
 
         <section id="free-features" class="doc-section">
-            <h2>11. Free features and trials</h2>
+            <h2>13. Free features and trials</h2>
             <p>The Editor (within its daily free words), the free tools and any free API requests{% if api_trial_requests %} (currently {{ api_trial_requests }} per account){% endif %} are offered free of charge, one account per person, to accounts with a confirmed email address. Bonus words, including those for inviting friends, are given when an invited account confirms its email address, are limited per account, have no cash value, and are not available for inviting yourself or for accounts created to collect them; we may remove bonus words obtained that way. We may change or end free features, bonus words or trials at any time.</p>
             <p>Share links you create are public to anyone who has the link until they expire or you delete them. Don’t share text you don’t have the right to publish.</p>
         </section>
 
         <section id="our-ip" class="doc-section">
-            <h2>12. Our intellectual property</h2>
+            <h2>14. Our intellectual property</h2>
             <p>The Service, including its software, design, text, logos and the {{ business_name }} name, belongs to us or our licensors and is protected by law. These terms give you a limited, personal, non-transferable right to use the Service as described here and nothing more. If you send us feedback or suggestions, we may use them without any obligation to you.</p>
         </section>
 
         <section id="third-parties" class="doc-section">
-            <h2>13. Third-party services</h2>
+            <h2>15. Third-party services</h2>
             <p>Some features rely on other companies’ services, such as Google or GitHub sign-in, Cloudflare Turnstile bot checks and Razorpay payments. Their own terms and privacy policies apply to your use of them, and we are not responsible for those services.</p>
         </section>
 
         <section id="termination" class="doc-section">
-            <h2>14. Suspension and termination</h2>
+            <h2>16. Suspension and termination</h2>
             <ul>
-                <li>You can stop using the Service at any time and ask us to delete your account.</li>
+                <li>You can stop using the Service at any time and delete your account from your dashboard (or ask us to).</li>
                 <li>We may suspend or close your account (which signs you out and stops your API keys), or revoke API keys, if you seriously or repeatedly break these terms, if the law requires it, or to protect the Service or other users. Where reasonable, we will tell you first and give you a chance to fix the problem.</li>
                 <li>If we close your account because you broke these terms, unused plan time, requests and top-up requests are not refunded. If we close it or stop the Service for any other reason, we will refund the unused part of any paid plan or top-up. Closing your account also turns off auto-renewal.</li>
                 <li>Sections that by their nature should continue, such as those on liability, indemnity and governing law, continue after termination.</li>
@@ -173,32 +194,32 @@
         </section>
 
         <section id="disclaimers" class="doc-section">
-            <h2>15. Disclaimers</h2>
+            <h2>17. Disclaimers</h2>
             <p>To the extent the law allows, the Service is provided “as is” and “as available”, without warranties of any kind, whether express or implied, including warranties of merchantability, fitness for a particular purpose, accuracy and non-infringement. We do not promise that the Service will be uninterrupted, error-free or secure, or that the Output will meet your needs.</p>
         </section>
 
         <section id="liability" class="doc-section">
-            <h2>16. Limitation of liability</h2>
+            <h2>18. Limitation of liability</h2>
             <p>To the extent the law allows, we are not liable for any indirect, incidental, special, consequential or punitive damages, or for lost profits, revenue, data or goodwill. Our total liability for all claims relating to the Service is limited to the greater of the amount you paid us in the three months before the claim arose and ₹1,000 (or US$15). These limits do not apply where the law does not allow them, such as for fraud or for liability that cannot be excluded.</p>
         </section>
 
         <section id="indemnity" class="doc-section">
-            <h2>17. Indemnity</h2>
+            <h2>19. Indemnity</h2>
             <p>You agree to compensate us for reasonable losses, costs and legal fees arising from your Input, your use of the Output, or your breach of these terms or the law, to the extent they are caused by you.</p>
         </section>
 
         <section id="changes" class="doc-section">
-            <h2>18. Changes to these terms</h2>
+            <h2>20. Changes to these terms</h2>
             <p>We may update these terms to reflect changes to the Service or the law. We will post the new version here with a new date and, for changes that materially affect your rights, notify account holders by email or on the Site at least 7 days before they take effect. If you continue to use the Service after that, the new terms apply; if you do not agree, you can stop using it and ask for your account to be deleted.</p>
         </section>
 
         <section id="law" class="doc-section">
-            <h2>19. Governing law and disputes</h2>
+            <h2>21. Governing law and disputes</h2>
             <p>These terms are governed by the laws of India. Before starting any formal proceedings, please contact us so we can try to resolve the issue informally. Subject to that, the courts {% if jurisdiction_city %}at {{ jurisdiction_city }}, India,{% else %}of India{% endif %} have exclusive jurisdiction. If you are a consumer living elsewhere, this does not take away protections or the right to bring proceedings that the law where you live gives you, including under India’s Consumer Protection Act, 2019.</p>
         </section>
 
         <section id="general" class="doc-section">
-            <h2>20. General</h2>
+            <h2>22. General</h2>
             <ul>
                 <li><strong>Entire agreement:</strong> these terms, with the policies they refer to, are the whole agreement between you and us about the Service.</li>
                 <li><strong>Severability:</strong> if any part is found unenforceable, the rest stays in force.</li>
@@ -210,7 +231,7 @@
         </section>
 
         <section id="contact" class="doc-section">
-            <h2>21. Contact us</h2>
+            <h2>23. Contact us</h2>
             <p>Questions about these terms, or complaints about the Service, go to us or our Grievance Officer:</p>
             {% include '_legal_contact.html' %}
         </section>

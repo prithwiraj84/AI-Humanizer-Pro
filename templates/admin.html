@@ -52,6 +52,9 @@
         <div class="segmented" id="adminTabs" role="tablist" aria-label="Admin sections">
             <input type="radio" name="tab" id="tab-users" value="users" checked><label for="tab-users">Users</label>
             <input type="radio" name="tab" id="tab-payments" value="payments"><label for="tab-payments">Payments</label>
+            <input type="radio" name="tab" id="tab-support" value="support"><label for="tab-support">Support <span class="count-badge" id="supportBadge" hidden>0</span></label>
+            <input type="radio" name="tab" id="tab-plans" value="plans"><label for="tab-plans">Plans</label>
+            <input type="radio" name="tab" id="tab-students" value="students"><label for="tab-students">Students</label>
             <input type="radio" name="tab" id="tab-coupons" value="coupons"><label for="tab-coupons">Coupons</label>
             <input type="radio" name="tab" id="tab-ratings" value="ratings"><label for="tab-ratings">Ratings</label>
             <input type="radio" name="tab" id="tab-email" value="email"><label for="tab-email">Email</label>
@@ -96,6 +99,61 @@
         </div>
     </section>
 
+    <!-- SUPPORT -->
+    <section class="admin-panel" id="panel-support" hidden>
+        <div class="support-layout admin-support">
+            <div class="card support-list-card">
+                <div class="card-head card-head-wrap">
+                    <div class="card-title">{{ icon('message') }}Conversations</div>
+                    <select class="input input-sm" id="supportStatus" aria-label="Show">
+                        <option value="open">Waiting for us</option>
+                        <option value="answered">Answered</option>
+                        <option value="closed">Closed</option>
+                        <option value="all">All</option>
+                    </select>
+                </div>
+                <ul class="support-list" id="adminThreadList"></ul>
+            </div>
+            <div class="card support-thread" id="adminThread">
+                <div class="output-empty"><span class="empty-art">{{ icon('message', 'icon-lg') }}</span><div><strong>No conversation open</strong>Pick one on the left.</div></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- PLANS -->
+    <section class="admin-panel" id="panel-plans" hidden>
+        <div class="card">
+            <div class="card-head"><div class="card-title">{{ icon('pen') }}Editor Pro prices</div><span class="hint" id="plansHint"></span></div>
+            <div class="card-body">
+                <p class="side-desc">Unlimited editor words and higher checker limits, sold separately from API plans. Set a monthly price for each region; yearly costs 10 months. Leave a region empty to not sell Editor Pro there. Students get it free either way.</p>
+            </div>
+            <div id="planPrices"></div>
+        </div>
+    </section>
+
+    <!-- STUDENTS -->
+    <section class="admin-panel" id="panel-students" hidden>
+        <div class="card">
+            <div class="card-head"><div class="card-title">{{ icon('graduation') }}Student plans</div><span class="hint" id="studentsHint"></span></div>
+            <div id="studentList"></div>
+        </div>
+        <div class="card">
+            <div class="card-head"><div class="card-title">{{ icon('globe') }}School email domains</div></div>
+            <form class="card-body student-domains" id="domainsForm" novalidate>
+                <p class="side-desc">Domains ending in .edu, .edu.xx and .ac.xx count automatically, as do the universities on the built-in list (<span id="knownDomains">…</span> domains). Free-mail providers and a bare .ac never count.</p>
+                <div class="field">
+                    <label class="label" for="domAllowed">Also allow <span class="muted">(comma or line separated)</span></label>
+                    <textarea class="input mono" id="domAllowed" rows="3" placeholder="school.org, college.example"></textarea>
+                </div>
+                <div class="field">
+                    <label class="label" for="domBlocked">Block <span class="muted">(even if they'd otherwise count)</span></label>
+                    <textarea class="input mono" id="domBlocked" rows="3" placeholder="alumni.example.edu"></textarea>
+                </div>
+                <button class="btn btn-secondary" type="submit">Save domains</button>
+            </form>
+        </div>
+    </section>
+
     <!-- COUPONS -->
     <section class="admin-panel" id="panel-coupons" hidden>
         <div class="card">
@@ -119,7 +177,7 @@
                 </div>
                 <div class="field field-wide">
                     <label class="label" for="cApplies">Applies to <span class="muted">(optional, comma-separated)</span></label>
-                    <input class="input mono" id="cApplies" placeholder="Everything · or e.g. plans, yearly, topup, pro, pro_yearly">
+                    <input class="input mono" id="cApplies" placeholder="All API products · or e.g. plans, yearly, topup, pro, editor">
                 </div>
                 <div class="field field-actions">
                     <button class="btn btn-primary" type="submit">Create coupon</button>
@@ -275,7 +333,7 @@
     initSegmented(document.getElementById('adminTabs'), (tab) => {
         document.querySelectorAll('.admin-panel').forEach(p => { p.hidden = p.id !== `panel-${tab}`; });
         ({ users: loadUsers, payments: loadPayments, coupons: loadCoupons, ratings: loadRatings, email: loadMail,
-           activity: loadActions })[tab]();
+           activity: loadActions, support: loadSupport, plans: loadPlans, students: loadStudents })[tab]();
     });
 
     // --- OVERVIEW ---
@@ -284,7 +342,10 @@
         document.getElementById('kUsers').textContent = o.users.toLocaleString();
         document.getElementById('kUsersFoot').textContent = `${o.verified.toLocaleString()} verified · ${o.signups_week.toLocaleString()} new this week`;
         document.getElementById('kPaying').textContent = o.paying.toLocaleString();
-        document.getElementById('kPayingFoot').textContent = `${o.autopay.toLocaleString()} on auto-renewal`;
+        document.getElementById('kPayingFoot').textContent = `${o.autopay.toLocaleString()} on auto-renewal · ${(o.editor_pro || 0).toLocaleString()} Editor Pro · ${(o.students || 0).toLocaleString()} students`;
+        const badge = document.getElementById('supportBadge');
+        badge.hidden = !o.support_open;
+        badge.textContent = o.support_open;
         document.getElementById('kRevenue').textContent = o.revenue_30d.length ? o.revenue_30d.map(r => r.total).join(' + ') : '—';
         document.getElementById('kRevenueFoot').textContent = o.revenue_30d.length
             ? `${o.revenue_30d.reduce((n, r) => n + r.payments, 0)} payments, after refunds` : 'No payments yet';
@@ -352,6 +413,7 @@
                         ${s ? `<div class="muted">${(s.requests_limit - s.requests_used).toLocaleString()} of ${s.requests_limit.toLocaleString()} plan requests left · ends ${escapeHtml(fmtDate(s.period_end))}</div>
                                <div class="muted">${s.credits.toLocaleString()} top-up requests</div>` : ''}
                         ${d.autopay.map(a => `<div class="muted">Auto-renewal: ${escapeHtml(a.product)} · ${escapeHtml(a.status)}</div>`).join('')}
+                        ${d.editor_plan ? `<div class="muted">${d.editor_plan.source === 'student' ? `Student plan (${escapeHtml(d.editor_plan.school_email || '')})` : `Editor Pro (${escapeHtml(d.editor_plan.source)})`} · ${d.editor_plan.active ? 'until' : 'ended'} ${escapeHtml(fmtDate(d.editor_plan.period_end))}</div>` : ''}
                     </div>
                     <div class="admin-action">
                         <label class="label" for="grantProduct">Grant without payment</label>
@@ -654,12 +716,147 @@
     }
 
     // --- MODALS ---
+    // --- SUPPORT ---
+    let adminThreadId = null;
+    async function loadSupport() {
+        try {
+            const status = document.getElementById('supportStatus').value;
+            const { threads, counts } = await api(`/admin/api/support?status=${encodeURIComponent(status)}`);
+            const badge = document.getElementById('supportBadge');
+            badge.hidden = !counts.open; badge.textContent = counts.open || 0;
+            document.getElementById('adminThreadList').innerHTML = threads.length ? threads.map(t => `
+                <li><button type="button" class="support-item ${t.id === adminThreadId ? 'is-active' : ''}" data-id="${t.id}">
+                    <span class="support-item-top"><strong>${escapeHtml(t.subject)}</strong>${t.unread ? '<span class="unread-dot" aria-label="Unread"></span>' : ''}</span>
+                    <span class="muted">${escapeHtml(t.name || t.email)}${t.user_id ? '' : ' · guest'} · ${escapeHtml(fmtTime(t.updated_at))}</span>
+                </button></li>`).join('') : '<li class="muted support-none">Nothing here.</li>';
+        } catch (e) { toast(e.message, 'error'); }
+    }
+    async function openAdminThread(id) {
+        try {
+            const { thread: t, messages } = await api(`/admin/api/support/${id}`);
+            adminThreadId = id;
+            const pane = document.getElementById('adminThread');
+            pane.innerHTML = `
+                <div class="support-thread-head admin-thread-head">
+                    <div>
+                        <div class="stat-title">${escapeHtml(t.subject)}</div>
+                        <div class="muted support-meta">${escapeHtml(t.category_label)} · ${escapeHtml(t.name ? `${t.name} <${t.email}>` : t.email)}
+                            ${t.user_id ? `· <a href="#" onclick="document.getElementById('tab-users').click(); openUser(${Number(t.user_id)}); return false;">account #${Number(t.user_id)}</a>` : '· not signed in'}</div>
+                    </div>
+                    <div class="admin-thread-actions">
+                        ${t.status === 'closed'
+                            ? `<button class="btn btn-secondary btn-sm" type="button" onclick="setThreadStatus(${t.id}, 'open')">Reopen</button>`
+                            : `<button class="btn btn-secondary btn-sm" type="button" onclick="setThreadStatus(${t.id}, 'closed')">Close</button>`}
+                    </div>
+                </div>
+                <div class="support-messages" id="adminMessages">${messages.map(m => `
+                    <div class="support-msg ${m.author === 'staff' ? 'is-user' : 'is-staff'}">
+                        <div class="support-msg-head"><strong>${m.author === 'staff' ? escapeHtml(m.admin || 'Staff') : escapeHtml(t.name || t.email)}</strong><span class="muted">${escapeHtml(fmtTime(m.created_at))}</span></div>
+                        <div class="support-msg-body">${escapeHtml(m.body)}</div>
+                    </div>`).join('')}</div>
+                <form class="support-reply" id="adminReply">
+                    <textarea class="input" id="adminReplyText" rows="4" placeholder="Reply to ${escapeHtml(t.email)}… (emailed to them)" aria-label="Reply" required></textarea>
+                    <button class="btn btn-primary" type="submit">${icon('arrow-right')}<span>Send</span></button>
+                </form>`;
+            const msgs = document.getElementById('adminMessages');
+            msgs.scrollTop = msgs.scrollHeight;
+            document.getElementById('adminReply').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const btn = e.target.querySelector('button');
+                btn.disabled = true;
+                try {
+                    const r = await api(`/admin/api/support/${id}/reply`, { message: document.getElementById('adminReplyText').value });
+                    toast(r.message, r.emailed ? 'success' : 'error');
+                    openAdminThread(id);
+                    loadSupport();
+                } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+            });
+            loadSupport();
+        } catch (e) { toast(e.message, 'error'); }
+    }
+    async function setThreadStatus(id, status) {
+        try { await api(`/admin/api/support/${id}/status`, { status }); openAdminThread(id); } catch (e) { toast(e.message, 'error'); }
+    }
+    document.getElementById('adminThreadList').addEventListener('click', (e) => {
+        const b = e.target.closest('.support-item');
+        if (b) openAdminThread(Number(b.dataset.id));
+    });
+    document.getElementById('supportStatus').addEventListener('change', loadSupport);
+
+    // --- PLANS: EDITOR PRO PRICES ---
+    async function loadPlans() {
+        try {
+            const p = await api('/admin/api/plans');
+            document.getElementById('plansHint').textContent = p.on_sale ? 'On sale' : 'Not on sale anywhere yet';
+            document.getElementById('planPrices').innerHTML = table(['Region', 'Monthly price', 'Yearly', 'API Pro (for comparison)', ''], p.tiers.map(t => `
+                <tr>
+                    <td><span class="cell-strong">${escapeHtml(t.label)}</span><div class="muted cell-sub">${escapeHtml(t.currency)}</div></td>
+                    <td><input class="input input-sm" type="number" min="1" step="0.01" id="price-${escapeHtml(t.tier)}" value="${escapeHtml(t.monthly)}" placeholder="Not sold" aria-label="Monthly price for ${escapeHtml(t.label)}"></td>
+                    <td class="muted">${escapeHtml(t.yearly_price || '—')}</td>
+                    <td class="muted">${escapeHtml(t.api_pro_price)}</td>
+                    <td class="cell-actions"><button class="btn btn-secondary btn-sm" type="button" onclick="savePrice('${escapeHtml(t.tier)}', this)">Save</button></td>
+                </tr>`), '');
+        } catch (e) { toast(e.message, 'error'); }
+    }
+    async function savePrice(tier, button) {
+        button.disabled = true;
+        try {
+            const r = await api('/admin/api/plans', { tier, monthly: document.getElementById(`price-${tier}`).value.trim() });
+            toast(r.message);
+            loadPlans();
+        } catch (e) { toast(e.message, 'error'); } finally { button.disabled = false; }
+    }
+
+    // --- STUDENTS ---
+    async function loadStudents() {
+        try {
+            const d = await api('/admin/api/students');
+            const active = d.students.filter(s => s.active).length;
+            document.getElementById('studentsHint').textContent = `${active.toLocaleString()} active`;
+            document.getElementById('knownDomains').textContent = d.known_domains.toLocaleString();
+            document.getElementById('domAllowed').value = d.allowed.join(', ');
+            document.getElementById('domBlocked').value = d.blocked.join(', ');
+            document.getElementById('studentList').innerHTML = table(['Account', 'School email', 'Verified', 'Until', ''], d.students.map(s => `
+                <tr>
+                    <td><a href="#" onclick="document.getElementById('tab-users').click(); openUser(${Number(s.user_id)}); return false;" class="cell-strong">${escapeHtml(s.username)}</a><div class="muted cell-sub">${escapeHtml(s.email)}</div></td>
+                    <td class="mono">${escapeHtml(s.school_email || '—')}</td>
+                    <td class="muted">${escapeHtml(fmtDate(s.verified_at))}</td>
+                    <td>${escapeHtml(fmtDate(s.period_end))} ${s.active ? '<span class="pill pill-success">Active</span>' : '<span class="pill pill-neutral">Ended</span>'}</td>
+                    <td class="cell-actions">${s.active ? `<button class="btn btn-danger btn-sm" type="button" onclick="revokeStudent(${Number(s.user_id)}, this)">End</button>` : ''}</td>
+                </tr>`), 'No student plans yet.');
+        } catch (e) { toast(e.message, 'error'); }
+    }
+    async function revokeStudent(userId, button) {
+        if (!confirm('End this student plan now? The account goes back to the free daily words.')) return;
+        button.disabled = true;
+        try { toast((await api(`/admin/api/students/${userId}/revoke`, {})).message); loadStudents(); }
+        catch (e) { toast(e.message, 'error'); button.disabled = false; }
+    }
+    document.getElementById('domainsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+            const r = await api('/admin/api/students/domains', { allowed: document.getElementById('domAllowed').value, blocked: document.getElementById('domBlocked').value });
+            toast(r.message);
+            loadStudents();
+        } catch (err) { toast(err.message, 'error'); }
+    });
+
     function openModal(id) { document.getElementById(id).classList.add('active'); }
     function closeModal(id) { document.getElementById(id).classList.remove('active'); }
     document.querySelectorAll('.modal').forEach(modal => modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(modal.id); }));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.modal.active').forEach(m => closeModal(m.id)); });
 
     loadOverview().catch(e => toast(e.message, 'error'));
-    loadUsers();
+    const startParams = new URLSearchParams(location.search);
+    const startTab = startParams.get('tab');
+    if (startTab && document.getElementById(`tab-${startTab}`)) {
+        document.getElementById(`tab-${startTab}`).click();
+        if (startTab === 'support' && Number(startParams.get('thread'))) {
+            document.getElementById('supportStatus').value = 'all';
+            openAdminThread(Number(startParams.get('thread')));
+        }
+    } else {
+        loadUsers();
+    }
 </script>
 {% endblock %}

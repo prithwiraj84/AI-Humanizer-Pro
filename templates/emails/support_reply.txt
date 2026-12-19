@@ -1,0 +1,7 @@
+Re: {{ subject_line }}
+
+Hi{% if name %} {{ name }}{% endif %}, here's our reply:
+
+{{ message }}
+
+Reply here: {{ thread_url }}

@@ -1,0 +1,206 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% set active_page = 'support' %}
+
+{% block title %}Support · AI Humanizer{% endblock %}
+{% block description %}Message the {{ business_name }} team and read our replies.{% endblock %}
+{% block body_class %}app{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+
+{% block body %}
+{% include '_nav.html' %}
+
+<main class="container page">
+    <header class="page-head">
+        <div class="reveal">
+            <span class="eyebrow">Support</span>
+            <h1 class="display">{% if guest %}Your <em>conversation</em>{% else %}Messages{% endif %}</h1>
+            <p class="lede">{% if guest %}Your conversation with the {{ business_name }} team. Replies also arrive by email.{% else %}Ask us anything about your account, payments, the API or the tools. We usually reply within a working day, here and by email.{% endif %}</p>
+        </div>
+        {% if not guest %}
+        <div class="reveal"><button type="button" class="btn btn-primary" id="newBtn">{{ icon('plus') }}<span>New message</span></button></div>
+        {% endif %}
+    </header>
+
+    {% if guest %}
+    <section class="card support-thread support-thread-guest">
+        <div class="support-thread-head">
+            <div>
+                <div class="stat-title">{{ guest.thread.subject }}</div>
+                <div class="muted support-meta">{{ guest.thread.category_label }} · <span class="pill {{ 'pill-success' if guest.thread.status == 'answered' else 'pill-neutral' }}">{{ guest.thread.status | capitalize }}</span></div>
+            </div>
+        </div>
+        <div class="support-messages" id="messages"></div>
+        <form class="support-reply" id="replyForm">
+            <textarea class="input" id="replyText" rows="3" maxlength="{{ max_message }}" placeholder="Write a reply…" aria-label="Your reply" required></textarea>
+            <button class="btn btn-primary" type="submit">{{ icon('arrow-right') }}<span>Send</span></button>
+        </form>
+    </section>
+    {% else %}
+    <section class="support-layout">
+        <aside class="card support-list-card">
+            <div class="pane-head"><span class="pane-title"><span class="dot"></span>Conversations</span></div>
+            <ul class="support-list" id="threadList"><li class="muted">Loading…</li></ul>
+        </aside>
+
+        <section class="card support-thread" id="threadPane">
+            <div class="output-empty" id="threadEmpty">
+                <span class="empty-art">{{ icon('message', 'icon-lg') }}</span>
+                <div><strong>No conversation open</strong>Pick one on the left, or send us a new message.</div>
+            </div>
+            <div id="threadView" hidden>
+                <div class="support-thread-head">
+                    <div>
+                        <div class="stat-title" id="threadSubject"></div>
+                        <div class="muted support-meta" id="threadMeta"></div>
+                    </div>
+                </div>
+                <div class="support-messages" id="messages"></div>
+                <form class="support-reply" id="replyForm">
+                    <textarea class="input" id="replyText" rows="3" maxlength="{{ max_message }}" placeholder="Write a reply…" aria-label="Your reply" required></textarea>
+                    <button class="btn btn-primary" type="submit">{{ icon('arrow-right') }}<span>Send</span></button>
+                </form>
+            </div>
+            <form class="support-new" id="newForm" hidden>
+                <div class="stat-title">New message</div>
+                <div class="field">
+                    <label for="newCategory">Topic</label>
+                    <select class="input" id="newCategory">
+                        {% for key, label in categories.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="newSubject">Subject</label>
+                    <input class="input" id="newSubject" maxlength="150" required placeholder="In a few words">
+                </div>
+                <div class="field">
+                    <label for="newMessage">Message</label>
+                    <textarea class="input" id="newMessage" rows="7" maxlength="{{ max_message }}" required placeholder="What happened, and what did you expect? Payment questions: include the payment's date or invoice number."></textarea>
+                    <span class="hint-text">Never send passwords or card numbers. Up to {{ '{:,}'.format(max_message) }} characters.</span>
+                </div>
+                <div class="support-new-actions">
+                    <button type="button" class="btn btn-ghost" id="newCancel">Cancel</button>
+                    <button type="submit" class="btn btn-primary">{{ icon('arrow-right') }}<span>Send message</span></button>
+                </div>
+            </form>
+        </section>
+    </section>
+    {% endif %}
+</main>
+
+{% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const GUEST = {{ guest | tojson }};
+    const messagesEl = document.getElementById('messages');
+    const fmt = (ts) => parseUtc(ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    function renderMessages(messages) {
+        messagesEl.innerHTML = messages.map(m => `
+            <div class="support-msg ${m.author === 'staff' ? 'is-staff' : 'is-user'}">
+                <div class="support-msg-head"><strong>${m.author === 'staff' ? 'Support team' : 'You'}</strong><span class="muted">${fmt(m.created_at)}</span></div>
+                <div class="support-msg-body">${escapeHtml(m.body)}</div>
+            </div>`).join('');
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+    async function post(url, body) {
+        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+        return data;
+    }
+
+    if (GUEST) {
+        renderMessages(GUEST.messages);
+        document.getElementById('replyForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const field = document.getElementById('replyText');
+            const btn = e.target.querySelector('button');
+            btn.disabled = true;
+            try {
+                const data = await post(`/api/support/guest/${encodeURIComponent(GUEST.token)}/reply`, { message: field.value });
+                field.value = '';
+                renderMessages(data.messages);
+                toast('Reply sent.');
+            } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
+        });
+    } else {
+        const list = document.getElementById('threadList');
+        let threads = [], openId = null;
+        const STATUS = { open: ['Waiting for us', 'pill-neutral'], answered: ['Answered', 'pill-success'], closed: ['Closed', 'pill-neutral'] };
+
+        async function loadThreads(select = null) {
+            const response = await fetch('/api/support/threads', { cache: 'no-store' });
+            const data = await response.json().catch(() => ({ threads: [] }));
+            threads = data.threads || [];
+            list.innerHTML = threads.length ? threads.map(t => `
+                <li><button type="button" class="support-item ${t.id === openId ? 'is-active' : ''}" data-id="${t.id}">
+                    <span class="support-item-top"><strong>${escapeHtml(t.subject)}</strong>${t.unread ? '<span class="unread-dot" aria-label="New reply"></span>' : ''}</span>
+                    <span class="muted">${escapeHtml(STATUS[t.status][0])} · ${fmt(t.updated_at)}</span>
+                </button></li>`).join('') : '<li class="muted support-none">No conversations yet.</li>';
+            if (select) openThread(select);
+            else if (!threads.length) showNew();
+        }
+        async function openThread(id) {
+            const response = await fetch(`/api/support/threads/${id}`, { cache: 'no-store' });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) { toast(data.error || "Couldn't open the conversation.", 'error'); return; }
+            openId = id;
+            document.getElementById('newForm').hidden = true;
+            document.getElementById('threadEmpty').hidden = true;
+            document.getElementById('threadView').hidden = false;
+            document.getElementById('threadSubject').textContent = data.thread.subject;
+            const [label, cls] = STATUS[data.thread.status];
+            document.getElementById('threadMeta').innerHTML = `${escapeHtml(data.thread.category_label)} · <span class="pill ${cls}">${label}</span>`;
+            renderMessages(data.messages);
+            list.querySelectorAll('.support-item').forEach(b => b.classList.toggle('is-active', Number(b.dataset.id) === id));
+            const item = list.querySelector(`.support-item[data-id="${id}"] .unread-dot`);
+            if (item) item.remove();
+        }
+        function showNew() {
+            openId = null;
+            document.getElementById('threadEmpty').hidden = true;
+            document.getElementById('threadView').hidden = true;
+            document.getElementById('newForm').hidden = false;
+            list.querySelectorAll('.support-item').forEach(b => b.classList.remove('is-active'));
+            document.getElementById('newSubject').focus();
+        }
+        list.addEventListener('click', (e) => { const b = e.target.closest('.support-item'); if (b) openThread(Number(b.dataset.id)); });
+        document.getElementById('newBtn').addEventListener('click', showNew);
+        document.getElementById('newCancel').addEventListener('click', () => {
+            document.getElementById('newForm').hidden = true;
+            document.getElementById('threadEmpty').hidden = false;
+        });
+        document.getElementById('newForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = e.target.querySelector('[type="submit"]');
+            btn.disabled = true;
+            try {
+                const data = await post('/api/support/threads', {
+                    category: document.getElementById('newCategory').value,
+                    subject: document.getElementById('newSubject').value,
+                    message: document.getElementById('newMessage').value,
+                });
+                e.target.reset();
+                toast(data.message);
+                loadThreads(data.thread.id);
+            } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
+        });
+        document.getElementById('replyForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const field = document.getElementById('replyText');
+            const btn = e.target.querySelector('button');
+            btn.disabled = true;
+            try {
+                const data = await post(`/api/support/threads/${openId}/reply`, { message: field.value });
+                field.value = '';
+                renderMessages(data.messages);
+                loadThreads();
+            } catch (err) { toast(err.message, 'error'); } finally { btn.disabled = false; }
+        });
+        const wanted = Number(new URLSearchParams(location.search).get('t')) || null;
+        loadThreads(wanted);
+    }
+</script>
+{% endblock %}
