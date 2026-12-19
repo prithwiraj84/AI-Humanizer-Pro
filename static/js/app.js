@@ -37,7 +37,7 @@ function countUp(el, to, { decimals = 0, suffix = '', duration = 900 } = {}) {
     const step = (now) => {
         const t = prefersReducedMotion() ? 1 : Math.min(1, (now - start) / duration);
         const eased = 1 - Math.pow(1 - t, 3);
-        el.textContent = (from + (to - from) * eased).toFixed(decimals) + suffix;
+        el.textContent = (from + (to - from) * eased).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + suffix;
         if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -371,3 +371,141 @@ function initSegmented(control, onChange) {
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
 })();
+
+// ==========================================
+//   MENUS: "Free tools", the account menu and the phone menu
+// ==========================================
+
+function closeMenus(except = null) {
+    document.querySelectorAll('[data-menu]').forEach(menu => {
+        if (menu === except) return;
+        const button = menu.querySelector('[data-menu-button]');
+        const panel = menu.querySelector('[data-menu-panel]');
+        if (panel && !panel.hidden) {
+            panel.hidden = true;
+            button.setAttribute('aria-expanded', 'false');
+        }
+    });
+}
+
+(() => {
+    document.querySelectorAll('[data-menu]').forEach(menu => {
+        const button = menu.querySelector('[data-menu-button]');
+        const panel = menu.querySelector('[data-menu-panel]');
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const open = panel.hidden;
+            closeMenus(menu);
+            panel.hidden = !open;
+            button.setAttribute('aria-expanded', String(open));
+            if (open) {
+                menu.dispatchEvent(new CustomEvent('menu:open'));
+                const first = panel.querySelector('a, button:not([hidden])');
+                if (first && e.detail === 0) first.focus();   // keyboard: into the menu
+            }
+        });
+        panel.addEventListener('keydown', (e) => {
+            const items = [...panel.querySelectorAll('a, button:not([hidden])')];
+            const i = items.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+            if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+        });
+    });
+    document.addEventListener('click', (e) => { if (!e.target.closest('[data-menu]')) closeMenus(); });
+
+    const sheet = document.getElementById('navSheet');
+    const burger = document.querySelector('[data-sheet-open]');
+    const setSheet = (open) => {
+        if (!sheet) return;
+        sheet.hidden = !open;
+        burger.setAttribute('aria-expanded', String(open));
+        burger.innerHTML = icon(open ? 'x' : 'menu');
+        document.body.classList.toggle('sheet-open', open);
+    };
+    if (burger) burger.addEventListener('click', () => setSheet(sheet.hidden));
+    window.addEventListener('resize', () => { if (window.innerWidth > 860) setSheet(false); });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const open = document.querySelector('[data-menu] [data-menu-panel]:not([hidden])');
+        if (open) {
+            closeMenus();
+            open.closest('[data-menu]').querySelector('[data-menu-button]').focus();
+        }
+        if (sheet && !sheet.hidden) setSheet(false);
+    });
+
+    // Account menu: words left, read when it opens
+    const wordsLeft = document.querySelector('[data-words-left]');
+    if (wordsLeft) {
+        wordsLeft.closest('[data-menu]').addEventListener('menu:open', async () => {
+            try {
+                const response = await fetch('/api/editor/quota');
+                if (!response.ok) throw new Error();
+                wordsLeft.textContent = quotaLine(await response.json());
+            } catch { wordsLeft.textContent = ''; }
+        });
+    }
+})();
+
+// "4,200 words left today · 2,000 bonus" for the editor's allowance (engage.allowance on the server)
+function quotaLine(q) {
+    if (!q || q.unlimited) return 'Unlimited words';
+    const bonus = q.bonus ? ` · ${q.bonus.toLocaleString()} bonus` : '';
+    return `${q.daily_left.toLocaleString()} of ${q.daily_limit.toLocaleString()} words left today${bonus}`;
+}
+
+// ==========================================
+//   INSTALLABLE APP (service worker + install button)
+// ==========================================
+
+let installPrompt = null;
+
+(() => {
+    // Service workers need HTTPS (or localhost); the worker keeps an offline page and the app shell
+    const secure = location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+    if ('serviceWorker' in navigator && secure) {
+        window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    }
+    const buttons = () => document.querySelectorAll('[data-install]');
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        installPrompt = e;
+        buttons().forEach(b => { b.hidden = false; });
+    });
+    window.addEventListener('appinstalled', () => {
+        installPrompt = null;
+        buttons().forEach(b => { b.hidden = true; });
+        toast('Installed. Open AI Humanizer from your home screen or app list.');
+    });
+    document.addEventListener('click', async (e) => {
+        const button = e.target.closest('[data-install]');
+        if (!button || !installPrompt) return;
+        closeMenus();
+        installPrompt.prompt();
+        const { outcome } = await installPrompt.userChoice.catch(() => ({}));
+        if (outcome === 'accepted') buttons().forEach(b => { b.hidden = true; });
+        installPrompt = null;
+    });
+})();
+
+// ==========================================
+//   BROWSER NOTIFICATIONS (opt-in, for long rewrites)
+// ==========================================
+
+const notifySupported = () => 'Notification' in window;
+
+async function askNotifyPermission() {
+    if (!notifySupported()) return 'unsupported';
+    if (Notification.permission !== 'default') return Notification.permission;
+    try { return await Notification.requestPermission(); } catch { return 'denied'; }
+}
+
+// Shown only while the tab is in the background; clicking it brings the tab back
+function notify(title, body) {
+    if (!notifySupported() || Notification.permission !== 'granted' || document.visibilityState === 'visible') return;
+    try {
+        const n = new Notification(title, { body, icon: '/static/img/icon-192.png', tag: 'humanizer-result' });
+        n.onclick = () => { window.focus(); n.close(); };
+    } catch { /* some mobile browsers only allow notifications from the service worker */ }
+}

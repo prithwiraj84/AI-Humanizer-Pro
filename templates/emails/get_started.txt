@@ -1,0 +1,15 @@
+Your first rewrite takes 10 seconds
+
+Hi {{ username }}, your account is ready but you haven't tried the editor yet.
+
+1. Paste a paragraph you wrote with an AI tool.
+2. Pick a tone: Standard, Professional, Casual, Academic or Mixed.
+3. Read the result side by side with your text and copy what you like.
+{% if daily_words and daily_words != '0' %}
+You get {{ daily_words }} free words every day.
+{% endif %}
+Open the editor: {{ editor_url }}
+
+Not ready to rewrite? The free AI phrase checker shows which phrases sound machine-written: {{ checker_url }}
+
+We only send this once.

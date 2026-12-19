@@ -12,188 +12,304 @@
 <main class="container page">
     <header class="page-head">
         <div class="reveal">
-            <span class="eyebrow">Developer</span>
+            <span class="eyebrow">Your account</span>
             <h1 class="display">Dashboard</h1>
-            <p class="lede">Manage your API keys and keep an eye on how they're being used.</p>
+            <p class="lede">Your writing at a glance: words humanized, time saved, invites, share links, and your API keys and billing.</p>
         </div>
-        <button class="btn btn-primary reveal" style="--d: 1" type="button" onclick="openCreateKeyModal()">
-            {{ icon('plus') }}<span>Create API key</span>
-        </button>
+        <a class="btn btn-primary reveal" style="--d: 1" href="/editor">{{ icon('pen') }}<span>Open editor</span></a>
     </header>
 
-    <div class="callout callout-warning verify-banner" id="verifyBanner" hidden>
-        {{ icon('mail') }}
-        <span>Confirm your email address to create API keys and buy plans. We sent a link to <strong id="verifyEmail"></strong>.</span>
-        <button class="btn btn-secondary btn-sm" type="button" id="resendBtn" onclick="resendVerification(this)">Resend link</button>
+    <div class="dash-tabs reveal" style="--d: 2">
+        <div class="segmented" id="dashTabs" role="tablist" aria-label="Dashboard sections">
+            <input type="radio" name="dashtab" id="tab-overview" value="overview" checked><label for="tab-overview">Overview</label>
+            <input type="radio" name="dashtab" id="tab-api" value="api"><label for="tab-api">API</label>
+            <input type="radio" name="dashtab" id="tab-billing" value="billing"><label for="tab-billing">Billing</label>
+            <span class="segmented-thumb" aria-hidden="true"></span>
+        </div>
     </div>
 
-    <section class="kpi-grid">
-        <div class="card kpi reveal" style="--d: 1">
-            <div class="kpi-head">Total requests<span class="kpi-icon">{{ icon('activity') }}</span></div>
-            <div class="kpi-value" id="totalRequests">0</div>
-            <div class="kpi-foot">All time, across your keys</div>
+    <!-- OVERVIEW -->
+    <section class="dash-panel" id="panel-overview">
+        <div class="kpi-grid">
+            <div class="card kpi reveal" style="--d: 3">
+                <div class="kpi-head">Words this week<span class="kpi-icon">{{ icon('pen') }}</span></div>
+                <div class="kpi-value" id="kWeek">0</div>
+                <div class="kpi-foot" id="kWeekFoot">Last 7 days</div>
+            </div>
+            <div class="card kpi reveal" style="--d: 4">
+                <div class="kpi-head">Time saved<span class="kpi-icon">{{ icon('clock') }}</span></div>
+                <div class="kpi-value" id="kSaved">0<small>min</small></div>
+                <div class="kpi-foot" id="kSavedFoot">Estimate, against rewriting by hand</div>
+            </div>
+            <div class="card kpi reveal" style="--d: 5">
+                <div class="kpi-head">Words humanized<span class="kpi-icon">{{ icon('sparkle') }}</span></div>
+                <div class="kpi-value" id="kTotal">0</div>
+                <div class="kpi-foot" id="kTotalFoot">All time</div>
+            </div>
+            <div class="card kpi reveal" style="--d: 6">
+                <div class="kpi-head">Most-used tone<span class="kpi-icon">{{ icon('sliders') }}</span></div>
+                <div class="kpi-value kpi-value-sm" id="kTone">—</div>
+                <div class="kpi-foot" id="kToneFoot">&nbsp;</div>
+            </div>
         </div>
-        <div class="card kpi reveal" style="--d: 2">
-            <div class="kpi-head">Success rate<span class="kpi-icon">{{ icon('check-circle') }}</span></div>
-            <div class="kpi-value" id="successRate">—</div>
-            <div class="kpi-foot" id="successFoot">No requests yet</div>
-        </div>
-        <div class="card kpi reveal" style="--d: 3">
-            <div class="kpi-head">Avg latency<span class="kpi-icon">{{ icon('gauge') }}</span></div>
-            <div class="kpi-value"><span id="avgLatency">0</span><small>ms</small></div>
-            <div class="kpi-foot">Server processing time</div>
-        </div>
-        <div class="card kpi reveal" style="--d: 4">
-            <div class="kpi-head">Active keys<span class="kpi-icon">{{ icon('key') }}</span></div>
-            <div class="kpi-value" id="keyCount">0</div>
-            <div class="kpi-foot">Revoked keys aren't counted</div>
+
+        <div class="dash-grid">
+            <div class="dash-main">
+                <section class="card reveal" style="--d: 7">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('trending') }}Words per day</div>
+                        <span class="hint" id="streak"></span>
+                    </div>
+                    <div class="card-body">
+                        <div class="word-chart" id="wordChart" role="img" aria-label="Words humanized per day, last 14 days"></div>
+                        <div class="empty chart-empty" id="wordChartEmpty" hidden>
+                            <span class="empty-art">{{ icon('pen', 'icon-lg') }}</span>
+                            <div class="empty-title">Nothing humanized yet</div>
+                            <div class="empty-desc">Your words per day show up here after your first rewrite.</div>
+                            <a class="btn btn-secondary btn-sm" href="/editor">{{ icon('pen') }}<span>Open the editor</span></a>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card reveal" style="--d: 8">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('link') }}Share links <span class="count-badge" id="shareBadge">0</span></div>
+                        <span class="hint">Links work for 30 days</span>
+                    </div>
+                    <div id="sharesContainer"></div>
+                </section>
+            </div>
+
+            <aside class="dash-side">
+                <section class="card reveal" style="--d: 7">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('gauge') }}Words left today</div>
+                    </div>
+                    <div class="card-body" id="quotaCard">
+                        <div class="skeleton-line" style="width: 60%"></div>
+                    </div>
+                </section>
+
+                <section class="card invite-card reveal" style="--d: 8" id="invite">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('gift') }}Invite friends</div>
+                    </div>
+                    <div class="card-body">
+                        <p class="side-desc">When a friend signs up with your link and confirms their email, you get
+                            <strong><span id="invYou">{{ '{:,}'.format(referrer_bonus_words) }}</span> bonus words</strong> and they get
+                            <strong><span id="invFriend">{{ '{:,}'.format(referred_bonus_words) }}</span></strong>. Bonus words never expire.</p>
+                        <div class="input-wrap">
+                            <input class="input mono has-action input-sm-text" type="text" id="referralLink" readonly aria-label="Your invite link" placeholder="Loading…">
+                            <button class="icon-btn input-action" type="button" title="Copy link" onclick="copyText(document.getElementById('referralLink').value, this)">{{ icon('copy') }}</button>
+                        </div>
+                        <div class="invite-actions" id="inviteActions"></div>
+                        <dl class="ref-stats">
+                            <div><dt>Signed up</dt><dd id="refJoined">0</dd></div>
+                            <div><dt>Confirmed</dt><dd id="refVerified">0</dd></div>
+                            <div><dt>Words earned</dt><dd id="refWords">0</dd></div>
+                        </dl>
+                        <p class="hint-text" id="refApi"></p>
+                    </div>
+                </section>
+
+                <section class="card reveal" style="--d: 9" id="installCard">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('phone') }}Use it like an app</div>
+                    </div>
+                    <div class="card-body">
+                        <p class="side-desc">Install AI Humanizer to open it from your home screen or app list, in its own window.</p>
+                        <button class="btn btn-secondary btn-block" type="button" data-install hidden>{{ icon('download') }}<span>Install app</span></button>
+                        <p class="hint-text" id="installHint">On iPhone or iPad: tap Share, then “Add to Home Screen”. In Chrome or Edge: use the install icon in the address bar.</p>
+                    </div>
+                </section>
+            </aside>
         </div>
     </section>
 
-    <div class="dash-grid">
-        <div class="dash-main">
-            <section class="card reveal" style="--d: 5">
-                <div class="card-head">
-                    <div class="card-title">{{ icon('card') }}API plan</div>
-                    <a class="btn btn-secondary btn-sm" href="/pricing">{{ icon('tag') }}<span id="planCta">See plans</span></a>
-                </div>
-                <div class="card-body" id="planContainer">
-                    <div class="usage">
-                        <div class="skeleton-line" style="width: 40%"></div>
-                        <div class="skeleton-line" style="width: 100%"></div>
-                    </div>
-                </div>
-            </section>
-
-            <section class="card reveal" style="--d: 5">
-                <div class="card-head card-head-wrap">
-                    <div class="card-title">{{ icon('trending') }}API usage</div>
-                    <div class="chart-filters">
-                        <div class="segmented segmented-sm" id="rangeControl" role="radiogroup" aria-label="Date range">
-                            <input type="radio" name="range" id="range-7" value="7"><label for="range-7">7 days</label>
-                            <input type="radio" name="range" id="range-30" value="30" checked><label for="range-30">30 days</label>
-                            <input type="radio" name="range" id="range-90" value="90"><label for="range-90">90 days</label>
-                            <span class="segmented-thumb" aria-hidden="true"></span>
-                        </div>
-                        <select class="input input-sm" id="keyFilter" aria-label="API key">
-                            <option value="all">All keys</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="card-body usage-body" id="usageBody">
-                    <div class="chart-summary">
-                        <div><span class="chart-stat" id="usageTotal">0</span><span class="chart-stat-label">requests</span></div>
-                        <div><span class="chart-stat" id="usageAvg">0</span><span class="chart-stat-label">per day on average</span></div>
-                        <div><span class="chart-stat" id="usagePeak">—</span><span class="chart-stat-label" id="usagePeakLabel">busiest day</span></div>
-                    </div>
-                    <div class="chart" id="usageChart" tabindex="0" aria-describedby="usageChartHelp">
-                        <div class="chart-tip" id="usageTip" role="status" hidden></div>
-                    </div>
-                    <p class="sr-only" id="usageChartHelp">Daily API requests. Use the left and right arrow keys to read each day, or open the table view.</p>
-                    <div class="empty chart-empty" id="usageEmpty" hidden>
-                        <span class="empty-art">{{ icon('trending', 'icon-lg') }}</span>
-                        <div class="empty-title">No API requests in this period</div>
-                        <div class="empty-desc">Requests made with your keys will be charted here by day.</div>
-                    </div>
-                    <div class="key-bars" id="keyBars" hidden></div>
-                    <div class="chart-foot">
-                        <span class="hint">Days are in UTC</span>
-                        <button class="btn btn-ghost btn-sm" type="button" id="tableToggle" aria-expanded="false" onclick="toggleUsageTable()">Show as table</button>
-                    </div>
-                    <div class="table-wrap" id="usageTable" hidden></div>
-                </div>
-            </section>
-
-            <section class="card reveal" style="--d: 6">
-                <div class="card-head">
-                    <div class="card-title">{{ icon('key') }}API keys <span class="count-badge" id="keyBadge">0</span></div>
-                    <button class="btn btn-secondary btn-sm" type="button" onclick="openCreateKeyModal()">{{ icon('plus') }}<span>New key</span></button>
-                </div>
-                <div id="keysContainer"></div>
-            </section>
-
-            <section class="card reveal" style="--d: 6">
-                <div class="card-head">
-                    <div class="card-title">{{ icon('activity') }}Recent activity</div>
-                    <span class="hint">Refreshes every 30 seconds</span>
-                </div>
-                <div id="logsContainer"></div>
-            </section>
+    <!-- API -->
+    <section class="dash-panel" id="panel-api" hidden>
+        <div class="kpi-grid">
+            <div class="card kpi">
+                <div class="kpi-head">Total requests<span class="kpi-icon">{{ icon('activity') }}</span></div>
+                <div class="kpi-value" id="totalRequests">0</div>
+                <div class="kpi-foot">All time, across your keys</div>
+            </div>
+            <div class="card kpi">
+                <div class="kpi-head">Success rate<span class="kpi-icon">{{ icon('check-circle') }}</span></div>
+                <div class="kpi-value" id="successRate">—</div>
+                <div class="kpi-foot" id="successFoot">No requests yet</div>
+            </div>
+            <div class="card kpi">
+                <div class="kpi-head">Avg latency<span class="kpi-icon">{{ icon('gauge') }}</span></div>
+                <div class="kpi-value"><span id="avgLatency">0</span><small>ms</small></div>
+                <div class="kpi-foot">Server processing time</div>
+            </div>
+            <div class="card kpi">
+                <div class="kpi-head">Active keys<span class="kpi-icon">{{ icon('key') }}</span></div>
+                <div class="kpi-value" id="keyCount">0</div>
+                <div class="kpi-foot">Revoked keys aren't counted</div>
+            </div>
         </div>
 
-        <aside class="dash-side">
-            <section class="card reveal" style="--d: 7">
-                <div class="card-head">
-                    <div class="card-title">{{ icon('terminal') }}Quick start</div>
-                </div>
-                <div class="card-body">
-                    <ol class="steps-list">
-                        <li><strong>Create a key</strong>Name it after the app that will use it.</li>
-                        <li><strong>Send a request</strong>Pass the key in the <code class="inline">X-API-Key</code> header.</li>
-                        <li><strong>Use the result</strong>The response has the rewritten text and change stats.</li>
-                    </ol>
-                    <div class="code code-sm">
-                        <div class="code-head">
-                            <span class="code-lang">curl</span>
-                            <button class="code-copy" type="button" onclick="copyText(document.getElementById('quickstartCode').textContent, this)">{{ icon('copy') }}<span>Copy</span></button>
+        <div class="dash-grid">
+            <div class="dash-main">
+                <section class="card">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('card') }}API plan</div>
+                        <a class="btn btn-secondary btn-sm" href="/pricing">{{ icon('tag') }}<span id="planCta">See plans</span></a>
+                    </div>
+                    <div class="card-body" id="planContainer">
+                        <div class="usage">
+                            <div class="skeleton-line" style="width: 40%"></div>
+                            <div class="skeleton-line" style="width: 100%"></div>
                         </div>
-                        <pre id="quickstartCode">curl -X POST {{ site_url }}/humanize \
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head card-head-wrap">
+                        <div class="card-title">{{ icon('trending') }}API usage</div>
+                        <div class="chart-filters">
+                            <div class="segmented segmented-sm" id="rangeControl" role="radiogroup" aria-label="Date range">
+                                <input type="radio" name="range" id="range-7" value="7"><label for="range-7">7 days</label>
+                                <input type="radio" name="range" id="range-30" value="30" checked><label for="range-30">30 days</label>
+                                <input type="radio" name="range" id="range-90" value="90"><label for="range-90">90 days</label>
+                                <span class="segmented-thumb" aria-hidden="true"></span>
+                            </div>
+                            <select class="input input-sm" id="keyFilter" aria-label="API key">
+                                <option value="all">All keys</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="card-body usage-body" id="usageBody">
+                        <div class="chart-summary">
+                            <div><span class="chart-stat" id="usageTotal">0</span><span class="chart-stat-label">requests</span></div>
+                            <div><span class="chart-stat" id="usageAvg">0</span><span class="chart-stat-label">per day on average</span></div>
+                            <div><span class="chart-stat" id="usagePeak">—</span><span class="chart-stat-label" id="usagePeakLabel">busiest day</span></div>
+                        </div>
+                        <div class="chart" id="usageChart" tabindex="0" aria-describedby="usageChartHelp">
+                            <div class="chart-tip" id="usageTip" role="status" hidden></div>
+                        </div>
+                        <p class="sr-only" id="usageChartHelp">Daily API requests. Use the left and right arrow keys to read each day, or open the table view.</p>
+                        <div class="empty chart-empty" id="usageEmpty" hidden>
+                            <span class="empty-art">{{ icon('trending', 'icon-lg') }}</span>
+                            <div class="empty-title">No API requests in this period</div>
+                            <div class="empty-desc">Requests made with your keys will be charted here by day.</div>
+                        </div>
+                        <div class="key-bars" id="keyBars" hidden></div>
+                        <div class="chart-foot">
+                            <span class="hint">Days are in UTC</span>
+                            <button class="btn btn-ghost btn-sm" type="button" id="tableToggle" aria-expanded="false" onclick="toggleUsageTable()">Show as table</button>
+                        </div>
+                        <div class="table-wrap" id="usageTable" hidden></div>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('key') }}API keys <span class="count-badge" id="keyBadge">0</span></div>
+                        <button class="btn btn-secondary btn-sm" type="button" onclick="openCreateKeyModal()">{{ icon('plus') }}<span>New key</span></button>
+                    </div>
+                    <div id="keysContainer"></div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('activity') }}Recent activity</div>
+                        <span class="hint">Refreshes every 30 seconds</span>
+                    </div>
+                    <div id="logsContainer"></div>
+                </section>
+            </div>
+
+            <aside class="dash-side">
+                <section class="card">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('terminal') }}Quick start</div>
+                    </div>
+                    <div class="card-body">
+                        <ol class="steps-list">
+                            <li><strong>Create a key</strong>Name it after the app that will use it.</li>
+                            <li><strong>Send a request</strong>Pass the key in the <code class="inline">X-API-Key</code> header.</li>
+                            <li><strong>Use the result</strong>The response has the rewritten text and change stats.</li>
+                        </ol>
+                        <div class="code code-sm">
+                            <div class="code-head">
+                                <span class="code-lang">curl</span>
+                                <button class="code-copy" type="button" onclick="copyText(document.getElementById('quickstartCode').textContent, this)">{{ icon('copy') }}<span>Copy</span></button>
+                            </div>
+                            <pre id="quickstartCode">curl -X POST {{ site_url }}/humanize \
   -H "Content-Type: application/json" \
   -H "X-API-Key: YOUR_API_KEY" \
   -d '{"text": "Your text here"}'</pre>
+                        </div>
+                        <a href="/docs" class="btn btn-secondary btn-block">Read the API docs {{ icon('arrow-right') }}</a>
                     </div>
-                    <a href="/docs" class="btn btn-secondary btn-block">Read the API docs {{ icon('arrow-right') }}</a>
-                </div>
-            </section>
+                </section>
 
-            <section class="card reveal" style="--d: 8" id="referralCard" hidden>
-                <div class="card-head">
-                    <div class="card-title">{{ icon('sparkle') }}Refer a friend</div>
-                </div>
-                <div class="card-body">
-                    <p class="side-desc">When someone you invite makes their first purchase, they get <strong><span id="refFriend">500</span> free requests</strong> and you get <strong><span id="refYou">1,000</span></strong>.</p>
-                    <div class="input-wrap">
-                        <input class="input mono has-action input-sm-text" type="text" id="referralLink" readonly aria-label="Your referral link">
-                        <button class="icon-btn input-action" type="button" title="Copy link" onclick="copyText(document.getElementById('referralLink').value, this)">{{ icon('copy') }}</button>
+                <section class="card" id="referralCard" hidden>
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('sparkle') }}API referral reward</div>
                     </div>
-                    <dl class="ref-stats">
-                        <div><dt>Signed up</dt><dd id="refJoined">0</dd></div>
-                        <div><dt>Purchased</dt><dd id="refRewarded">0</dd></div>
-                        <div><dt>Requests earned</dt><dd id="refEarned">0</dd></div>
-                    </dl>
-                </div>
-            </section>
+                    <div class="card-body">
+                        <p class="side-desc">When someone you invite makes their first purchase, they get <strong><span id="refFriend">500</span> free API requests</strong> and you get <strong><span id="refYou">1,000</span></strong>. Same link as on the Overview tab.</p>
+                        <dl class="ref-stats">
+                            <div><dt>Signed up</dt><dd id="refJoinedApi">0</dd></div>
+                            <div><dt>Purchased</dt><dd id="refRewarded">0</dd></div>
+                            <div><dt>Requests earned</dt><dd id="refEarned">0</dd></div>
+                        </dl>
+                    </div>
+                </section>
+            </aside>
+        </div>
+    </section>
 
-            <section class="card reveal" style="--d: 9">
-                <div class="card-head">
-                    <div class="card-title">{{ icon('file') }}Billing details</div>
-                </div>
-                <form class="card-body" id="profileForm" novalidate>
-                    <p class="side-desc" id="profileDesc">Printed on your receipts and invoices.</p>
-                    <div class="field">
-                        <label class="label" for="pfBusiness">Business name <span class="muted">(optional)</span></label>
-                        <input class="input" type="text" id="pfBusiness" maxlength="120" autocomplete="organization">
+    <!-- BILLING -->
+    <section class="dash-panel" id="panel-billing" hidden>
+        <div class="dash-grid">
+            <div class="dash-main">
+                <section class="card">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('file') }}Payments and invoices</div>
+                        <a class="btn btn-secondary btn-sm" href="/pricing">{{ icon('tag') }}<span>Plans</span></a>
                     </div>
-                    <div class="field">
-                        <label class="label" for="pfGstin">GSTIN <span class="muted">(optional)</span></label>
-                        <input class="input mono" type="text" id="pfGstin" maxlength="15" placeholder="22AAAAA0000A1Z5" autocomplete="off" spellcheck="false">
+                    <div class="card-body" id="paymentsContainer">
+                        <div class="skeleton-line" style="width: 70%"></div>
                     </div>
-                    <div class="field">
-                        <label class="label" for="pfState">State</label>
-                        <select class="input" id="pfState">
-                            <option value="">Outside India / not listed</option>
-                        </select>
-                        <span class="hint-text">Sets the place of supply. Filled in from your GSTIN if you add one.</span>
+                </section>
+            </div>
+            <aside class="dash-side">
+                <section class="card">
+                    <div class="card-head">
+                        <div class="card-title">{{ icon('file') }}Billing details</div>
                     </div>
-                    <div class="field">
-                        <label class="label" for="pfAddress">Billing address <span class="muted">(optional)</span></label>
-                        <textarea class="input" id="pfAddress" rows="3" maxlength="300" autocomplete="street-address"></textarea>
-                    </div>
-                    <button class="btn btn-secondary btn-block" type="submit" id="profileBtn">Save details</button>
-                </form>
-            </section>
-        </aside>
-    </div>
+                    <form class="card-body" id="profileForm" novalidate>
+                        <p class="side-desc" id="profileDesc">Printed on your receipts and invoices.</p>
+                        <div class="field">
+                            <label class="label" for="pfBusiness">Business name <span class="muted">(optional)</span></label>
+                            <input class="input" type="text" id="pfBusiness" maxlength="120" autocomplete="organization">
+                        </div>
+                        <div class="field">
+                            <label class="label" for="pfGstin">GSTIN <span class="muted">(optional)</span></label>
+                            <input class="input mono" type="text" id="pfGstin" maxlength="15" placeholder="22AAAAA0000A1Z5" autocomplete="off" spellcheck="false">
+                        </div>
+                        <div class="field">
+                            <label class="label" for="pfState">State</label>
+                            <select class="input" id="pfState">
+                                <option value="">Outside India / not listed</option>
+                            </select>
+                            <span class="hint-text">Sets the place of supply. Filled in from your GSTIN if you add one.</span>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="pfAddress">Billing address <span class="muted">(optional)</span></label>
+                            <textarea class="input" id="pfAddress" rows="3" maxlength="300" autocomplete="street-address"></textarea>
+                        </div>
+                        <button class="btn btn-secondary btn-block" type="submit" id="profileBtn">Save details</button>
+                    </form>
+                </section>
+            </aside>
+        </div>
+    </section>
 </main>
 
 {% include '_footer.html' %}
@@ -280,6 +396,8 @@
     const DATE = { year: 'numeric', month: 'short', day: 'numeric' };
 
     document.addEventListener('DOMContentLoaded', () => {
+        loadEditorStats();
+        loadShares();
         loadStats();
         loadApiKeys();
         loadPlan();
@@ -291,9 +409,159 @@
         const params = new URLSearchParams(window.location.search);
         if (params.get('paid')) {
             toast('Payment received. Your purchase is active.');
-            history.replaceState(null, '', '/dashboard');
+            params.delete('paid');
+            if (!params.get('tab')) params.set('tab', 'api');
+        }
+        showTab(['api', 'billing'].includes(params.get('tab')) ? params.get('tab') : 'overview', false);
+        if (location.hash === '#invite') {
+            setTimeout(() => document.getElementById('invite').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' }), 250);
         }
     });
+
+    // --- TABS (?tab=api|billing in the address, so links and reloads keep the tab) ---
+    const moveTabThumb = initSegmented(document.getElementById('dashTabs'), (tab) => showTab(tab, true));
+    function showTab(tab, push) {
+        document.getElementById(`tab-${tab}`).checked = true;
+        moveTabThumb();
+        document.querySelectorAll('.dash-panel').forEach(panel => { panel.hidden = panel.id !== `panel-${tab}`; });
+        if (push) {
+            const url = new URL(location.href);
+            if (tab === 'overview') url.searchParams.delete('tab'); else url.searchParams.set('tab', tab);
+            url.hash = '';
+            history.replaceState(null, '', url.pathname + url.search);
+        }
+        // The chart measures its width, which is 0 while its tab is hidden
+        if (tab === 'api' && usage) renderUsage();
+        if (tab === 'overview' && editorStats) drawWordChart(editorStats.chart);
+    }
+
+    // --- OVERVIEW: WRITING STATS ---
+    let editorStats = null;
+    async function loadEditorStats() {
+        try {
+            editorStats = await getJson('/api/editor/stats');
+            renderEditorStats(editorStats);
+        } catch (error) {
+            console.error('Error loading stats:', error);
+        }
+    }
+
+    function formatMinutes(minutes) {
+        if (minutes < 60) return { value: minutes, unit: 'min' };
+        const hours = minutes / 60;
+        return { value: hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours), unit: hours < 1.05 ? 'hour' : 'hours' };
+    }
+
+    function renderEditorStats(st) {
+        countUp(document.getElementById('kWeek'), st.words_week);
+        const delta = st.words_week - st.words_last_week;
+        document.getElementById('kWeekFoot').textContent = !st.words_last_week
+            ? 'Last 7 days'
+            : `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta).toLocaleString()} vs the week before`;
+        document.getElementById('kWeekFoot').className = 'kpi-foot' + (st.words_last_week ? (delta >= 0 ? ' is-up' : ' is-down') : '');
+        const saved = formatMinutes(st.time_saved_minutes);
+        const savedEl = document.getElementById('kSaved');
+        savedEl.innerHTML = `<span></span><small>${saved.unit}</small>`;
+        countUp(savedEl.querySelector('span'), saved.value, { decimals: Number.isInteger(saved.value) ? 0 : 1 });
+        document.getElementById('kSavedFoot').textContent = `Estimate, against rewriting by hand at ${st.words_per_minute_by_hand} words a minute`;
+        countUp(document.getElementById('kTotal'), st.words_total);
+        document.getElementById('kTotalFoot').textContent = st.runs_total
+            ? `In ${st.runs_total.toLocaleString()} rewrite${st.runs_total === 1 ? '' : 's'}${st.ultimate_runs ? ` · ${st.ultimate_runs.toLocaleString()} Ultimate` : ''}`
+            : 'All time';
+        document.getElementById('kTone').textContent = st.top_tone || '—';
+        const runs = st.tones.reduce((n, t) => n + t.runs, 0);
+        document.getElementById('kToneFoot').textContent = st.top_tone
+            ? `${Math.round(st.tones[0].runs / runs * 100)}% of your rewrites` : 'Try them all in the editor';
+        document.getElementById('streak').textContent = st.streak_days > 1 ? `${st.streak_days}-day streak` : '';
+        drawWordChart(st.chart);
+        renderQuotaCard(st.quota);
+    }
+
+    // 14 columns of words per day; today last. Plain HTML bars, values in the tooltip and for screen readers
+    function drawWordChart(chart) {
+        const box = document.getElementById('wordChart');
+        const max = Math.max(...chart.map(d => d.words));
+        document.getElementById('wordChartEmpty').hidden = max > 0;
+        box.hidden = max === 0;
+        if (!max) return;
+        const label = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString([], { weekday: 'short', timeZone: 'UTC' });
+        const full = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        box.innerHTML = chart.map((d, i) => `
+            <div class="wc-col${i === chart.length - 1 ? ' is-today' : ''}" title="${escapeHtml(full(d.day))}: ${d.words.toLocaleString()} words">
+                <span class="wc-val">${d.words ? (d.words >= 10000 ? `${+(d.words / 1000).toFixed(1)}K` : d.words.toLocaleString()) : ''}</span>
+                <span class="wc-bar"><i style="--h: ${d.words ? Math.max(3, d.words / max * 100) : 0}%"></i></span>
+                <span class="wc-day">${i === chart.length - 1 ? 'Today' : escapeHtml(label(d.day))}</span>
+            </div>`).join('');
+        box.setAttribute('aria-label', 'Words humanized per day, last 14 days: ' +
+            chart.map(d => `${full(d.day)} ${d.words}`).join(', '));
+    }
+
+    function renderQuotaCard(q) {
+        const card = document.getElementById('quotaCard');
+        if (!q) { card.innerHTML = ''; return; }
+        if (q.unlimited) {
+            card.innerHTML = `<div class="quota-big">Unlimited</div><p class="side-desc">Your plan includes unlimited words in the editor.</p>`;
+            return;
+        }
+        const hours = Math.floor(q.resets_in / 3600), minutes = Math.floor(q.resets_in % 3600 / 60);
+        const used = q.daily_limit ? Math.min(100, q.used_today / q.daily_limit * 100) : 100;
+        card.innerHTML = `
+            <div class="quota-big">${q.daily_left.toLocaleString()} <small>of ${q.daily_limit.toLocaleString()}</small></div>
+            <div class="usage-bar" role="progressbar" aria-label="Free words used today" aria-valuenow="${Math.round(used)}" aria-valuemin="0" aria-valuemax="100"><i style="width: ${used}%"></i></div>
+            <div class="usage-meta"><span>Resets in ${hours} h ${minutes} min</span><span>${q.used_today.toLocaleString()} used</span></div>
+            <div class="plan-line">
+                <span class="plan-line-icon">${icon('gift')}</span>
+                <span><strong>${q.bonus.toLocaleString()}</strong> bonus words <span class="muted">· used after the daily words, never expire</span></span>
+            </div>
+            <a class="btn btn-ghost btn-sm btn-block" href="/pricing">${icon('zap')}<span>Unlimited with an API plan</span></a>`;
+    }
+
+    // --- OVERVIEW: SHARE LINKS ---
+    async function loadShares() {
+        try {
+            renderShares((await getJson('/api/shares')).shares);
+        } catch (error) {
+            console.error('Error loading share links:', error);
+        }
+    }
+
+    function renderShares(shares) {
+        document.getElementById('shareBadge').textContent = shares.length;
+        const container = document.getElementById('sharesContainer');
+        if (!shares.length) {
+            container.innerHTML = `
+                <div class="empty">
+                    <span class="empty-art">${icon('share', 'icon-lg')}</span>
+                    <div class="empty-title">No share links</div>
+                    <div class="empty-desc">Use Share in the editor to get a link that shows the before and after.</div>
+                </div>`;
+            return;
+        }
+        container.innerHTML = `<ul class="share-list">${shares.map(sh => `
+            <li>
+                <div class="share-main">
+                    <span class="share-preview">${escapeHtml(sh.preview)}</span>
+                    <span class="muted share-meta">${escapeHtml(parseUtc(sh.created_at).toLocaleDateString([], DATE))} · ${sh.views.toLocaleString()} view${sh.views === 1 ? '' : 's'} · expires ${escapeHtml(parseUtc(sh.expires_at).toLocaleDateString([], DATE))}</span>
+                </div>
+                <div class="share-actions">
+                    <button class="icon-btn" type="button" title="Copy link" data-url="${escapeHtml(sh.url)}" onclick="copyText(this.dataset.url, this)">${icon('copy')}</button>
+                    <a class="icon-btn" href="${escapeHtml(sh.url)}" target="_blank" rel="noopener" title="Open">${icon('external')}</a>
+                    <button class="icon-btn icon-btn-danger" type="button" title="Delete link" onclick="deleteShare('${escapeHtml(sh.id)}', this)">${icon('trash')}</button>
+                </div>
+            </li>`).join('')}</ul>`;
+    }
+
+    async function deleteShare(id, button) {
+        button.disabled = true;
+        try {
+            await getJson(`/api/shares/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            toast('Share link deleted. It no longer opens.');
+            loadShares();
+        } catch (error) {
+            toast(error.message, 'error');
+            button.disabled = false;
+        }
+    }
 
     async function getJson(url, options) {
         const response = await fetch(url, options);
@@ -306,20 +574,26 @@
         return getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     }
 
-    // --- ACCOUNT: VERIFICATION & REFERRALS ---
+    // --- ACCOUNT: INVITES ---
     async function loadAccount() {
         try {
             const account = await getJson('/api/account');
-            if (account.verification_required && !account.email_verified) {
-                document.getElementById('verifyEmail').textContent = account.email;
-                document.getElementById('verifyBanner').hidden = false;
-            }
             const referral = account.referral;
             if (referral && referral.url) {
+                const words = referral.words;
                 document.getElementById('referralLink').value = referral.url;
+                document.getElementById('invYou').textContent = words.per_friend.toLocaleString();
+                document.getElementById('invFriend').textContent = words.friend_gets.toLocaleString();
+                document.getElementById('refJoined').textContent = words.joined.toLocaleString();
+                document.getElementById('refVerified').textContent = words.verified.toLocaleString();
+                document.getElementById('refWords').textContent = words.words_earned.toLocaleString();
+                document.getElementById('refApi').textContent = referral.referrer_credits
+                    ? `Plus, when a friend makes their first API purchase, you get ${referral.referrer_credits.toLocaleString()} free API requests.` : '';
+                renderInviteActions(referral.url);
+                // The API reward (free requests on a friend's first purchase), on the API tab
                 document.getElementById('refFriend').textContent = referral.referred_credits.toLocaleString();
                 document.getElementById('refYou').textContent = referral.referrer_credits.toLocaleString();
-                document.getElementById('refJoined').textContent = referral.joined.toLocaleString();
+                document.getElementById('refJoinedApi').textContent = referral.joined.toLocaleString();
                 document.getElementById('refRewarded').textContent = referral.rewarded.toLocaleString();
                 document.getElementById('refEarned').textContent = referral.credits_earned.toLocaleString();
                 document.getElementById('referralCard').hidden = false;
@@ -329,15 +603,19 @@
         }
     }
 
-    async function resendVerification(button) {
-        button.disabled = true;
-        try {
-            toast((await postJson('/api/account/resend-verification')).message);
-        } catch (error) {
-            toast(error.message, 'error');
-        } finally {
-            button.disabled = false;
-        }
+    // Share the invite link: the phone's share sheet where there is one, else email / WhatsApp / X links
+    function renderInviteActions(url) {
+        const text = 'I use AI Humanizer to make AI drafts sound like me. Sign up with my link and we both get bonus words:';
+        const box = document.getElementById('inviteActions');
+        const links = [
+            ['mail', 'Email', `mailto:?subject=${encodeURIComponent('Try AI Humanizer')}&body=${encodeURIComponent(`${text} ${url}`)}`],
+            ['share', 'WhatsApp', `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`],
+            ['external', 'X', `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`],
+        ];
+        box.innerHTML = (navigator.share ? `<button class="btn btn-primary btn-sm" type="button" id="nativeShare">${icon('share')}<span>Share invite</span></button>` : '') +
+            links.map(([ic, label, href]) => `<a class="btn btn-secondary btn-sm" href="${escapeHtml(href)}" target="_blank" rel="noopener">${icon(ic)}<span>${label}</span></a>`).join('');
+        const native = document.getElementById('nativeShare');
+        if (native) native.addEventListener('click', () => navigator.share({ title: 'AI Humanizer', text, url }).catch(() => {}));
     }
 
     // --- API PLAN ---
@@ -349,7 +627,31 @@
         }
     }
 
+    function renderPayments(payments) {
+        const box = document.getElementById('paymentsContainer');
+        if (!payments.length) {
+            box.innerHTML = `
+                <div class="empty" style="padding: 20px 0;">
+                    <div class="empty-title">No payments yet</div>
+                    <div class="empty-desc">Receipts and GST invoices for API plans and top-ups appear here.</div>
+                </div>`;
+            return;
+        }
+        box.innerHTML = `
+            <ul class="payments-list payments-list-flush">
+                ${payments.map(p => `
+                    <li>
+                        <span class="pay-what">${escapeHtml(p.plan)} · ${escapeHtml(p.amount)}${p.refunded ? ' <span class="pill pill-neutral">Refunded</span>' : ''}${p.auto_renewal ? ' <span class="muted">(auto-renewal)</span>' : ''}</span>
+                        <span class="pay-meta">
+                            <span>${escapeHtml(parseUtc(p.paid_at).toLocaleDateString([], DATE))}</span>
+                            ${p.invoice_id ? `<a href="/api/billing/invoices/${Number(p.invoice_id)}.pdf" target="_blank" rel="noopener" title="Invoice ${escapeHtml(p.invoice_number)}">${icon('download')}<span>Invoice</span></a>` : ''}
+                        </span>
+                    </li>`).join('')}
+            </ul>`;
+    }
+
     function renderPlan({ plan, credits, autopay, payments }) {
+        renderPayments(payments || []);
         const container = document.getElementById('planContainer');
         const cta = document.getElementById('planCta');
         const parts = [];
@@ -402,19 +704,6 @@
                     ${halted ? '' : `<button class="btn btn-ghost btn-sm" type="button" onclick="openModal('autopayModal')">Turn off</button>`}
                 </div>
                 ${halted ? `<div class="callout callout-warning">${icon('alert')}<span>Auto-renewal stopped after repeated failed payments. Buy a plan to keep using the API.</span></div>` : ''}`);
-        }
-        if (payments.length) {
-            parts.push(`
-                <ul class="payments-list">
-                    ${payments.map(p => `
-                        <li>
-                            <span class="pay-what">${escapeHtml(p.plan)} · ${escapeHtml(p.amount)}${p.refunded ? ' <span class="pill pill-neutral">Refunded</span>' : ''}${p.auto_renewal ? ' <span class="muted">(auto-renewal)</span>' : ''}</span>
-                            <span class="pay-meta">
-                                <span>${escapeHtml(parseUtc(p.paid_at).toLocaleDateString([], DATE))}</span>
-                                ${p.invoice_id ? `<a href="/api/billing/invoices/${Number(p.invoice_id)}.pdf" target="_blank" rel="noopener" title="Invoice ${escapeHtml(p.invoice_number)}">${icon('download')}<span>Invoice</span></a>` : ''}
-                            </span>
-                        </li>`).join('')}
-                </ul>`);
         }
         container.innerHTML = `<div class="usage">${parts.join('')}</div>`;
         const bar = container.querySelector('.usage-bar i');

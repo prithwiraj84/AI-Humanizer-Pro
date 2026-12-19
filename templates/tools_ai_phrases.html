@@ -1,0 +1,264 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% set active_page = 'ai-phrases' %}
+
+{% block title %}Free AI Phrase Checker: find words that sound machine-written · AI Humanizer{% endblock %}
+{% block description %}Paste any text and see which phrases sound AI-written: stock openers, filler, overused words and em dashes, each with plainer alternatives. Free, no sign-up.{% endblock %}
+{% block body_class %}app{% endblock %}
+
+{% block head %}
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "WebApplication", "name": "AI Phrase Checker", "applicationCategory": "UtilitiesApplication",
+ "operatingSystem": "Any", "url": "{{ site_url }}/ai-phrase-checker", "isAccessibleForFree": true,
+ "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+ "description": "Highlights phrases that are common in AI-written drafts and suggests plainer alternatives."}
+</script>
+{% endblock %}
+
+{% block body %}
+{% include '_nav.html' %}
+
+<main class="container page">
+    <header class="page-head">
+        <div class="reveal">
+            <span class="eyebrow">Free tool</span>
+            <h1 class="display">AI phrase <em>checker</em></h1>
+            <p class="lede">Paste your text to see the phrases that make writing sound machine-made: stock openers, filler, AI-favourite words, empty intensifiers and em dashes. Click any highlight for plainer options.</p>
+        </div>
+    </header>
+
+    <section class="tool-grid">
+        <div class="card tool-card reveal" style="--d: 1">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot"></span>Your text</span>
+                <span class="pane-meta" id="charCount">0 / {{ '{:,}'.format(max_chars) }}</span>
+            </div>
+            <textarea id="checkText" class="tool-textarea" placeholder="Paste a paragraph or a whole draft…" aria-label="Text to check" maxlength="{{ max_chars }}"></textarea>
+            <div class="pane-foot">
+                <div class="pane-actions">
+                    <button class="btn btn-ghost btn-sm" type="button" id="sampleBtn">{{ icon('file') }}<span>Try a sample</span></button>
+                    <button class="btn btn-ghost btn-sm" type="button" id="clearBtn">{{ icon('trash') }}<span>Clear</span></button>
+                </div>
+                <button class="btn btn-primary" type="button" id="checkBtn">{{ icon('search') }}<span>Check text</span></button>
+            </div>
+        </div>
+
+        <div class="card tool-card reveal" style="--d: 2">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot dot-accent"></span>Highlights</span>
+                <span class="status-chip" id="checkStatus" data-state="idle">Waiting for text</span>
+            </div>
+            <div class="phrase-output" id="phraseOutput" aria-live="polite">
+                <div class="output-empty">
+                    <span class="empty-art">{{ icon('highlighter', 'icon-lg') }}</span>
+                    <div><strong>Highlights appear here</strong>Each one explains why it reads as AI-written.</div>
+                </div>
+            </div>
+            <div class="pane-foot">
+                <span class="hint" id="phraseHint">Click a highlight to see options</span>
+                <button class="btn btn-primary btn-sm" type="button" id="fixBtn" disabled>{{ icon('sparkle') }}<span>Fix with humanizer</span></button>
+            </div>
+        </div>
+    </section>
+
+    <section class="phrase-summary" id="phraseSummary" hidden>
+        <div class="card stat">
+            <div class="score-badge" id="scoreBadge"></div>
+            <div>
+                <div class="stat-title" id="scoreTitle"></div>
+                <div class="stat-desc" id="scoreDesc"></div>
+            </div>
+        </div>
+        <div class="card stat stat-wide">
+            <div class="stat-title">What we found</div>
+            <div class="kind-chips" id="kindChips"></div>
+        </div>
+    </section>
+
+    <section class="tool-notes">
+        <div class="note">
+            <div class="note-title">{{ icon('info') }}What this checks</div>
+            <p>Patterns that show up far more in AI drafts than in human writing: openers like "Moreover," and "In conclusion,", filler such as "it is important to note that", words like "delve" and "leverage", "not just X, but Y" contrasts, and heavy use of em dashes.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('shield') }}What it isn't</div>
+            <p>It isn't an AI detector and gives no verdict on who wrote the text. People use these phrases too; fewer of them simply reads more naturally. Your text is checked and then discarded; it isn't stored.</p>
+        </div>
+        <div class="note">
+            <div class="note-title">{{ icon('sparkle') }}Want it rewritten?</div>
+            <p>“Fix with humanizer” opens your text in the editor, which rewrites whole sentences in the tone you pick and shows every change. {% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} words a day are free.{% endif %}</p>
+        </div>
+    </section>
+</main>
+
+<div class="phrase-pop" id="phrasePop" role="dialog" aria-labelledby="popTitle" hidden>
+    <div class="phrase-pop-kind" id="popKind"></div>
+    <div class="phrase-pop-title" id="popTitle"></div>
+    <p class="phrase-pop-tip" id="popTip"></p>
+    <div class="phrase-pop-label" id="popSugLabel">Try instead</div>
+    <div class="phrase-pop-sugs" id="popSugs"></div>
+    <div class="phrase-pop-actions">
+        <button class="btn btn-ghost btn-sm" type="button" id="popRemove">Remove it</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="popClose">Close</button>
+    </div>
+</div>
+
+{% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const MAX = {{ max_chars | tojson }};
+    const SIGNED_IN = {{ (session.get('user_id') is not none) | tojson }};
+    const SAMPLE = `In today's fast-paced world, it is important to note that effective communication plays a crucial role in every organization. Moreover, teams that leverage clear processes can navigate complex challenges — and unlock new opportunities.
+
+It's not just about speed, but about clarity. Furthermore, a robust feedback culture fosters innovation and empowers employees to delve deeper into their work. In conclusion, investing in communication is truly essential for long-term success.`;
+
+    const input = document.getElementById('checkText');
+    const output = document.getElementById('phraseOutput');
+    const statusEl = document.getElementById('checkStatus');
+    const checkBtn = document.getElementById('checkBtn');
+    const fixBtn = document.getElementById('fixBtn');
+    const pop = document.getElementById('phrasePop');
+    let report = null, checkedText = '', openIndex = null;
+
+    const setStatus = (state, label) => { statusEl.dataset.state = state; statusEl.textContent = label; };
+    function updateCount() {
+        document.getElementById('charCount').textContent = `${input.value.length.toLocaleString()} / ${MAX.toLocaleString()}`;
+        if (report && input.value !== checkedText) setStatus('idle', 'Text changed: check again');
+    }
+    input.addEventListener('input', updateCount);
+
+    async function check() {
+        const text = input.value;
+        if (!text.trim()) { toast('Paste some text to check.', 'error'); input.focus(); return; }
+        checkBtn.disabled = true;
+        setStatus('working', 'Checking');
+        try {
+            const response = await fetch('/api/tools/ai-phrases', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'The check failed. Please try again.');
+            report = data;
+            checkedText = text;
+            render();
+            setStatus('done', data.total ? `${data.total} found` : 'Nothing found');
+        } catch (e) {
+            setStatus('error', 'Failed');
+            toast(e.message, 'error');
+        } finally {
+            checkBtn.disabled = false;
+        }
+    }
+
+    function render() {
+        closePop();
+        output.innerHTML = report.segments.map((seg, i) => seg.kind
+            ? `<mark class="phrase phrase-${seg.kind}" tabindex="0" role="button" data-i="${i}" aria-label="${escapeHtml(seg.label)}: ${escapeHtml(seg.text)}">${escapeHtml(seg.text)}</mark>`
+            : escapeHtml(seg.text)).join('');
+        output.classList.remove('is-revealed');
+        void output.offsetWidth;
+        output.classList.add('is-revealed');
+        fixBtn.disabled = false;
+
+        const levels = {
+            low: ['Reads naturally', 'Few AI-typical phrases. Small edits at most.'],
+            medium: ['Some AI patterns', 'A handful of stock phrases. Fixing them will make it read more naturally.'],
+            high: ['Sounds machine-written', 'Many AI-typical phrases. A rewrite will help most.'],
+        };
+        const [title, desc] = levels[report.level];
+        const badge = document.getElementById('scoreBadge');
+        badge.className = `score-badge is-${report.level}`;
+        badge.innerHTML = `<strong>${report.per_100_words}</strong><small>per 100 words</small>`;
+        document.getElementById('scoreTitle').textContent = title;
+        document.getElementById('scoreDesc').textContent =
+            `${desc} ${report.total} highlight${report.total === 1 ? '' : 's'} in ${report.words.toLocaleString()} words.`;
+        document.getElementById('kindChips').innerHTML = report.counts.length
+            ? report.counts.map(c => `<span class="kind-chip phrase-${c.kind}"><i></i>${escapeHtml(c.label)}<strong>${c.count}</strong></span>`).join('')
+            : '<span class="muted">No AI-typical phrases found.</span>';
+        document.getElementById('phraseSummary').hidden = false;
+        document.getElementById('phraseHint').textContent = report.total ? 'Click a highlight to see options' : 'Nothing to fix here';
+    }
+
+    // --- POPOVER ---
+    function openPop(mark) {
+        const seg = report.segments[Number(mark.dataset.i)];
+        openIndex = Number(mark.dataset.i);
+        document.getElementById('popKind').textContent = seg.label;
+        document.getElementById('popKind').className = `phrase-pop-kind phrase-${seg.kind}`;
+        document.getElementById('popTitle').textContent = `“${seg.text.trim()}”`;
+        document.getElementById('popTip').textContent = seg.tip;
+        const sugs = seg.suggestions || [];
+        document.getElementById('popSugLabel').hidden = !sugs.length;
+        document.getElementById('popSugs').innerHTML = sugs.map((s, k) =>
+            `<button class="sug" type="button" data-k="${k}">${escapeHtml(s)}</button>`).join('');
+        output.querySelectorAll('mark.is-open').forEach(m => m.classList.remove('is-open'));
+        mark.classList.add('is-open');
+        pop.hidden = false;
+        const r = mark.getBoundingClientRect(), p = pop.getBoundingClientRect();
+        const top = r.bottom + 8 + p.height < window.innerHeight ? r.bottom + 8 : r.top - p.height - 8;
+        pop.style.top = `${Math.max(8, top) + window.scrollY}px`;
+        pop.style.left = `${Math.min(Math.max(8, r.left), window.innerWidth - p.width - 8) + window.scrollX}px`;
+        const first = pop.querySelector('.sug') || document.getElementById('popClose');
+        first.focus({ preventScroll: true });
+    }
+    function closePop() {
+        pop.hidden = true;
+        output.querySelectorAll('mark.is-open').forEach(m => m.classList.remove('is-open'));
+        openIndex = null;
+    }
+
+    // Replace (or remove) one highlight in the text, keeping its capital letter and spacing, then check again
+    function applyChange(replacement) {
+        const seg = report.segments[openIndex];
+        let head = report.segments.slice(0, openIndex).map(s => s.text).join('') + seg.text.match(/^\s*/)[0];
+        let rest = report.segments.slice(openIndex + 1).map(s => s.text).join('');
+        let text = replacement;
+        if (/^[,:;.]$/.test(text)) {
+            // A dash becomes punctuation: "challenges — and" -> "challenges, and"
+            head = head.replace(/\s+$/, '');
+            rest = rest.replace(/^\s*/, ' ');
+            if (text === '.') rest = rest.replace(/^ (\S)/, (m, c) => ' ' + c.toUpperCase());
+        } else if (!text) {
+            // Removing: "Moreover, teams" -> "Teams"
+            rest = rest.replace(/^[,;:]?[ \t]*/, '');
+            if (!head.trim() || /[.!?]["”’)\]]?\s*$/.test(head) || /\n\s*$/.test(head)) rest = rest.charAt(0).toUpperCase() + rest.slice(1);
+            if (head && !/\s$/.test(head) && rest && !/^[\s.,;:!?]/.test(rest)) head += ' ';
+        } else if (/^[A-Z]/.test(seg.text.trim())) {
+            text = text.charAt(0).toUpperCase() + text.slice(1);
+        }
+        input.value = head + text + rest;
+        updateCount();
+        check();
+    }
+    pop.addEventListener('click', (e) => {
+        const sug = e.target.closest('.sug');
+        if (sug) applyChange(report.segments[openIndex].suggestions[Number(sug.dataset.k)]);
+    });
+    document.getElementById('popRemove').addEventListener('click', () => applyChange(''));
+    document.getElementById('popClose').addEventListener('click', closePop);
+    output.addEventListener('click', (e) => {
+        const mark = e.target.closest('mark.phrase');
+        if (mark) { e.stopPropagation(); openPop(mark); }
+    });
+    output.addEventListener('keydown', (e) => {
+        const mark = e.target.closest('mark.phrase');
+        if (mark && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openPop(mark); }
+    });
+    document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target)) closePop(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) closePop(); });
+    window.addEventListener('resize', closePop);
+
+    // --- ACTIONS ---
+    checkBtn.addEventListener('click', check);
+    input.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); check(); } });
+    document.getElementById('sampleBtn').addEventListener('click', () => { input.value = SAMPLE; updateCount(); check(); });
+    document.getElementById('clearBtn').addEventListener('click', () => { input.value = ''; updateCount(); input.focus(); });
+    fixBtn.addEventListener('click', () => {
+        try { sessionStorage.setItem('humanizer:prefill', input.value); } catch {}
+        window.location.href = SIGNED_IN ? '/editor' : '/signup?next=/editor';
+    });
+    updateCount();
+</script>
+{% endblock %}

@@ -8,7 +8,7 @@
     {'q': 'Does it guarantee my text will pass AI detectors?',
      'a': "No, and no tool honestly can. Detectors differ and change often. AI Humanizer rewrites wording in the tone you choose and shows you every change, so the final text is something you've reviewed and are happy to put your name to."},
     {'q': 'Is my text stored anywhere?',
-     'a': 'Not on our server. Text is processed in memory and never written to the database. Your six most recent results are kept only in your own browser, and you can clear them at any time.'},
+     'a': "Not unless you choose to. Text is processed in memory and isn't written to the database. Two things you control are the exception: a share link keeps the original and the rewrite until it expires after 30 days (or you delete it), and when you rate a result you can choose to send the text with your rating. Your six most recent results are kept only in your own browser."},
     {'q': 'How does the rewriting work?',
      'a': "It replaces common AI phrasing such as “Furthermore,” or “It is important to note that”, swaps overly formal words for plain ones (“utilize” becomes “use”), and picks synonyms that match each word's role and tense in the sentence. Names, dates, numbers and technical terms are left alone."},
     {'q': 'What do the five tones change?',
@@ -21,7 +21,11 @@
      'a': 'Yes. The REST API is a paid add-on with affordable 30-day plans priced for your region, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to /humanize. The API docs have examples in cURL, Python, Node.js and PHP.',
      'html': 'Yes. The REST API is a paid add-on with affordable 30-day plans <a href="/pricing" style="color: var(--accent-ink); font-weight: 500;">priced for your region</a>, and new accounts get free requests to try it. Create an API key on your dashboard and send a POST request to <code class="inline">/humanize</code>. The <a href="/docs" style="color: var(--accent-ink); font-weight: 500;">API docs</a> have examples in cURL, Python, Node.js and PHP.'},
     {'q': 'Is the web editor free?',
-     'a': 'Yes. Rewriting text in the editor is free with an account. Only the REST API, for use from your own apps, needs a plan.'},
+     'a': ('Yes. Every account gets ' ~ '{:,}'.format(free_daily_words) ~ ' free words a day in the editor, plus ' ~
+           '{:,}'.format(referrer_bonus_words) ~ ' bonus words for each friend you invite who confirms their email. An API plan makes the editor unlimited.')
+          if free_daily_words else 'Yes. Rewriting text in the editor is free with an account. Only the REST API, for use from your own apps, needs a plan.'},
+    {'q': 'Are there free tools without an account?',
+     'a': 'Yes. The AI phrase checker highlights phrases that sound machine-written and suggests plainer ones, and the word counter shows words, characters, reading and speaking time, readability and keyword density. Both are free and need no sign-up.'},
 ] %}
 
 {% block title %}AI Humanizer: Make AI Text Sound Human, Naturally{% endblock %}
@@ -39,6 +43,7 @@
         <a href="/" class="brand">{{ logo() }}<span>AI Humanizer</span><span class="brand-tag">PRO</span></a>
         <nav class="lp-nav-links" aria-label="Sections">
             <a href="#features">Features</a>
+            <a href="#tools">Free tools</a>
             <a href="#how">How it works</a>
             <a href="#developers">Developers</a>
             <a href="#pricing">Pricing</a>
@@ -72,8 +77,8 @@
                 <a href="/docs" class="btn btn-secondary btn-lg">{{ icon('code') }} Read the API docs</a>
             </div>
             <div class="hero-notes reveal" style="--d: 4">
-                <span>{{ icon('check') }}Free account</span>
-                <span>{{ icon('check') }}Your text is never stored on our server</span>
+                <span>{{ icon('check') }}{% if free_daily_words %}{{ '{:,}'.format(free_daily_words) }} free words a day{% else %}Free account{% endif %}</span>
+                <span>{{ icon('check') }}Your text isn't saved on our server</span>
                 <span>{{ icon('check') }}Every change highlighted</span>
             </div>
 
@@ -127,7 +132,11 @@
             <div class="fact"><div class="fact-num"><span data-count="5">0</span></div><div class="fact-label">Writing tones, from casual to academic</div></div>
             <div class="fact"><div class="fact-num"><span data-count="20">0</span><small>K</small></div><div class="fact-label">Characters per request</div></div>
             <div class="fact"><div class="fact-num"><span data-count="130">0</span><small>+</small></div><div class="fact-label">AI-style words and phrases rewritten</div></div>
-            <div class="fact"><div class="fact-num"><span data-count="0">0</span></div><div class="fact-label">Words of your text kept on our server</div></div>
+            {% if free_daily_words >= 1000 %}
+            <div class="fact"><div class="fact-num"><span data-count="{{ free_daily_words // 1000 }}">0</span><small>K</small></div><div class="fact-label">Free words every day in the editor</div></div>
+            {% else %}
+            <div class="fact"><div class="fact-num"><span data-count="2">0</span></div><div class="fact-label">Free writing tools, no sign-up needed</div></div>
+            {% endif %}
         </div>
     </section>
 
@@ -199,7 +208,7 @@
                         </div>
                     </div>
                     <h3>Private by design</h3>
-                    <p>Text is processed in memory and never saved. Keys and passwords are stored only as hashes.</p>
+                    <p>Text is processed in memory and isn't saved, unless you create a share link. Keys and passwords are stored only as hashes.</p>
                 </article>
 
                 <article class="bento-card span-3 sr">
@@ -236,6 +245,40 @@
                     <h3>Pick up where you left off</h3>
                     <p>Your last six results stay in your own browser. One click restores the text and the result.</p>
                 </article>
+            </div>
+        </div>
+    </section>
+
+    <!-- FREE TOOLS -->
+    <section class="lp-section lp-tools" id="tools">
+        <div class="container">
+            <div class="lp-head sr">
+                <span class="eyebrow">Free tools</span>
+                <h2 class="lp-title">More ways to <em>polish your writing</em>.</h2>
+                <p class="lede">Free to use, no account needed. When you're ready, send your text straight to the humanizer.</p>
+            </div>
+            <div class="tools-row">
+                <a class="tool-promo sr" href="/ai-phrase-checker">
+                    <span class="tool-promo-icon">{{ icon('highlighter', 'icon-lg') }}</span>
+                    <h3>AI phrase checker</h3>
+                    <p>Highlights stock openers, filler, AI-favourite words and em dashes, with plainer options for each.</p>
+                    <span class="tool-promo-sample"><mark>Moreover,</mark> it is <mark>crucial</mark> to <mark>delve</mark> into…</span>
+                    <span class="tool-promo-link">Check your text {{ icon('arrow-right') }}</span>
+                </a>
+                <a class="tool-promo sr" style="--d: 1" href="/word-counter">
+                    <span class="tool-promo-icon">{{ icon('type', 'icon-lg') }}</span>
+                    <h3>Word counter</h3>
+                    <p>Words, characters, reading and speaking time, readability, keyword density and length limits, as you type.</p>
+                    <span class="tool-promo-sample"><b>1,284</b> words · <b>5 min</b> read · <b>62</b> readability</span>
+                    <span class="tool-promo-link">Count words {{ icon('arrow-right') }}</span>
+                </a>
+                <a class="tool-promo sr" style="--d: 2" href="{{ '/dashboard#invite' if logged_in else '/signup' }}">
+                    <span class="tool-promo-icon">{{ icon('gift', 'icon-lg') }}</span>
+                    <h3>Invite friends, earn words</h3>
+                    <p>Share your invite link. When a friend confirms their account, you get {{ '{:,}'.format(referrer_bonus_words) }} bonus words and they get {{ '{:,}'.format(referred_bonus_words) }}.</p>
+                    <span class="tool-promo-sample"><b>+{{ '{:,}'.format(referrer_bonus_words) }}</b> words for you · <b>+{{ '{:,}'.format(referred_bonus_words) }}</b> for them</span>
+                    <span class="tool-promo-link">{{ 'Get your link' if logged_in else 'Create an account' }} {{ icon('arrow-right') }}</span>
+                </a>
             </div>
         </div>
     </section>
@@ -372,6 +415,8 @@
                 <h4>Product</h4>
                 <ul>
                     <li><a href="/editor">Editor</a></li>
+                    <li><a href="/ai-phrase-checker">AI phrase checker</a></li>
+                    <li><a href="/word-counter">Word counter</a></li>
                     <li><a href="/pricing">Pricing</a></li>
                     <li><a href="/dashboard">Dashboard</a></li>
                     <li><a href="/signup">Create account</a></li>

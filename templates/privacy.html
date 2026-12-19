@@ -37,12 +37,12 @@
         <header class="docs-hero reveal">
             <span class="eyebrow">Legal</span>
             <h1 class="display">Privacy policy</h1>
-            <p class="lede">Last updated 1 November 2026. This policy explains what personal data {{ business_name }} collects when you use {{ site_url.split('://')[-1] }}, the editor and the API, why we collect it, and the choices and rights you have.</p>
+            <p class="lede">Last updated 18 December 2026. This policy explains what personal data {{ business_name }} collects when you use {{ site_url.split('://')[-1] }}, the editor and the API, why we collect it, and the choices and rights you have.</p>
 
             <div class="card legal-summary">
                 <strong>The short version</strong>
                 <ul>
-                    <li>{{ icon('check') }}The text you rewrite is processed in memory and never stored on our servers.</li>
+                    <li>{{ icon('check') }}The text you rewrite is processed in memory and not stored on our servers, unless you choose to create a share link or send it with a rating.</li>
                     <li>{{ icon('check') }}We collect only what we need to run your account, the API and payments.</li>
                     <li>{{ icon('check') }}We don't sell your data, show ads or use tracking cookies.</li>
                     <li>{{ icon('check') }}Razorpay handles payments; we never see your card, UPI or bank details.</li>
@@ -78,7 +78,11 @@
             <ul>
                 <li><strong>API keys:</strong> a one-way hash of each key and its first 12 characters (so you can tell keys apart), its name, creation date and whether it is active or revoked.</li>
                 <li><strong>API usage records:</strong> for each API request, the time, endpoint, status, processing time and, for failures, the type of error. These records never contain the text you sent.</li>
-                <li><strong>Email confirmation:</strong> whether you have confirmed your email address. Confirmation links are signed and expire after 3 days; we don’t store them.</li>
+                <li><strong>Email confirmation:</strong> whether you have confirmed your email address. We email a 6-digit code (stored only as a one-way hash, valid for 15 minutes, deleted once used) and a signed link, which isn’t stored and is set to expire after 3 days.</li>
+                <li><strong>Editor usage:</strong> for each rewrite in the editor, the time, the number of words, the tone, whether Ultimate mode was on, how much changed and how long it took, never the text itself. We use this for your free daily words and the stats on your dashboard (words this week, time saved, most-used tone). We also keep your bonus-word balance.</li>
+                <li><strong>Ratings:</strong> if you rate a result, your rating, the reasons you pick, any comment, the tone and word count. The original and rewritten text are included only if you tick the box to send them.</li>
+                <li><strong>Share links:</strong> if you create one, the original and rewritten text, the tone, and how many times the link was opened.</li>
+                <li><strong>Account status:</strong> if we suspend an account for breaking our terms, the date and the reason.</li>
                 <li><strong>Plan and quota:</strong> your API plan, whether it is a 30-day or yearly plan, how many requests it includes and how many you have used, its start and end dates, your top-up balance, and whether we have sent you a usage warning or renewal reminder for it.</li>
                 <li><strong>Payment records:</strong> what you bought, the amount, currency, any coupon and discount, the country used to set the price, Razorpay’s order, payment, subscription and refund IDs, the status and dates. If you turn on auto-renewal, we also keep Razorpay’s subscription ID and its status (we never see your card or UPI details).</li>
                 <li><strong>Invoices:</strong> for each purchase, the invoice number and date, what was bought, the amounts and taxes, and the name, email address and billing details on your account at the time.</li>
@@ -96,7 +100,12 @@
 
         <section id="your-text" class="doc-section">
             <h2>3. The text you rewrite</h2>
-            <p>Text you send to the editor or the API is processed in our server’s memory to produce the result and is discarded as soon as the response is sent. It is never written to our database or logs, never used to train any model, and never shared with anyone. If something fails while processing, our error logs record only the type of error and where in our code it happened, not its message, because messages could quote your text.</p>
+            <p>Text you send to the editor or the API is processed in our server’s memory to produce the result and is discarded as soon as the response is sent. It isn’t written to our database or logs, never used to train any model, and never shared with anyone, with two exceptions that only happen when you choose them:</p>
+            <ul>
+                <li><strong>Share links.</strong> When you click Share, we store the original and the rewrite so that anyone with the link can see them. The link stops working and the text is deleted after 30 days, or straight away when you delete the link from your dashboard. Share pages ask search engines not to index them.</li>
+                <li><strong>Ratings with text.</strong> When you rate a result you can tick a box to send the text with your rating, so we can see what went wrong. Only our staff can read it; it is used to improve the rewriting and is removed after 180 days (the rating itself stays).</li>
+            </ul>
+            <p>The free AI phrase checker works the same way: your text is checked in memory and discarded. The word counter runs entirely in your browser; its text never reaches our server. If something fails while processing, our error logs record only the type of error and where in our code it happened, not its message, because messages could quote your text.</p>
             <p>To let you reopen recent work, the editor saves your six most recent results (the original and rewritten text) in your own browser’s local storage, separately for each account, so other people who sign in on the same browser don’t see them. This stays on your device, and you can delete it with “Clear history” in the editor or through your browser settings.</p>
         </section>
 
@@ -136,6 +145,9 @@
                         <tbody>
                             <tr><td><span class="param">session</span></td><td>Essential cookie</td><td>Keeps you signed in, and holds short-lived sign-in and checkout state. Signed so it can’t be tampered with, and not readable by scripts.</td><td>Until you sign out or close your browser</td></tr>
                             <tr><td><span class="param">ai_humanizer_history:</span><wbr><span class="param">&lt;account number&gt;</span></td><td>Local storage</td><td>Your last six editor results, on your device only, kept separately for each account</td><td>Until you clear it</td></tr>
+                            <tr><td><span class="param">humanizer:tour-done</span></td><td>Local storage</td><td>Remembers that you have seen the editor’s short tour</td><td>Until you clear it</td></tr>
+                            <tr><td><span class="param">humanizer:prefill</span></td><td>Session storage</td><td>Carries your text from a free tool to the editor when you click “Fix with humanizer”; removed as soon as the editor opens</td><td>Until the editor opens or the tab closes</td></tr>
+                            <tr><td>App cache (service worker)</td><td>Cache storage</td><td>Keeps the site’s own styles, script, icons and offline page so it can install as an app and show a page when you’re offline. It never stores your text or account pages.</td><td>Until the site updates or you clear site data</td></tr>
                             <tr><td>Razorpay cookies</td><td>Third-party, essential</td><td>Set by Razorpay only when you open the checkout, to process the payment and prevent fraud</td><td>As set by Razorpay</td></tr>
                         </tbody>
                     </table>
@@ -153,7 +165,7 @@
                         <tbody>
                             <tr><td>Our cloud hosting provider (currently Render) and our database provider</td><td>Run our servers and store our database</td><td>The information described in this policy, stored on our behalf</td></tr>
                             <tr><td>Razorpay Software Private Limited</td><td>Processes payments</td><td>Your name, email, the amount, and the payment details you enter in the checkout</td></tr>
-                            <tr><td>Google</td><td>Sign-in (if you choose it), delivering our emails (Gmail) and serving web fonts (Google Fonts)</td><td>Sign-in data; your email address and the content of our emails to you (such as reset codes, receipts and invoices); your IP address when fonts load</td></tr>
+                            <tr><td>Google, or Brevo (Sendinblue SAS)</td><td>Sign-in with Google (if you choose it), delivering our emails (through Gmail or Brevo, whichever our server is set up with) and serving web fonts (Google Fonts)</td><td>Sign-in data; your email address and the content of our emails to you (such as reset codes, receipts and invoices); your IP address when fonts load</td></tr>
                             <tr><td>Cloudflare, Inc.</td><td>Checks that sign-ups come from people, not bots (Turnstile), without tracking cookies or puzzles</td><td>Technical signals from your browser and your IP address while you fill in the sign-up form</td></tr>
                             <tr><td>GitHub</td><td>Sign-in (if you choose it)</td><td>Sign-in data</td></tr>
                         </tbody>
@@ -177,6 +189,10 @@
                         <thead><tr><th>Information</th><th>How long</th></tr></thead>
                         <tbody>
                             <tr><td>Text you rewrite</td><td>Not kept: discarded once the response is sent</td></tr>
+                            <tr><td>Share links (with their text)</td><td>30 days, or until you delete the link</td></tr>
+                            <tr><td>Text sent with a rating (only if you choose to)</td><td>180 days; the rating itself until your account is deleted</td></tr>
+                            <tr><td>Editor usage records (numbers only) and bonus words</td><td>Until your account is deleted; daily word counters are deleted after 7 days</td></tr>
+                            <tr><td>Email confirmation codes</td><td>Valid for 15 minutes; deleted after use or shortly after expiring</td></tr>
                             <tr><td>Account details, API keys (including revoked keys), plan, top-up balance, usage, referral records and billing details</td><td>Until your account is deleted</td></tr>
                             <tr><td>Payment records and invoices</td><td>As long as tax and accounting laws require; in India, generally up to 8 years</td></tr>
                             <tr><td>Admin action records</td><td>Up to 8 years, as part of our accounting and security records</td></tr>
@@ -189,7 +205,7 @@
                     </table>
                 </div>
             </div>
-            <p>When you ask us to delete your account, we delete your account details, API keys, usage records, plan, referral records and billing details within 30 days and turn off any auto-renewal, except payment records and invoices that the law requires us to keep.</p>
+            <p>When you ask us to delete your account, we delete your account details, API keys, usage records, share links, the text sent with ratings, plan, referral records and billing details within 30 days (ratings stay only as anonymous counts) and turn off any auto-renewal, except payment records and invoices that the law requires us to keep (these are kept without your name and email address where the law allows).</p>
         </section>
 
         <section id="security" class="doc-section">

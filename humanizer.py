@@ -7436,7 +7436,22 @@ def pair_items(token):
         return None     # "higher wages and energy bills": "higher" may describe both, and put second it no longer can
     if items[0][0] > 0 and doc[items[0][0] - 1].lower_ in ('a', 'an', 'between'):
         return None
+    if base_verb_misread(doc[items[1][0]], token):
+        return None     # "can delve into complex problems and foster collaboration": "foster" read as a describing
+                        # word is a second verb; swapped, "can look into foster collaboration and complex problems"
     return items, False
+
+def base_verb_misread(first, head):
+    """True if `first`, the first word of a second list item, may really be a plain verb joined to the verb that
+    governs the list (base form after "can", "to" or a plural subject)."""
+    if first.tag_ in ('VB', 'VBP'):
+        return True
+    if not base_verb(first.lower_):
+        return False
+    verb = head.head
+    while verb.pos_ not in ('VERB', 'AUX') and verb.head.i != verb.i:
+        verb = verb.head
+    return verb.pos_ in ('VERB', 'AUX') and verb.tag_ in ('VB', 'VBP')
 
 LIST_EMPHASIS = {'even', 'especially', 'particularly', 'notably', 'above', 'ultimately', 'finally', 'mainly', 'mostly',
                  'primarily', 'chiefly', 'including'}

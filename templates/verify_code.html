@@ -1,0 +1,162 @@
+{% extends 'auth_base.html' %}
+{% from '_macros.html' import icon %}
+
+{% block title %}Verify your email · AI Humanizer{% endblock %}
+{% block robots %}noindex, nofollow{% endblock %}
+
+{% block form %}
+<div class="verify-badge" aria-hidden="true">{{ icon('mail', 'icon-lg') }}</div>
+<h1>Check your inbox</h1>
+<p class="sub">We sent a 6&#8209;digit code to <strong>{{ email }}</strong>. Enter it below to open your editor. The code expires in {{ minutes }} minutes.</p>
+
+{% if send_failed %}
+<div id="alertBox" class="callout callout-error" role="alert">{{ icon('alert') }}<span>We couldn't send the email just now. Try "Send a new code" in a minute.</span></div>
+{% else %}
+<div id="alertBox" class="callout" hidden></div>
+{% endif %}
+
+<form id="codeForm" novalidate>
+    <div class="field">
+        <label class="label" for="otp1">Verification code</label>
+        <div class="otp" id="otpInputs">
+            <input class="input" id="otp1" inputmode="numeric" autocomplete="one-time-code" aria-label="Digit 1" autofocus>
+            <input class="input" inputmode="numeric" aria-label="Digit 2">
+            <input class="input" inputmode="numeric" aria-label="Digit 3">
+            <input class="input" inputmode="numeric" aria-label="Digit 4">
+            <input class="input" inputmode="numeric" aria-label="Digit 5">
+            <input class="input" inputmode="numeric" aria-label="Digit 6">
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary btn-lg btn-block" id="verifyBtn">Verify and continue {{ icon('arrow-right') }}</button>
+</form>
+
+<div class="verify-help">
+    <span>Didn't get it? Check spam, or</span>
+    <button type="button" class="link-btn" id="resendBtn">send a new code</button>
+</div>
+
+<p class="auth-switch">Wrong address? <a href="/logout">Sign out</a> and create the account again.</p>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+    const NEXT = {{ next_page | tojson }};
+    const verifyBtn = document.getElementById('verifyBtn');
+    const verifyLabel = verifyBtn.innerHTML;
+    const resendBtn = document.getElementById('resendBtn');
+    const otpInputs = [...document.querySelectorAll('#otpInputs input')];
+
+    // --- OTP BOXES ---
+    function fillOtp(startIndex, digits) {
+        digits.split('').forEach((digit, offset) => {
+            const input = otpInputs[startIndex + offset];
+            if (input) input.value = digit;
+        });
+        otpInputs[Math.min(startIndex + digits.length, otpInputs.length - 1)].focus();
+        if (getOtp().length === otpInputs.length) submit();
+    }
+
+    otpInputs.forEach((input, i) => {
+        input.addEventListener('input', () => {
+            const digits = input.value.replace(/\D/g, '');
+            input.value = '';
+            if (digits) fillOtp(i, digits.slice(0, otpInputs.length - i));
+        });
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Backspace' && !input.value && i > 0) otpInputs[i - 1].focus();
+            if (e.key === 'ArrowLeft' && i > 0) otpInputs[i - 1].focus();
+            if (e.key === 'ArrowRight' && i < otpInputs.length - 1) otpInputs[i + 1].focus();
+        });
+        input.addEventListener('paste', (e) => {
+            const digits = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, otpInputs.length);
+            if (!digits) return;
+            e.preventDefault();
+            fillOtp(0, digits);
+        });
+        input.addEventListener('focus', () => input.select());
+    });
+
+    const getOtp = () => otpInputs.map(input => input.value).join('');
+
+    // --- VERIFY ---
+    let busy = false;
+    async function submit() {
+        if (busy) return;
+        hideAlert();
+        const code = getOtp();
+        if (code.length !== otpInputs.length) {
+            showAlert('error', 'Enter the full 6-digit code.');
+            return;
+        }
+        busy = true;
+        setLoading(verifyBtn, true, 'Checking…');
+        try {
+            const res = await fetch('/api/account/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+                showAlert('success', data.message || 'Email verified.');
+                setTimeout(() => { window.location.href = NEXT; }, 700);
+                return;
+            }
+            showAlert('error', data.message || data.error || 'That code didn\'t work.');
+            otpInputs.forEach(input => { input.value = ''; });
+            otpInputs[0].focus();
+        } catch (error) {
+            showAlert('error', 'Connection error. Please try again.');
+        }
+        busy = false;
+        setLoading(verifyBtn, false, verifyLabel);
+    }
+
+    document.getElementById('codeForm').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+
+    // --- RESEND (with a 60-second wait between codes) ---
+    let wait = 0;
+    function countdown(seconds) {
+        wait = seconds;
+        resendBtn.disabled = true;
+        const tick = () => {
+            if (wait <= 0) {
+                resendBtn.disabled = false;
+                resendBtn.textContent = 'send a new code';
+                return;
+            }
+            resendBtn.textContent = `send a new code (${wait}s)`;
+            wait -= 1;
+            setTimeout(tick, 1000);
+        };
+        tick();
+    }
+
+    resendBtn.addEventListener('click', async () => {
+        hideAlert();
+        resendBtn.disabled = true;
+        try {
+            const res = await fetch('/api/account/resend-verification', { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+                showAlert('success', data.message || 'We sent a new code.');
+                otpInputs.forEach(input => { input.value = ''; });
+                otpInputs[0].focus();
+                countdown(60);
+                return;
+            }
+            if (res.status === 429) {
+                showAlert('error', data.error || 'Too many codes. Please wait a little.');
+                countdown(Number(res.headers.get('Retry-After')) || 60);
+                return;
+            }
+            showAlert('error', data.error || 'We couldn\'t send the email. Please try again later.');
+        } catch (error) {
+            showAlert('error', 'Connection error. Please try again.');
+        }
+        resendBtn.disabled = false;
+    });
+
+    {% if not send_failed %}countdown(60);{% endif %}
+</script>
+{% endblock %}

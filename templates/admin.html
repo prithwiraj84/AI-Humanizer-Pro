@@ -14,7 +14,7 @@
         <div class="reveal">
             <span class="eyebrow">Admin</span>
             <h1 class="display">Admin panel</h1>
-            <p class="lede">Look up accounts, check payments, issue refunds, grant plans and manage coupons. Every change is logged.</p>
+            <p class="lede">Look up accounts, suspend or delete them, check payments, issue refunds, grant plans and words, read ratings and check email. Every change is logged.</p>
         </div>
     </header>
 
@@ -35,17 +35,26 @@
             <div class="kpi-foot" id="kRevenueFoot">After refunds</div>
         </div>
         <div class="card kpi reveal" style="--d: 4">
-            <div class="kpi-head">API requests, 24 h<span class="kpi-icon">{{ icon('activity') }}</span></div>
-            <div class="kpi-value" id="kRequests">—</div>
-            <div class="kpi-foot">All accounts</div>
+            <div class="kpi-head">Editor words today<span class="kpi-icon">{{ icon('activity') }}</span></div>
+            <div class="kpi-value" id="kEditor">—</div>
+            <div class="kpi-foot" id="kEditorFoot">&nbsp;</div>
         </div>
     </section>
+
+    <div class="callout callout-warning admin-mail-alert" id="mailAlert" hidden>
+        {{ icon('alert') }}
+        <div><strong>Email isn't set up.</strong> Sign-up codes and password resets can't be sent, <span id="mailAlertEffect">so
+            new accounts aren't asked to verify</span>. Set SENDER_EMAIL with SENDER_PASSWORD (SMTP) or BREVO_API_KEY, then restart.
+            <a href="#" onclick="document.getElementById('tab-email').click(); return false;">Email settings</a></div>
+    </div>
 
     <div class="admin-tabs reveal" style="--d: 5">
         <div class="segmented" id="adminTabs" role="tablist" aria-label="Admin sections">
             <input type="radio" name="tab" id="tab-users" value="users" checked><label for="tab-users">Users</label>
             <input type="radio" name="tab" id="tab-payments" value="payments"><label for="tab-payments">Payments</label>
             <input type="radio" name="tab" id="tab-coupons" value="coupons"><label for="tab-coupons">Coupons</label>
+            <input type="radio" name="tab" id="tab-ratings" value="ratings"><label for="tab-ratings">Ratings</label>
+            <input type="radio" name="tab" id="tab-email" value="email"><label for="tab-email">Email</label>
             <input type="radio" name="tab" id="tab-activity" value="activity"><label for="tab-activity">Activity log</label>
             <span class="segmented-thumb" aria-hidden="true"></span>
         </div>
@@ -123,6 +132,35 @@
         </div>
     </section>
 
+    <!-- RATINGS -->
+    <section class="admin-panel" id="panel-ratings" hidden>
+        <div class="card">
+            <div class="card-head card-head-wrap">
+                <div class="card-title">{{ icon('star') }}Ratings of results</div>
+                <div class="segmented segmented-sm" id="ratingFilter" role="tablist" aria-label="Filter ratings">
+                    <input type="radio" name="rating" id="rating-all" value="" checked><label for="rating-all">All</label>
+                    <input type="radio" name="rating" id="rating-up" value="up"><label for="rating-up">Good</label>
+                    <input type="radio" name="rating" id="rating-down" value="down"><label for="rating-down">Bad</label>
+                    <span class="segmented-thumb" aria-hidden="true"></span>
+                </div>
+            </div>
+            <div class="card-body" id="ratingSummary"></div>
+            <div id="ratingList"></div>
+        </div>
+    </section>
+
+    <!-- EMAIL -->
+    <section class="admin-panel" id="panel-email" hidden>
+        <div class="card">
+            <div class="card-head"><div class="card-title">{{ icon('mail') }}Email sending</div></div>
+            <div class="card-body" id="mailStatus"></div>
+            <div class="card-foot">
+                <span class="hint">Sends a short test email to your own address.</span>
+                <button class="btn btn-secondary btn-sm" type="button" id="mailTestBtn">Send a test email</button>
+            </div>
+        </div>
+    </section>
+
     <!-- ACTIVITY -->
     <section class="admin-panel" id="panel-activity" hidden>
         <div class="card">
@@ -133,6 +171,49 @@
 </main>
 
 {% include '_footer.html' %}
+
+<!-- Suspend Modal -->
+<div id="suspendModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="suspendTitle">
+    <div class="modal-dialog">
+        <div class="modal-head">
+            <div class="modal-icon danger">{{ icon('lock', 'icon-lg') }}</div>
+            <div class="modal-title" id="suspendTitle">Suspend account</div>
+            <p class="modal-desc" id="suspendDesc"></p>
+        </div>
+        <div class="modal-body">
+            <div class="field">
+                <label class="label" for="suspendReason">Reason <span class="muted">(for the log; not shown to them)</span></label>
+                <input class="input" type="text" id="suspendReason" maxlength="300" placeholder="e.g. abuse, chargeback, spam sign-ups">
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-secondary" type="button" onclick="closeModal('suspendModal')">Cancel</button>
+            <button class="btn btn-danger-solid" type="button" id="suspendBtn">Suspend</button>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Modal -->
+<div id="deleteModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+    <div class="modal-dialog">
+        <div class="modal-head">
+            <div class="modal-icon danger">{{ icon('trash', 'icon-lg') }}</div>
+            <div class="modal-title" id="deleteTitle">Delete account</div>
+            <p class="modal-desc">This removes the account, its API keys, share links, ratings and usage. It can't be undone.
+                Payments and invoices are kept (without the name and email) where the law requires it.</p>
+        </div>
+        <div class="modal-body">
+            <div class="field">
+                <label class="label" for="deleteConfirm">Type <span class="mono" id="deleteEmail"></span> to confirm</label>
+                <input class="input" type="text" id="deleteConfirm" autocomplete="off" spellcheck="false">
+            </div>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-secondary" type="button" onclick="closeModal('deleteModal')">Cancel</button>
+            <button class="btn btn-danger-solid" type="button" id="deleteBtn">Delete for good</button>
+        </div>
+    </div>
+</div>
 
 <!-- Refund Modal -->
 <div id="refundModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="refundTitle">
@@ -193,7 +274,8 @@
     // --- TABS ---
     initSegmented(document.getElementById('adminTabs'), (tab) => {
         document.querySelectorAll('.admin-panel').forEach(p => { p.hidden = p.id !== `panel-${tab}`; });
-        ({ users: loadUsers, payments: loadPayments, coupons: loadCoupons, activity: loadActions })[tab]();
+        ({ users: loadUsers, payments: loadPayments, coupons: loadCoupons, ratings: loadRatings, email: loadMail,
+           activity: loadActions })[tab]();
     });
 
     // --- OVERVIEW ---
@@ -206,7 +288,13 @@
         document.getElementById('kRevenue').textContent = o.revenue_30d.length ? o.revenue_30d.map(r => r.total).join(' + ') : '—';
         document.getElementById('kRevenueFoot').textContent = o.revenue_30d.length
             ? `${o.revenue_30d.reduce((n, r) => n + r.payments, 0)} payments, after refunds` : 'No payments yet';
-        document.getElementById('kRequests').textContent = o.requests_day.toLocaleString();
+        const e = o.editor;
+        document.getElementById('kEditor').textContent = e.today.words.toLocaleString();
+        document.getElementById('kEditorFoot').textContent = `${e.today.users.toLocaleString()} ${e.today.users === 1 ? 'person' : 'people'} · ${e.week.words.toLocaleString()} words this week · ${o.requests_day.toLocaleString()} API requests today`;
+        document.getElementById('mailAlert').hidden = o.mail.configured;
+        document.getElementById('mailAlertEffect').textContent = o.mail.verification_required
+            ? 'so new accounts are stuck on the code page until it works (REQUIRE_EMAIL_VERIFICATION=1)'
+            : 'so new accounts aren\u2019t asked to verify';
     }
 
     // --- USERS ---
@@ -216,7 +304,7 @@
             const { users } = await api(`/admin/api/users?q=${encodeURIComponent(q)}`);
             document.getElementById('userList').innerHTML = table(['User', 'Plan', '#Top-up', 'Joined', ''], users.map(u => `
                 <tr>
-                    <td><span class="cell-strong">${escapeHtml(u.username)}</span><div class="muted cell-sub">${escapeHtml(u.email)} ${u.verified ? '' : '<span class="pill pill-neutral">Unverified</span>'}</div></td>
+                    <td><span class="cell-strong">${escapeHtml(u.username)}</span><div class="muted cell-sub">${escapeHtml(u.email)} ${u.verified ? '' : '<span class="pill pill-neutral">Unverified</span>'} ${u.suspended ? '<span class="pill pill-danger">Suspended</span>' : ''}</div></td>
                     <td>${u.plan ? escapeHtml(u.plan) : '<span class="muted">—</span>'}</td>
                     <td class="num">${u.credits.toLocaleString()}</td>
                     <td class="muted">${escapeHtml(fmtDate(u.created_at))}</td>
@@ -235,7 +323,7 @@
     }
 
     function renderUser(d) {
-        const u = d.user, s = d.subscription;
+        const u = d.user, s = d.subscription, ed = d.editor, q = ed.quota;
         const box = document.getElementById('userDetail');
         box.hidden = false;
         box.innerHTML = `
@@ -253,6 +341,9 @@
                     <dt>Referral code</dt><dd class="mono">${escapeHtml(u.referral_code || '—')}</dd>
                     <dt>Referred by</dt><dd>${u.referred_by ? `<a href="#" onclick="openUser(${u.referred_by.id}); return false;">${escapeHtml(u.referred_by.email)}</a>` : '—'}</dd>
                     <dt>Billing details</dt><dd>${d.billing_profile ? escapeHtml([d.billing_profile.business_name, d.billing_profile.gstin, d.billing_profile.state_code].filter(Boolean).join(' · ') || '—') : '—'}</dd>
+                    <dt>Editor</dt><dd>${ed.words.toLocaleString()} words in ${ed.runs.toLocaleString()} rewrites · last ${escapeHtml(fmtDate(ed.last_used))}</dd>
+                    <dt>Words left</dt><dd>${q.unlimited ? 'Unlimited' : `${q.daily_left.toLocaleString()} today + ${q.bonus.toLocaleString()} bonus`}${ed.live_shares ? ` · ${ed.live_shares} share link${ed.live_shares === 1 ? '' : 's'}` : ''}</dd>
+                    <dt>Status</dt><dd>${u.suspended ? `<span class="pill pill-danger">Suspended</span> <span class="muted">${escapeHtml(fmtTime(u.suspended_at))}${u.suspended_reason ? ' · ' + escapeHtml(u.suspended_reason) : ''}</span>` : '<span class="pill pill-success">Active</span>'}</dd>
                 </dl>
                 <div class="detail-side">
                     <div class="plan-box">
@@ -276,7 +367,21 @@
                             <button class="btn btn-secondary btn-sm" type="button" onclick="grantCredits(${u.id}, this)">Add</button>
                         </div>
                     </div>
+                    <div class="admin-action">
+                        <label class="label" for="grantWords">Add editor bonus words</label>
+                        <div class="admin-action-row">
+                            <input class="input input-sm" type="number" id="grantWords" min="1" placeholder="e.g. 10000">
+                            <button class="btn btn-secondary btn-sm" type="button" onclick="grantWords(${u.id}, this)">Add</button>
+                        </div>
+                    </div>
                     <input class="input input-sm" type="text" id="grantNote" maxlength="200" placeholder="Note for the log (optional)" aria-label="Note for the activity log">
+                    ${u.admin_account ? '<p class="hint-text">Admin accounts can\'t be suspended or deleted here.</p>' : `
+                    <div class="danger-zone">
+                        ${u.suspended
+                            ? `<button class="btn btn-secondary btn-sm" type="button" onclick="reinstateUser(${u.id}, this)">${icon('unlock')}Reinstate</button>`
+                            : `<button class="btn btn-danger btn-sm" type="button" onclick="openSuspend(${u.id})">${icon('lock')}Suspend</button>`}
+                        <button class="btn btn-danger btn-sm" type="button" onclick="openDelete(${u.id})">${icon('trash')}Delete account</button>
+                    </div>`}
                 </div>
             </div>
             <div class="detail-section">
@@ -286,7 +391,67 @@
             ${d.referrals.length ? `<div class="detail-section"><div class="detail-title">Referred accounts</div>
                 ${table(['Account', 'Status', 'Joined'], d.referrals.map(r => `<tr><td>${escapeHtml(r.email)}</td><td>${escapeHtml(r.status)}</td><td class="muted">${escapeHtml(fmtDate(r.created_at))}</td></tr>`), '')}</div>` : ''}`;
         box.dataset.userId = u.id;
+        box.dataset.email = u.email;
+        box.dataset.name = u.username;
     }
+
+    async function grantWords(userId, button) {
+        button.disabled = true;
+        try {
+            toast((await api(`/admin/api/users/${userId}/words`, { words: document.getElementById('grantWords').value,
+                                                                  note: document.getElementById('grantNote').value })).message);
+            openUser(userId);
+        } catch (e) { toast(e.message, 'error'); } finally { button.disabled = false; }
+    }
+
+    // --- SUSPEND, REINSTATE, DELETE ---
+    let actionUser = null;
+    function openSuspend(userId) {
+        const box = document.getElementById('userDetail');
+        actionUser = userId;
+        document.getElementById('suspendDesc').textContent =
+            `${box.dataset.email} is signed out everywhere, can't sign in, and its API keys stop working. Auto-renewal is cancelled. You can reinstate it later.`;
+        document.getElementById('suspendReason').value = '';
+        openModal('suspendModal');
+        setTimeout(() => document.getElementById('suspendReason').focus(), 50);
+    }
+    document.getElementById('suspendBtn').addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+            const result = await api(`/admin/api/users/${actionUser}/suspend`, { reason: document.getElementById('suspendReason').value });
+            toast(result.message, result.warning ? 'error' : undefined);
+            closeModal('suspendModal');
+            openUser(actionUser);
+            loadUsers();
+        } catch (error) { toast(error.message, 'error'); } finally { button.disabled = false; }
+    });
+    async function reinstateUser(userId, button) {
+        button.disabled = true;
+        try {
+            toast((await api(`/admin/api/users/${userId}/reinstate`, {})).message);
+            openUser(userId);
+            loadUsers();
+        } catch (e) { toast(e.message, 'error'); } finally { button.disabled = false; }
+    }
+    function openDelete(userId) {
+        actionUser = userId;
+        document.getElementById('deleteEmail').textContent = document.getElementById('userDetail').dataset.email;
+        document.getElementById('deleteConfirm').value = '';
+        openModal('deleteModal');
+        setTimeout(() => document.getElementById('deleteConfirm').focus(), 50);
+    }
+    document.getElementById('deleteBtn').addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+            toast((await api(`/admin/api/users/${actionUser}/delete`, { confirm: document.getElementById('deleteConfirm').value })).message);
+            closeModal('deleteModal');
+            document.getElementById('userDetail').hidden = true;
+            loadUsers();
+            loadOverview().catch(() => {});
+        } catch (error) { toast(error.message, 'error'); } finally { button.disabled = false; }
+    });
 
     async function grantProduct(userId, button) {
         button.disabled = true;
@@ -415,6 +580,63 @@
             loadCoupons();
         } catch (e) { toast(e.message, 'error'); }
     }
+
+    // --- RATINGS ---
+    let ratingFilter = '';
+    initSegmented(document.getElementById('ratingFilter'), (value) => { ratingFilter = value; loadRatings(); });
+    async function loadRatings() {
+        try {
+            const { summary, feedback } = await api(`/admin/api/feedback?rating=${ratingFilter}`);
+            const total = summary.up + summary.down;
+            const pct = (up, down) => up + down ? Math.round(100 * up / (up + down)) + '% good' : '—';
+            document.getElementById('ratingSummary').innerHTML = `
+                <div class="rating-summary">
+                    <div><div class="kpi-value kpi-value-sm">${total ? pct(summary.up, summary.down) : '—'}</div><div class="muted">${summary.up} good · ${summary.down} bad, last 30 days</div></div>
+                    <div><div class="cell-strong">Standard</div><div class="muted">${pct(...summary.by_mode.standard)}</div></div>
+                    <div><div class="cell-strong">Ultimate</div><div class="muted">${pct(...summary.by_mode.ultimate)}</div></div>
+                    <div><div class="cell-strong">Top reasons</div><div class="muted">${summary.reasons.length ? summary.reasons.slice(0, 4).map(([r, n]) => `${escapeHtml(r)} (${n})`).join(' · ') : '—'}</div></div>
+                </div>`;
+            document.getElementById('ratingList').innerHTML = table(['When', 'Account', 'Rating', 'Mode', 'Reasons', ''], feedback.map(f => `
+                <tr>
+                    <td class="muted">${escapeHtml(fmtTime(f.created_at))}</td>
+                    <td>${escapeHtml(f.email || '—')}</td>
+                    <td>${f.rating === 'up' ? '<span class="pill pill-success">Good</span>' : '<span class="pill pill-danger">Bad</span>'}</td>
+                    <td class="muted">${escapeHtml(f.tone ? f.tone[0].toUpperCase() + f.tone.slice(1) : '')}${f.ultimate ? ' · Ultimate' : ''} · ${Number(f.words || 0).toLocaleString()} words</td>
+                    <td>${escapeHtml(f.reasons.join(', ') || '—')}${f.comment ? `<div class="muted cell-sub">“${escapeHtml(f.comment)}”</div>` : ''}</td>
+                    <td class="cell-actions">${f.input ? `<button class="btn btn-ghost btn-sm" type="button" onclick="toggleRatingText(this)">Text</button>` : ''}</td>
+                </tr>
+                ${f.input ? `<tr class="rating-text" hidden><td colspan="6"><div class="rating-pair"><div><div class="detail-title">Their text</div><p>${escapeHtml(f.input)}</p></div><div><div class="detail-title">Result</div><p>${escapeHtml(f.output || '')}</p></div></div></td></tr>` : ''}`),
+                'No ratings yet. They appear when people rate a result in the editor.');
+        } catch (e) { toast(e.message, 'error'); }
+    }
+    function toggleRatingText(button) {
+        const row = button.closest('tr').nextElementSibling;
+        row.hidden = !row.hidden;
+    }
+
+    // --- EMAIL ---
+    function renderMail(m) {
+        const rows = [
+            ['Status', m.configured ? `<span class="pill pill-success">Set up</span> ${escapeHtml(m.description || '')}` : '<span class="pill pill-danger">Not set up</span>'],
+            ['Email verification', m.verification_required ? 'Required: new accounts enter a 6-digit code before using the editor' : 'Off: new accounts aren\'t asked for a code'],
+            ['Last sent', escapeHtml(m.last_sent_at ? fmtTime(m.last_sent_at) : 'Nothing since the server started')],
+            ['Last error', m.last_error ? `<span class="text-danger">${escapeHtml(m.last_error)}</span> <span class="muted">${escapeHtml(fmtTime(m.last_error_at))}</span>` : 'None'],
+        ];
+        document.getElementById('mailStatus').innerHTML = `<dl class="dl">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+            ${m.configured ? '' : `<p class="hint-text">Set <span class="mono">SENDER_EMAIL</span> plus either <span class="mono">SENDER_PASSWORD</span> (an SMTP app password; <span class="mono">SMTP_SERVER</span>, <span class="mono">SMTP_PORT</span> 587 or 465) or <span class="mono">BREVO_API_KEY</span> (sends over HTTPS, for hosts that block SMTP) in the server's .env, then restart.</p>`}`;
+    }
+    async function loadMail() {
+        try { renderMail(await api('/admin/api/mail')); } catch (e) { toast(e.message, 'error'); }
+    }
+    document.getElementById('mailTestBtn').addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+            const result = await api('/admin/api/mail/test', {});
+            toast(result.message);
+            renderMail(result.mail);
+        } catch (error) { toast(error.message, 'error'); loadMail(); } finally { button.disabled = false; }
+    });
 
     // --- ACTIVITY ---
     async function loadActions() {

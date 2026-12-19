@@ -1,0 +1,4 @@
+Email is working
+
+Hi {{ username }}, this test was sent from the admin panel of {{ business_name }} ({{ description }}).
+Sign-up codes, password resets and receipts go out the same way.

@@ -1,0 +1,9 @@
+A friend joined: {{ words }} bonus words for you
+
+Hi {{ username }}, someone you invited just confirmed their account, so we've added {{ words }} words to your editor balance.
+You now have {{ balance }} bonus words. They're used after your free daily words and never expire.
+
+Open the editor: {{ editor_url }}
+Your invite link: {{ dashboard_url }}
+
+Thanks for spreading the word.

@@ -12,10 +12,10 @@ import traceback
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 from xml.sax.saxutils import escape as xml_escape
 import requests
-from flask import (Flask, render_template, request, jsonify, session, redirect, url_for, flash,
+from flask import (Flask, render_template, request, jsonify, session, redirect, url_for, flash, g,
                    Response, send_from_directory, has_app_context, has_request_context)
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -27,6 +27,7 @@ import billing
 import invoices
 import mailer
 import admin
+import engage
 import humanizer
 import paraphraser
 from humanizer import TONES, perform_nuclear_chaos, calculate_diff_metrics
@@ -106,6 +107,9 @@ VERIFY_LINK_LIFETIME = timedelta(days=3)
 OTP_LIFETIME = timedelta(minutes=10)
 OTP_RESEND_COOLDOWN = timedelta(seconds=60)
 MAX_OTP_ATTEMPTS = 5
+EMAIL_CODE_LIFETIME = timedelta(minutes=15)   # the sign-up verification code
+EMAIL_CODE_COOLDOWN = timedelta(seconds=60)
+MAX_EMAIL_CODE_ATTEMPTS = 5
 MAX_LOGIN_FAILURES = 5
 LOGIN_LOCKOUT_WINDOW = timedelta(minutes=15)
 
@@ -124,6 +128,7 @@ RATE_LIMITS = {
     'billing': (20, 3600),
     'coupon': (30, 3600),
     'verify_email': (5, 3600),
+    'verify_code': (20, 3600),
 }
 
 # --- EMAIL ---
@@ -175,7 +180,7 @@ def init_db():
     c = conn
 
     # Users table. email_verified defaults to 1 so accounts from before verification existed keep
-    # working; sign-ups insert 0 until the emailed link is opened.
+    # working; sign-ups insert 0 until the emailed code is entered (or the link opened).
     c.execute(db.ddl('''CREATE TABLE IF NOT EXISTS users
                  (id INTEGER PRIMARY KEY AUTOINCREMENT,
                   username TEXT UNIQUE NOT NULL,
@@ -281,6 +286,8 @@ def init_db():
         ('users', 'referral_code', 'TEXT'),
         ('users', 'referred_by', 'INTEGER'),
         ('users', 'avatar_url', 'TEXT'),
+        ('users', 'banned_at', 'TIMESTAMP'),
+        ('users', 'banned_reason', 'TEXT'),
         ('api_subscriptions', 'cycle', "TEXT NOT NULL DEFAULT 'monthly'"),
         ('api_subscriptions', 'credits', 'INTEGER NOT NULL DEFAULT 0'),
         ('api_subscriptions', 'warned_80', 'INTEGER NOT NULL DEFAULT 0'),
@@ -400,6 +407,18 @@ def init_db():
                   FOREIGN KEY (user_id) REFERENCES users (id))'''))
     c.execute('CREATE INDEX IF NOT EXISTS idx_autopay_user ON autopay_subscriptions (user_id)')
 
+    # Email verification codes (6 digits, kept only as a keyed hash): one live code per account
+    c.execute(db.ddl('''CREATE TABLE IF NOT EXISTS email_codes
+                 (user_id INTEGER PRIMARY KEY,
+                  code_hash TEXT NOT NULL,
+                  expires_at TIMESTAMP NOT NULL,
+                  sent_at TIMESTAMP NOT NULL,
+                  attempts INTEGER NOT NULL DEFAULT 0)'''))
+    # Sign-in matches the address whatever its capitals
+    c.execute('CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email))')
+    # Daily free words, usage counts, ratings and share links (engage.py)
+    engage.init_tables(c)
+
     # Replace any plaintext API keys with their hashes
     for row in c.execute('SELECT id, api_key FROM api_keys').fetchall():
         if row['api_key'].startswith('hmnz_'):
@@ -416,6 +435,10 @@ logger.info('Deep Rewrite: %s', 'available' if humanizer.deep_rewrite_available(
 if humanizer.deep_rewrite_available():
     logger.info('Deep Rewrite meaning check: %s', 'available' if paraphraser.entailment_available()
                 else 'not installed (no model in data/entailment; the steered and fresh rewrites stay off)')
+logger.info('Email: %s', mailer.describe())
+if not mailer.is_configured():
+    logger.warning('Email is not configured, so no verification code or password reset can be sent and new accounts '
+                   'are not verified. Set SENDER_EMAIL with SENDER_PASSWORD (SMTP) or BREVO_API_KEY.')
 paraphraser.preload()
 
 # --- HELPER FUNCTIONS ---
@@ -467,7 +490,8 @@ def verify_api_key(api_key):
     conn = get_db()
     try:
         return conn.execute('''SELECT k.*, u.email_verified FROM api_keys k JOIN users u ON u.id = k.user_id
-                               WHERE k.api_key = ? AND k.is_active = 1''', (hash_api_key(api_key),)).fetchone()
+                               WHERE k.api_key = ? AND k.is_active = 1 AND u.banned_at IS NULL''',
+                            (hash_api_key(api_key),)).fetchone()
     finally:
         conn.close()
 
@@ -504,11 +528,13 @@ def get_user(user_id):
         conn.close()
 
 # --- EMAIL VERIFICATION ---
-# Sign-ups get a signed link (no database table needed). Unverified accounts can use the free
-# editor, but need a verified address for API keys, the free API trial and purchases.
+# A new account gets a 6-digit code by email and has to enter it (on /verify) before it can use the editor, the
+# dashboard or the API (account_gate); the email also has a signed link that does the same. Google and GitHub
+# accounts arrive verified. Password resets verify too: the code reached the inbox.
 
 def verification_required():
-    """REQUIRE_EMAIL_VERIFICATION=1/0; by default on whenever email sending is configured."""
+    """REQUIRE_EMAIL_VERIFICATION=1/0; by default on whenever email sending is configured (without it no code could
+    arrive, and every new account would be locked out)."""
     setting = os.environ.get('REQUIRE_EMAIL_VERIFICATION', '')
     return setting == '1' if setting in ('0', '1') else mailer.is_configured()
 
@@ -518,14 +544,47 @@ def needs_verification(user):
 def verify_serializer():
     return URLSafeTimedSerializer(app.secret_key, salt='verify-email')
 
-def send_verification_email(user):
+def code_digest(user_id, code):
+    return hmac.new(app.secret_key.encode(), f'{user_id}:{code}'.encode(), hashlib.sha256).hexdigest()
+
+def send_verification_code(user, force=True):
+    """Email a new 6-digit code (replacing any earlier one), with the confirmation link. With force=False nothing is
+    sent while an earlier code is still live. Returns 'sent', 'live' or 'failed'."""
+    now = utcnow()
+    conn = get_db()
+    try:
+        row = conn.execute('SELECT expires_at FROM email_codes WHERE user_id = ?', (user['id'],)).fetchone()
+        if row and not force and db.to_datetime(row['expires_at']) > now:
+            return 'live'
+        code = f"{secrets.randbelow(1000000):06d}"
+        conn.execute('''INSERT INTO email_codes (user_id, code_hash, expires_at, sent_at, attempts) VALUES (?, ?, ?, ?, 0)
+                        ON CONFLICT (user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at,
+                        sent_at = excluded.sent_at, attempts = 0''',
+                     (user['id'], code_digest(user['id'], code), now + EMAIL_CODE_LIFETIME, now))
+        conn.commit()
+    finally:
+        conn.close()
     token = verify_serializer().dumps({'uid': user['id'], 'email': user['email']})
-    return mailer.send(user['email'], f'Confirm your email for {BUSINESS_NAME}', 'verify_email',
-                       username=user['username'], verify_url=f'{public_base_url()}/verify-email?token={token}')
+    # Sent inline (not queued), so the page can say if it failed
+    message = mailer.build(user['email'], f'Confirm your email for {BUSINESS_NAME}: your code is {code}', 'verify_email',
+                           username=user['username'], code=code, minutes=int(EMAIL_CODE_LIFETIME.total_seconds() // 60),
+                           verify_url=f'{public_base_url()}/verify-email?token={token}')
+    return 'sent' if mailer.deliver(message) else 'failed'
+
+def mark_verified(conn, user_id):
+    """Mark the account's address as verified (the caller commits) and give any referral bonus words. Returns the
+    referrer's reward, for engage.thank_referrer() once committed."""
+    conn.execute('UPDATE users SET email_verified = 1 WHERE id = ?', (user_id,))
+    conn.execute('DELETE FROM email_codes WHERE user_id = ?', (user_id,))
+    return engage.reward_referral_words(conn, user_id, utcnow())
+
+def suspended_message():
+    return 'This account has been suspended.' + (f' Contact {CONTACT_EMAIL} if you think this is a mistake.'
+                                                 if CONTACT_EMAIL else '')
 
 def unverified_response():
-    return jsonify({"error": "Verify your email address first. We sent you a link when you signed up; "
-                             "you can send a new one from the dashboard.", "code": "email_unverified"}), 403
+    return jsonify({"error": "Verify your email address first: enter the 6-digit code we emailed you "
+                             "(you can ask for a new one on the verification page).", "code": "email_unverified"}), 403
 
 # --- BOT PROTECTION (CLOUDFLARE TURNSTILE) ---
 
@@ -646,6 +705,8 @@ def housekeeping():
             conn.execute('DELETE FROM password_resets WHERE expires_at <= ?', (now,))
             conn.execute("DELETE FROM payments WHERE status = 'created' AND created_at <= ?",
                          (now - ABANDONED_ORDER_RETENTION,))
+            conn.execute('DELETE FROM email_codes WHERE expires_at <= ?', (now,))
+            engage.housekeeping(conn, now)
             conn.commit()
         finally:
             conn.close()
@@ -749,6 +810,9 @@ def template_globals():
         'api_plans': billing.PLANS,
         'deep_rewrite_available': humanizer.deep_rewrite_available(),
         'deep_rewrite_max_chars': paraphraser.MAX_CHARS,
+        'free_daily_words': engage.FREE_DAILY_WORDS,
+        'referrer_bonus_words': engage.REFERRER_BONUS_WORDS,
+        'referred_bonus_words': engage.REFERRED_BONUS_WORDS,
         'current_year': utcnow().year,
     }
 
@@ -773,13 +837,48 @@ def remember_referral():
     if request.method == 'GET' and code and 'user_id' not in session and re.fullmatch(r'[A-Z0-9]{4,16}', code):
         session['ref'] = code
 
+# What a signed-in account needs to be verified (where verification is required) and not suspended to use
+GATED_PREFIXES = ('/editor', '/dashboard', '/api/', '/humanize')
+# ...and what an unverified one may still do (verify, ask for a code, reset its password, use the free tools)
+UNVERIFIED_ALLOWED = ('/api/account/verify', '/api/account/resend-verification', '/api/send-otp', '/api/reset-password',
+                      '/api/tools/')
+
+@app.before_request
+def account_gate():
+    """Every request of a signed-in session: a suspended account is signed out, and an unverified one (where
+    verification is required) is sent to /verify until it enters its code."""
+    user_id = session.get('user_id')
+    if not user_id or request.endpoint == 'static':
+        return None
+    user = get_user(user_id)
+    if user is None:
+        session.clear()
+        return None
+    g.user = user
+    path = request.path
+    if user['banned_at']:
+        session.clear()
+        if path.startswith(GATED_PREFIXES) or path.startswith('/admin'):
+            if wants_json():
+                return jsonify({"error": suspended_message(), "code": "account_suspended"}), 403
+            flash(suspended_message(), 'error')
+            return redirect('/login')
+        return None
+    if (needs_verification(user) and path.startswith(GATED_PREFIXES) and not path.startswith(UNVERIFIED_ALLOWED)
+            and path != '/api/account'):
+        if wants_json():
+            return unverified_response()
+        return redirect('/verify?next=' + quote(request.full_path.rstrip('?'), safe='/'))
+    return None
+
 # Pages listed in the sitemap: (path, template whose change date is used as lastmod)
 SITEMAP_PAGES = [('/', 'landing.html'), ('/pricing', 'pricing.html'), ('/docs', 'docs.html'), ('/signup', 'signup.html'),
+                 ('/ai-phrase-checker', 'tools_ai_phrases.html'), ('/word-counter', 'tools_word_counter.html'),
                  ('/privacy', 'privacy.html'), ('/terms', 'terms.html'), ('/refunds', 'refunds.html'),
                  ('/contact', 'contact.html')]
 # Paths search engines shouldn't crawl (account pages, API endpoints, auth flows)
 PRIVATE_PATHS = ['/editor', '/dashboard', '/api/', '/humanize', '/auth/', '/login/', '/logout', '/forgot-password',
-                 '/verify-email', '/admin', '/internal/']
+                 '/verify-email', '/verify', '/admin', '/internal/', '/s/', '/offline']
 
 @app.route('/robots.txt')
 def robots_txt():
@@ -874,7 +973,9 @@ def login():
                 minutes = max(1, math.ceil((unlock_at - now).total_seconds() / 60))
                 return jsonify({"success": False, "message": f"Too many failed attempts. Try again in {minutes} minute(s)."}), 429
 
-            user = conn.execute('SELECT * FROM users WHERE email = ?', (email,)).fetchone()
+            # Any capitals: "Jane@Example.com" signs in as "jane@example.com" (an exact match first)
+            user = conn.execute('SELECT * FROM users WHERE lower(email) = lower(?) ORDER BY (email = ?) DESC',
+                                (email, email)).fetchone()
             if not user or not verify_password(user['password'], password):
                 conn.execute('INSERT INTO login_failures (email, failed_at) VALUES (?, ?)', (throttle_key, now))
                 conn.execute('DELETE FROM login_failures WHERE failed_at <= ?', (window_start,))
@@ -890,10 +991,17 @@ def login():
         finally:
             conn.close()
 
+        if user['banned_at']:
+            return jsonify({"success": False, "message": suspended_message()}), 403
+
         session.clear()
         session['user_id'] = user['id']
         session['username'] = user['username']
         session['avatar'] = user['avatar_url']   # set if the account was ever used with Google/GitHub
+        if needs_verification(user):
+            send_verification_code(user, force=False)
+            return jsonify({"success": True, "message": "Enter the code we emailed you to finish signing in.",
+                            "verify": True, "next": "/verify"})
         return jsonify({"success": True, "message": "Login successful"})
 
     return render_template('login.html')
@@ -904,7 +1012,7 @@ def signup():
     if request.method == 'POST':
         data = get_json_body()
         username = get_str(data, 'username')
-        email = get_str(data, 'email')
+        email = get_str(data, 'email').lower()
         raw_password = get_str(data, 'password', strip=False)
 
         if not username or not email or not raw_password:
@@ -922,6 +1030,8 @@ def signup():
         password = hash_password(raw_password)
         conn = get_db()
         try:
+            if conn.execute('SELECT 1 FROM users WHERE lower(email) = ?', (email,)).fetchone():
+                return jsonify({"success": False, "message": "Username or email already exists"}), 400
             user_id = conn.execute('INSERT INTO users (username, email, password, email_verified) VALUES (?, ?, ?, 0) RETURNING id',
                                    (username, email, password)).fetchone()['id']
             billing.record_referral(conn, user_id, session.get('ref'), utcnow())
@@ -931,11 +1041,16 @@ def signup():
         finally:
             conn.close()
 
-        session.pop('ref', None)
-        verify_sent = mailer.is_configured() and send_verification_email({'id': user_id, 'email': email, 'username': username})
-        message = (f"Account created. We sent a confirmation link to {email}." if verify_sent
-                   else "Account created successfully")
-        return jsonify({"success": True, "message": message, "verify_sent": bool(verify_sent)})
+        # Signed in straight away; where verification is required, the account goes to /verify for its code
+        session.clear()
+        session['user_id'] = user_id
+        session['username'] = username
+        if verification_required():
+            verify_sent = send_verification_code({'id': user_id, 'email': email, 'username': username}) == 'sent'
+            message = (f"Account created. We sent a 6-digit code to {email}." if verify_sent else
+                       "Account created, but we couldn't send the code. Ask for a new one on the next page.")
+            return jsonify({"success": True, "message": message, "verify_sent": verify_sent, "next": "/verify"})
+        return jsonify({"success": True, "message": "Account created successfully", "verify_sent": False, "next": "/editor"})
 
     return render_template('signup.html')
 
@@ -950,14 +1065,18 @@ def verify_email():
         return render_template('verify_email.html', state='invalid'), 400
 
     conn = get_db()
+    reward = None
     try:
         # The link only counts for the address it was sent to
-        updated = conn.execute('UPDATE users SET email_verified = 1 WHERE id = ? AND lower(email) = lower(?)',
-                               (data.get('uid'), data.get('email', ''))).rowcount
+        user = conn.execute('SELECT id, email_verified FROM users WHERE id = ? AND lower(email) = lower(?)',
+                            (data.get('uid'), data.get('email', ''))).fetchone()
+        if user and not user['email_verified']:
+            reward = mark_verified(conn, user['id'])
         conn.commit()
     finally:
         conn.close()
-    if not updated:
+    engage.thank_referrer(reward)
+    if not user:
         return render_template('verify_email.html', state='invalid'), 400
     return render_template('verify_email.html', state='verified', signed_in='user_id' in session)
 
@@ -971,13 +1090,15 @@ def account_info():
     conn = get_db()
     try:
         referral = billing.referral_summary(conn, user['id'])
+        referral['words'] = engage.referral_words_summary(conn, user['id'])
+        quota = engage.allowance(conn, user, utcnow())
     finally:
         conn.close()
     referral['url'] = f"{public_base_url()}/signup?ref={referral['code']}" if referral['code'] else None
     return jsonify({
         "username": user['username'], "email": user['email'],
         "email_verified": bool(user['email_verified']), "verification_required": verification_required(),
-        "referral": referral,
+        "referral": referral, "quota": quota,
     })
 
 @app.route('/api/account/resend-verification', methods=['POST'])
@@ -989,9 +1110,61 @@ def resend_verification():
     user = get_user(session['user_id'])
     if user is None or user['email_verified']:
         return jsonify({"success": True, "message": "Your email address is already verified."})
-    if not mailer.is_configured() or not send_verification_email(user):
+    if send_verification_code(user) != 'sent':
         return jsonify({"success": False, "error": "We couldn't send the email. Please try again later."}), 503
-    return jsonify({"success": True, "message": f"We sent a new link to {user['email']}."})
+    return jsonify({"success": True, "message": f"We sent a new code to {user['email']}."})
+
+@app.route('/verify')
+@login_required
+def verify_page():
+    """Enter the emailed code. A code is sent on the way in if the account has no live one."""
+    user = get_user(session['user_id'])
+    next_page = safe_next(request.args.get('next')) or '/editor'
+    if next_page.startswith('/verify'):
+        next_page = '/editor'
+    if user is None:
+        return redirect('/login')
+    if not needs_verification(user):
+        return redirect(next_page)
+    outcome = send_verification_code(user, force=False)
+    return render_template('verify_code.html', email=user['email'], next_page=next_page, send_failed=outcome == 'failed',
+                           minutes=int(EMAIL_CODE_LIFETIME.total_seconds() // 60))
+
+@app.route('/api/account/verify', methods=['POST'])
+@login_required
+def verify_code():
+    retry_after = limiter.hit(f"verify_code:{session['user_id']}", *RATE_LIMITS['verify_code'])
+    if retry_after:
+        return too_many_requests(retry_after)
+    code = re.sub(r'\D', '', get_str(get_json_body(), 'code'))
+    user = get_user(session['user_id'])
+    if user is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    if user['email_verified']:
+        return jsonify({"success": True, "message": "Your email address is already verified."})
+    if len(code) != 6:
+        return jsonify({"success": False, "message": "Enter the 6-digit code from the email."}), 400
+    conn = get_db()
+    try:
+        row = conn.execute('SELECT * FROM email_codes WHERE user_id = ?', (user['id'],)).fetchone()
+        if row is None or db.to_datetime(row['expires_at']) <= utcnow():
+            return jsonify({"success": False, "message": "This code has expired. Send a new one."}), 400
+        if not hmac.compare_digest(row['code_hash'], code_digest(user['id'], code)):
+            # A few guesses only, so the 6-digit code can't be brute-forced
+            attempts = row['attempts'] + 1
+            if attempts >= MAX_EMAIL_CODE_ATTEMPTS:
+                conn.execute('DELETE FROM email_codes WHERE user_id = ?', (user['id'],))
+                conn.commit()
+                return jsonify({"success": False, "message": "Too many wrong codes. Send a new one."}), 400
+            conn.execute('UPDATE email_codes SET attempts = ? WHERE user_id = ?', (attempts, user['id']))
+            conn.commit()
+            return jsonify({"success": False, "message": "That code isn't right. Check the email and try again."}), 400
+        reward = mark_verified(conn, user['id'])
+        conn.commit()
+    finally:
+        conn.close()
+    engage.thank_referrer(reward)
+    return jsonify({"success": True, "message": "Email verified. Welcome aboard!"})
 
 @app.route('/forgot-password')
 def forgot_password_page():
@@ -1090,6 +1263,7 @@ def find_or_create_oauth_user(provider, provider_user_id, email, display_name, r
             user = conn.execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
         return user
 
+    reward = None
     try:
         user = conn.execute('''SELECT u.* FROM oauth_accounts o JOIN users u ON u.id = o.user_id
                                WHERE o.provider = ? AND o.provider_user_id = ?''',
@@ -1101,17 +1275,21 @@ def find_or_create_oauth_user(provider, provider_user_id, email, display_name, r
         user = conn.execute('SELECT * FROM users WHERE lower(email) = lower(?)', (email,)).fetchone()
         if user and not user['email_verified']:
             # Someone may have signed up with this address without owning it; their password stops working
-            conn.execute('UPDATE users SET email_verified = 1, password = ? WHERE id = ?', (OAUTH_ONLY_PASSWORD, user['id']))
+            conn.execute('UPDATE users SET password = ? WHERE id = ?', (OAUTH_ONLY_PASSWORD, user['id']))
+            reward = mark_verified(conn, user['id'])
             user = conn.execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
         if not user:
             new_id = conn.execute('INSERT INTO users (username, email, password, email_verified) VALUES (?, ?, ?, 1) RETURNING id',
-                                  (unique_username(conn, display_name), email, OAUTH_ONLY_PASSWORD)).fetchone()['id']
+                                  (unique_username(conn, display_name), email.lower(), OAUTH_ONLY_PASSWORD)).fetchone()['id']
             billing.record_referral(conn, new_id, referral_code, utcnow())
+            reward = engage.reward_referral_words(conn, new_id, utcnow())
             user = conn.execute('SELECT * FROM users WHERE id = ?', (new_id,)).fetchone()
 
         conn.execute('INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email) VALUES (?, ?, ?, ?)',
                      (user['id'], provider, provider_user_id, email))
         conn.commit()
+        with app.app_context():
+            engage.thank_referrer(reward)
         return with_avatar(user)
     finally:
         conn.close()
@@ -1149,6 +1327,10 @@ def oauth_callback(provider):
         return redirect('/login')
 
     user = find_or_create_oauth_user(provider, provider_user_id, email, display_name, session.get('ref'), avatar_url)
+    if user['banned_at']:
+        session.clear()
+        flash(suspended_message(), 'error')
+        return redirect('/login')
     next_page = safe_next(session.get('login_next'))
     session.clear()
     session['user_id'] = user['id']
@@ -1163,7 +1345,7 @@ def oauth_callback(provider):
 @app.route('/api/send-otp', methods=['POST'])
 @rate_limited('send_otp')
 def send_otp():
-    email = get_str(get_json_body(), 'email')
+    email = get_str(get_json_body(), 'email').lower()
     if not email:
         return jsonify({"success": False, "message": "Email is required."}), 400
 
@@ -1173,7 +1355,7 @@ def send_otp():
     conn = get_db()
     try:
         # 1. Check if user exists
-        user = conn.execute('SELECT * FROM users WHERE email = ?', (email,)).fetchone()
+        user = conn.execute('SELECT * FROM users WHERE lower(email) = ?', (email,)).fetchone()
 
         if not user:
             return jsonify(generic_reply)
@@ -1195,7 +1377,7 @@ def send_otp():
         conn.commit()
 
         # 5. Send Email
-        if send_otp_email(email, otp):
+        if send_otp_email(user['email'], otp):
             return jsonify(generic_reply)
 
         conn.execute('DELETE FROM password_resets WHERE email = ?', (email,))
@@ -1208,7 +1390,7 @@ def send_otp():
 @rate_limited('reset_password')
 def reset_password_logic():
     data = get_json_body()
-    email = get_str(data, 'email')
+    email = get_str(data, 'email').lower()
     otp = get_str(data, 'otp')
     new_password = get_str(data, 'new_password', strip=False)
 
@@ -1243,7 +1425,11 @@ def reset_password_logic():
             return jsonify({"success": False, "message": "Invalid OTP."}), 400
 
         # 2. Update Password (the code reached this inbox, so the address is verified too)
-        conn.execute('UPDATE users SET password = ?, email_verified = 1 WHERE email = ?', (hash_password(new_password), email))
+        conn.execute('UPDATE users SET password = ? WHERE lower(email) = ?', (hash_password(new_password), email))
+        reward = None
+        for user in conn.execute('SELECT id, email_verified FROM users WHERE lower(email) = ?', (email,)).fetchall():
+            if not user['email_verified']:
+                reward = mark_verified(conn, user['id']) or reward
 
         # 3. Delete OTP (Prevents reuse)
         conn.execute('DELETE FROM password_resets WHERE email = ?', (email,))
@@ -1253,6 +1439,7 @@ def reset_password_logic():
 
         # Commit everything
         conn.commit()
+        engage.thank_referrer(reward)
 
         return jsonify({"success": True, "message": "Password reset successfully!"})
 
@@ -1707,7 +1894,9 @@ def scheduled_tasks():
                                  remaining=f"{max(0, row['requests_limit'] - row['requests_used']):,}",
                                  pricing_url=f'{public_base_url()}/pricing'))
     logger.info('Scheduled tasks: %s expiry reminder(s) sent', sent)
-    return jsonify({"success": True, "reminders_sent": sent})
+    nudges = engage.send_get_started_emails(utcnow())
+    logger.info('Scheduled tasks: %s get-started email(s) sent', nudges)
+    return jsonify({"success": True, "reminders_sent": sent, "get_started_sent": nudges})
 
 # ==========================================
 #   CORE HUMANIZER ENDPOINT
@@ -1783,17 +1972,29 @@ class JobStore:
 
 jobs = JobStore()
 
-def run_job(key, text, tone, deep_mode, max_change=False):
+def editor_done(user_id, result, text, tone, ultimate, started, reservation):
+    """After an editor rewrite: count it (numbers only) and report the words left."""
+    if reservation is None:
+        return result
+    changed = float(str(result.get('structural_changes', '0')).rstrip('%') or 0)
+    engage.record_activity(user_id, engage.count_words(text), tone, ultimate, changed, time.perf_counter() - started)
+    result['quota'] = engage.quota_for(user_id)
+    return result
+
+def run_job(key, text, tone, deep_mode, max_change=False, user_id=None, reservation=None):
     """A background Deep Rewrite (see JobStore); it holds the Deep Rewrite slot the request took until it ends."""
+    started = time.perf_counter()
     try:
         report = {}
         humanized_text = perform_nuclear_chaos(text, tone, deep_mode, True,
                                                progress=lambda share: jobs.progress(key, share), report=report,
                                                max_change=max_change)
-        jobs.finish(key, result=humanize_result(text, humanized_text, report))
+        result = humanize_result(text, humanized_text, report)
+        jobs.finish(key, result=editor_done(user_id, result, text, tone, deep_mode and max_change, started, reservation))
     except Exception as e:
         # Log only the error type and location: messages can quote the user's text, which is never stored
         logger.error('Humanize job failed: %s at %s', type(e).__name__, error_location(e))
+        engage.refund_words(reservation)
         jobs.finish(key, error="Processing failed.")
     finally:
         paraphraser.release()
@@ -1876,7 +2077,8 @@ def humanize():
             return too_many_requests(retry_after)
 
     # The REST API is paid: each valid API request uses one request from the account's plan
-    # (then its top-up credits). The web editor (signed-in session, no API key) stays free.
+    # (then its top-up credits). The web editor (signed-in session, no API key) has free words every day, then the
+    # account's bonus words (engage.py); a paid plan makes it unlimited. Both are given back if the rewrite fails.
     charge = None
     if api_user_id:
         charge = billing.consume_request(api_user_id, utcnow())
@@ -1884,17 +2086,27 @@ def humanize():
             return plan_required_response(charge.row)
         if charge.warn:
             send_quota_warning(api_user_id, charge.row)
+    reservation = None
+    if not api_key:
+        words = engage.count_words(text)
+        reservation, quota = engage.reserve_words(session['user_id'], words, utcnow())
+        if reservation is None:
+            if quota is None:
+                return jsonify({"error": "Authentication required"}), 401
+            return jsonify({"error": engage.out_of_words_message(words, quota), "code": "daily_words", "quota": quota}), 429
 
     # A long Deep Rewrite from the editor runs in the background (see JobStore); the API waits for its result
     job = None
     if background:
         job = jobs.start(session['user_id'])
         if job is None:
+            engage.refund_words(reservation)
             return jsonify({"error": "A rewrite of yours is still running. Please wait for it to finish."}), 409
 
     if deep_rewrite and not paraphraser.reserve():
         if charge:
             billing.refund_request(api_user_id, charge)
+        engage.refund_words(reservation)
         if job:
             jobs.drop(job)
         response = jsonify({"error": "The rewriting models are busy with other texts. Please try again in a minute."})
@@ -1903,13 +2115,16 @@ def humanize():
         return response
 
     if job:
-        threading.Thread(target=run_job, args=(job, text, tone, deep_mode, max_change), daemon=True).start()
+        threading.Thread(target=run_job, args=(job, text, tone, deep_mode, max_change, session['user_id'], reservation),
+                         daemon=True).start()
         return jsonify({"job": job}), 202
 
     try:
         report = {}
         humanized_text = perform_nuclear_chaos(text, tone, deep_mode, deep_rewrite, report=report, max_change=max_change)
         result = humanize_result(text, humanized_text, report)
+        if reservation is not None:
+            result = editor_done(session['user_id'], result, text, tone, deep_mode and max_change, start_time, reservation)
 
         response_time = (time.perf_counter() - start_time) * 1000
 
@@ -1924,6 +2139,7 @@ def humanize():
         logger.error('Humanize failed: %s at %s', type(e).__name__, error_location(e))
         if charge:
             billing.refund_request(api_user_id, charge)
+        engage.refund_words(reservation)
         if api_key_id:
             response_time = (time.perf_counter() - start_time) * 1000
             log_api_usage(api_key_id, '/humanize', 'error', response_time, type(e).__name__)
@@ -2026,6 +2242,9 @@ def humanize_batch():
 
 # Admin panel at /admin (only for verified accounts listed in ADMIN_EMAILS)
 app.register_blueprint(admin.bp)
+# Daily words, stats, ratings, share links, the free tools and the installable app
+app.register_blueprint(engage.bp)
+engage.setup(limiter, too_many_requests, public_base_url, BUSINESS_NAME)
 
 if __name__ == '__main__':
     # Running on 5001 to avoid conflicts. Debug mode only when FLASK_DEBUG=1 (never in production)

@@ -16,6 +16,9 @@
             <h1 class="display">Turn machine-written drafts into <em>natural prose</em>.</h1>
             <p class="lede">Paste your text, choose a tone, and review every rewritten word before you copy it.</p>
         </div>
+        <div class="page-head-actions reveal" style="--d: 1">
+            <button class="btn btn-ghost btn-sm" type="button" id="tourBtn">{{ icon('info') }}<span>Quick tour</span></button>
+        </div>
     </header>
 
     <section class="card editor reveal" style="--d: 1">
@@ -82,6 +85,7 @@
                         <span class="legend-item"><span class="legend-swatch is-kept"></span>Longest unchanged</span>
                     </span>
                     <div class="pane-actions">
+                        <button class="btn btn-ghost btn-sm" type="button" id="shareBtn" onclick="shareResult(this)" title="Get a link that shows the before and after">{{ icon('share') }}<span>Share</span></button>
                         <button class="btn btn-ghost btn-sm" type="button" onclick="copyResult(this)">{{ icon('copy') }}<span>Copy</span></button>
                         <button class="btn btn-ghost btn-sm" type="button" onclick="downloadText()">{{ icon('download') }}<span>Download</span></button>
                     </div>
@@ -89,8 +93,45 @@
             </div>
         </div>
 
+        <div class="result-bar" id="resultBar" hidden>
+            <div class="rate" id="rate">
+                <span class="rate-label">How was this result?</span>
+                <button class="rate-btn" type="button" data-rate="up" aria-pressed="false" aria-label="Good result" title="Good result">{{ icon('thumbs-up') }}</button>
+                <button class="rate-btn" type="button" data-rate="down" aria-pressed="false" aria-label="Bad result" title="Bad result">{{ icon('thumbs-down') }}</button>
+                <span class="rate-thanks" id="rateThanks" hidden>{{ icon('check') }}Thanks, noted.</span>
+            </div>
+            <div class="rate-form" id="rateForm" hidden>
+                <div class="rate-form-title">What went wrong? <span class="muted">Pick any that apply</span></div>
+                <div class="chips" id="rateReasons">
+                    <label class="chip"><input type="checkbox" value="meaning"><span>Changed the meaning</span></label>
+                    <label class="chip"><input type="checkbox" value="awkward"><span>Awkward wording</span></label>
+                    <label class="chip"><input type="checkbox" value="too_little"><span>Not changed enough</span></label>
+                    <label class="chip"><input type="checkbox" value="grammar"><span>Grammar mistakes</span></label>
+                    <label class="chip"><input type="checkbox" value="tone"><span>Wrong tone</span></label>
+                    <label class="chip"><input type="checkbox" value="other"><span>Something else</span></label>
+                </div>
+                <textarea class="input rate-comment" id="rateComment" maxlength="500" rows="2" placeholder="Anything to add? (optional)"></textarea>
+                <label class="check"><input type="checkbox" id="rateInclude"><span>Send this text and its result with my rating, so the team can see what went wrong</span></label>
+                <div class="rate-form-actions">
+                    <button class="btn btn-ghost btn-sm" type="button" id="rateCancel">Cancel</button>
+                    <button class="btn btn-primary btn-sm" type="button" id="rateSend">Send rating</button>
+                </div>
+            </div>
+        </div>
+
         <div class="editor-cta">
-            <span class="hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> to humanize</span>
+            <div class="cta-left">
+                <div class="quota" id="quota" hidden>
+                    <div class="quota-bar" aria-hidden="true"><span id="quotaFill"></span></div>
+                    <span class="quota-text" id="quotaText"></span>
+                    <a class="quota-more" href="/dashboard#invite" id="quotaMore">Get more</a>
+                </div>
+                <div class="notify-ask" id="notifyAsk" hidden>
+                    {{ icon('bell') }}<span>This can take a minute.</span>
+                    <button class="link-btn" type="button" id="notifyBtn">Notify me when it's done</button>
+                </div>
+                <span class="hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> to humanize</span>
+            </div>
             <button id="actionBtn" class="btn btn-primary btn-lg" type="button" onclick="processText()">
                 {{ icon('sparkle') }}<span>Humanize text</span>
             </button>
@@ -137,6 +178,43 @@
 </main>
 
 {% include '_footer.html' %}
+
+<!-- Share Modal -->
+<div id="shareModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+    <div class="modal-dialog">
+        <div class="modal-head">
+            <div class="modal-icon success">{{ icon('link', 'icon-lg') }}</div>
+            <div class="modal-title" id="shareTitle">Your share link is ready</div>
+            <p class="modal-desc">Anyone with this link can see the original text and the rewrite, side by side, for 30 days. You can delete it any time from your dashboard.</p>
+        </div>
+        <div class="modal-body">
+            <div class="share-link">
+                <input class="input mono" id="shareUrl" readonly aria-label="Share link">
+                <button class="btn btn-secondary" type="button" id="shareCopy">{{ icon('copy') }}<span>Copy</span></button>
+            </div>
+        </div>
+        <div class="modal-foot">
+            <a class="btn btn-ghost" id="shareOpen" href="#" target="_blank" rel="noopener">{{ icon('external') }}Open</a>
+            <button class="btn btn-primary" type="button" data-close>Done</button>
+        </div>
+    </div>
+</div>
+
+<!-- First-visit tour -->
+<div class="tour" id="tour" hidden>
+    <div class="tour-hole" id="tourHole" aria-hidden="true"></div>
+    <div class="tour-pop" id="tourPop" role="dialog" aria-modal="false" aria-labelledby="tourTitle">
+        <div class="tour-count" id="tourCount"></div>
+        <div class="tour-title" id="tourTitle"></div>
+        <p class="tour-text" id="tourText"></p>
+        <div class="tour-actions">
+            <button class="btn btn-ghost btn-sm" type="button" id="tourSkip">Skip</button>
+            <span class="tour-spacer"></span>
+            <button class="btn btn-secondary btn-sm" type="button" id="tourBack">Back</button>
+            <button class="btn btn-primary btn-sm" type="button" id="tourNext">Next</button>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -359,21 +437,214 @@
                 })
             });
             let data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
-            if (response.status === 202 && data.job) data = await waitForJob(data.job);
+            if (!response.ok) {
+                if (data.code === 'email_unverified') { window.location.href = '/verify?next=/editor'; return; }
+                if (data.code === 'account_suspended') { window.location.href = '/login'; return; }
+                if (data.quota) renderQuota(data.quota);
+                throw new Error(data.error || 'Something went wrong. Please try again.');
+            }
+            if (response.status === 202 && data.job) {
+                showNotifyAsk(true);
+                data = await waitForJob(data.job);
+                notify('Your rewrite is ready', 'Click to review the highlighted changes.');
+            }
 
             renderResult(input, data);
             saveToHistory(input, data.humanized);
             setStatus('done', 'Done');
+            if (data.quota) renderQuota(data.quota);
+            lastRun = { input, output: data.humanized, tone: getTone(), ultimate,
+                        words: countWords(input), changed: parseFloat(data.structural_changes) || 0 };
+            resetRating(true);
         } catch (e) {
             outputEl.innerHTML = previousOutput;
             setStatus('error', 'Failed');
             toast(e instanceof TypeError ? 'Connection error. Check that the server is running.' : e.message, 'error');
         } finally {
+            showNotifyAsk(false);
             actionBtn.disabled = false;
             actionBtn.innerHTML = actionLabel;
         }
     }
+
+    // --- WORDS LEFT ---
+    let lastRun = null;
+    function renderQuota(q) {
+        const box = document.getElementById('quota');
+        if (!q) return;
+        box.hidden = false;
+        box.classList.toggle('is-unlimited', q.unlimited);
+        if (q.unlimited) {
+            document.getElementById('quotaText').textContent = 'Unlimited words';
+            document.getElementById('quotaMore').hidden = true;
+            return;
+        }
+        const share = q.daily_limit ? q.daily_left / q.daily_limit : 0;
+        const fill = document.getElementById('quotaFill');
+        fill.style.width = `${Math.max(0, Math.min(1, share)) * 100}%`;
+        box.classList.toggle('is-low', share < 0.15 && !q.bonus);
+        document.getElementById('quotaText').textContent = quotaLine(q);
+        document.getElementById('quotaMore').hidden = false;
+    }
+    async function loadQuota() {
+        try {
+            const response = await fetch('/api/editor/quota', { cache: 'no-store' });
+            if (response.ok) renderQuota(await response.json());
+        } catch { /* the meter is a convenience */ }
+    }
+
+    // --- NOTIFY WHEN A LONG REWRITE IS DONE ---
+    function showNotifyAsk(show) {
+        const ask = document.getElementById('notifyAsk');
+        ask.hidden = !(show && notifySupported() && Notification.permission === 'default');
+        document.getElementById('quota').classList.toggle('is-tucked', !ask.hidden);
+    }
+    document.getElementById('notifyBtn').addEventListener('click', async () => {
+        const answer = await askNotifyPermission();
+        document.getElementById('notifyAsk').hidden = true;
+        document.getElementById('quota').classList.remove('is-tucked');
+        toast(answer === 'granted' ? "We'll notify you when it's ready, even in another tab."
+                                   : 'Notifications are blocked for this site; you can allow them in the browser settings.',
+              answer === 'granted' ? 'success' : 'error');
+    });
+
+    // --- RATING ---
+    const rateBox = document.getElementById('rate');
+    const rateForm = document.getElementById('rateForm');
+    function resetRating(show) {
+        document.getElementById('resultBar').hidden = !show;
+        rateForm.hidden = true;
+        document.getElementById('rateThanks').hidden = true;
+        rateBox.querySelectorAll('.rate-btn').forEach(b => { b.disabled = false; b.setAttribute('aria-pressed', 'false'); });
+        rateForm.querySelectorAll('input[type=checkbox]').forEach(c => { c.checked = false; });
+        document.getElementById('rateComment').value = '';
+    }
+    async function sendRating(rating, extra = {}) {
+        if (!lastRun) return;
+        const body = { rating, tone: lastRun.tone, ultimate: lastRun.ultimate, words: lastRun.words, changed: lastRun.changed, ...extra };
+        if (extra.include_text) Object.assign(body, { input: lastRun.input, output: lastRun.output });
+        try {
+            const response = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not send the rating.');
+            rateForm.hidden = true;
+            rateBox.querySelectorAll('.rate-btn').forEach(b => { b.disabled = true; });
+            document.getElementById('rateThanks').hidden = false;
+        } catch (e) { toast(e.message, 'error'); }
+    }
+    rateBox.querySelectorAll('.rate-btn').forEach(button => button.addEventListener('click', () => {
+        rateBox.querySelectorAll('.rate-btn').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+        if (button.dataset.rate === 'up') {
+            sendRating('up');
+        } else {
+            rateForm.hidden = false;
+            rateForm.querySelector('input').focus();
+        }
+    }));
+    document.getElementById('rateCancel').addEventListener('click', () => {
+        rateForm.hidden = true;
+        rateBox.querySelectorAll('.rate-btn').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    });
+    document.getElementById('rateSend').addEventListener('click', () => sendRating('down', {
+        reasons: [...rateForm.querySelectorAll('#rateReasons input:checked')].map(c => c.value),
+        comment: document.getElementById('rateComment').value.trim(),
+        include_text: document.getElementById('rateInclude').checked,
+    }));
+
+    // --- SHARE LINK ---
+    const shareModal = document.getElementById('shareModal');
+    const closeShare = () => shareModal.classList.remove('active');
+    shareModal.addEventListener('click', (e) => { if (e.target === shareModal || e.target.closest('[data-close]')) closeShare(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeShare(); });
+    document.getElementById('shareCopy').addEventListener('click', (e) => copyText(document.getElementById('shareUrl').value, e.currentTarget));
+    let sharedFor = null;
+    async function shareResult(button) {
+        if (!lastRun || !lastResult) {
+            toast('Humanize some text first, then share the result.', 'error');
+            return;
+        }
+        if (sharedFor && sharedFor.output === lastResult) {
+            shareModal.classList.add('active');
+            return;
+        }
+        button.disabled = true;
+        try {
+            const response = await fetch('/api/shares', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ input: lastRun.input, output: lastResult, tone: lastRun.tone, ultimate: lastRun.ultimate }) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not create the link.');
+            sharedFor = { output: lastResult, url: data.url };
+            document.getElementById('shareUrl').value = data.url;
+            document.getElementById('shareOpen').href = data.url;
+            shareModal.classList.add('active');
+            setTimeout(() => document.getElementById('shareUrl').select(), 60);
+        } catch (e) { toast(e.message, 'error'); } finally { button.disabled = false; }
+    }
+
+    // --- FIRST-VISIT TOUR ---
+    const TOUR_KEY = 'humanizer:tour-done';
+    const TOUR = [
+        { el: '#inputText', title: 'Paste your draft', text: 'Paste text from ChatGPT or any AI tool, or type your own. Up to 20,000 characters at a time.' },
+        { el: '#toneControl', title: 'Pick a tone', text: 'Professional, Casual, Academic, or Mixed (each sentence in a different voice). Standard keeps your register.' },
+        { el: '#ultimateToggle', title: 'Ultimate Humanized Mode', text: 'The strongest rewrite. It changes far more wording, and sometimes the meaning, so read the result before you use it.' },
+        { el: '#actionBtn', title: 'Humanize', text: 'Click here or press Ctrl+Enter. Your daily free words are shown on the left.' },
+        { el: '.pane-output', title: 'Review every change', text: 'New words are highlighted, moved ones underlined, and the longest unchanged passage is marked in blue. Rate the result to help us improve.' },
+    ];
+    let tourAt = 0, tourTarget = null;
+    const tour = document.getElementById('tour');
+    const tourPop = document.getElementById('tourPop');
+    const tourHole = document.getElementById('tourHole');
+    function placeTour() {
+        if (!tourTarget) return;
+        const r = tourTarget.getBoundingClientRect();
+        const pad = 6;
+        Object.assign(tourHole.style, { top: `${r.top - pad}px`, left: `${r.left - pad}px`,
+                                        width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+        const pop = tourPop.getBoundingClientRect();
+        if (window.innerWidth < 640) {
+            tourPop.style.left = '12px'; tourPop.style.right = '12px'; tourPop.style.top = 'auto'; tourPop.style.bottom = '12px';
+            return;
+        }
+        tourPop.style.right = 'auto'; tourPop.style.bottom = 'auto';
+        const below = r.bottom + 12 + pop.height < window.innerHeight;
+        const top = below ? r.bottom + 16 : Math.max(12, r.top - pop.height - 16);
+        const left = Math.min(Math.max(12, r.left), window.innerWidth - pop.width - 12);
+        tourPop.style.top = `${top}px`;
+        tourPop.style.left = `${left}px`;
+    }
+    function showTourStep(i) {
+        if (tourTarget) tourTarget.classList.remove('tour-target');
+        tourAt = i;
+        const step = TOUR[i];
+        tourTarget = document.querySelector(step.el);
+        tourTarget.classList.add('tour-target');
+        document.getElementById('tourCount').textContent = `${i + 1} of ${TOUR.length}`;
+        document.getElementById('tourTitle').textContent = step.title;
+        document.getElementById('tourText').textContent = step.text;
+        document.getElementById('tourBack').hidden = i === 0;
+        document.getElementById('tourNext').textContent = i === TOUR.length - 1 ? 'Got it' : 'Next';
+        tourTarget.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        setTimeout(placeTour, prefersReducedMotion() ? 0 : 350);
+        placeTour();
+    }
+    function startTour() {
+        tour.hidden = false;
+        showTourStep(0);
+        document.getElementById('tourNext').focus();
+    }
+    function endTour() {
+        tour.hidden = true;
+        if (tourTarget) tourTarget.classList.remove('tour-target');
+        tourTarget = null;
+        try { localStorage.setItem(TOUR_KEY, '1'); } catch {}
+    }
+    document.getElementById('tourNext').addEventListener('click', () => tourAt < TOUR.length - 1 ? showTourStep(tourAt + 1) : endTour());
+    document.getElementById('tourBack').addEventListener('click', () => showTourStep(Math.max(0, tourAt - 1)));
+    document.getElementById('tourSkip').addEventListener('click', endTour);
+    document.getElementById('tourBtn').addEventListener('click', startTour);
+    window.addEventListener('resize', placeTour);
+    window.addEventListener('scroll', placeTour, { passive: true });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !tour.hidden) endTour(); });
 
     document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -443,6 +714,9 @@
         inputEl.value = item.input || '';
         updateCounts();
         lastResult = item.result;
+        lastRun = { input: item.input || '', output: item.result, tone: getTone(), ultimate: false,
+                    words: countWords(item.input || ''), changed: 0 };
+        resetRating(false);
         outputEl.textContent = item.result;
         setStatus('done', 'Restored');
         document.querySelector('.editor').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
@@ -453,7 +727,23 @@
         renderHistory();
     }
 
+    // Text handed over from the free tools ("Fix with humanizer"), kept for this tab only
+    try {
+        const handed = sessionStorage.getItem('humanizer:prefill');
+        if (handed) {
+            sessionStorage.removeItem('humanizer:prefill');
+            if (!inputEl.value.trim()) {
+                inputEl.value = handed;
+                toast('Your text is in the editor. Pick a tone and press Humanize.');
+            }
+        }
+    } catch {}
+
     updateCounts();
     renderHistory();
+    loadQuota();
+    try {
+        if (!localStorage.getItem(TOUR_KEY) && !readHistory().length) setTimeout(startTour, 700);
+    } catch {}
 </script>
 {% endblock %}

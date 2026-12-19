@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, logo %}
+
+{% block title %}Before and after: humanized with AI Humanizer{% endblock %}
+{% block description %}An AI draft and its humanized rewrite, side by side. Made with AI Humanizer.{% endblock %}
+{% block robots %}noindex, nofollow{% endblock %}
+{% block body_class %}app{% endblock %}
+
+{% block body %}
+{% include '_nav.html' %}
+
+<main class="container page">
+    <header class="page-head">
+        <div class="reveal">
+            <span class="eyebrow">Shared result</span>
+            <h1 class="display">Before and <em>after</em></h1>
+            <div class="share-facts">
+                <span class="pill pill-neutral">{{ tone }} tone</span>
+                {% if share['ultimate'] %}<span class="pill pill-accent">{{ icon('zap') }}Ultimate mode</span>{% endif %}
+                <span>{{ '{:,}'.format(words) }} words in · {{ '{:,}'.format(out_words) }} out</span>
+                {% if share['changed'] is not none %}<span>{{ share['changed'] | round | int }}% structural shift</span>{% endif %}
+                <span class="muted">Shared {{ created }}</span>
+            </div>
+        </div>
+    </header>
+
+    <section class="card editor reveal" style="--d: 1">
+        <div class="editor-panes">
+            <div class="pane">
+                <div class="pane-head">
+                    <span class="pane-title"><span class="dot"></span>Original</span>
+                    <button class="btn btn-ghost btn-sm" type="button" onclick="copyText(document.getElementById('shareIn').textContent, this)">{{ icon('copy') }}<span>Copy</span></button>
+                </div>
+                <div class="output share-text" id="shareIn">{{ share['input_text'] }}</div>
+            </div>
+            <div class="pane pane-output">
+                <div class="pane-head">
+                    <span class="pane-title"><span class="dot"></span>Humanized</span>
+                    <button class="btn btn-ghost btn-sm" type="button" onclick="copyText(document.getElementById('shareOutPlain').textContent, this)">{{ icon('copy') }}<span>Copy</span></button>
+                </div>
+                {# diff_html is built and HTML-escaped by the server (humanizer.calculate_diff_metrics) #}
+                <div class="output share-text">{{ share['diff_html'] | safe }}</div>
+                <div id="shareOutPlain" hidden>{{ share['output_text'] }}</div>
+                <div class="pane-foot">
+                    <span class="legend">
+                        <span class="legend-item"><span class="legend-swatch"></span>Changed</span>
+                        <span class="legend-item"><span class="legend-swatch is-moved"></span>Moved</span>
+                        <span class="legend-item"><span class="legend-swatch is-kept"></span>Longest unchanged</span>
+                    </span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="made-with reveal" style="--d: 2">
+        <div class="made-with-brand">{{ logo() }}</div>
+        <div class="made-with-text">
+            <strong>Made with AI Humanizer</strong>
+            <span>Rewrite AI drafts in a natural voice, pick a tone, and review every change before you use it.{% if free_daily_words %} {{ '{:,}'.format(free_daily_words) }} words a day free.{% endif %}</span>
+        </div>
+        <a class="btn btn-primary" href="{{ '/editor' if session.get('user_id') else '/signup' }}">{{ icon('sparkle') }}<span>Try it free</span></a>
+    </section>
+
+    <p class="share-note muted">Shared by an AI Humanizer user. This link stops working on {{ expires }}. The person who shared it can delete it sooner.</p>
+</main>
+
+{% include '_footer.html' %}
+{% endblock %}

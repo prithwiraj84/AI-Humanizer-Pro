@@ -70,6 +70,13 @@
             const data = await response.json().catch(() => ({}));
 
             if (data.success) {
+                if (data.verify) {
+                    // Unverified: enter the emailed code first, then on to where they were going
+                    showAlert('success', data.message || 'Enter the code we emailed you.');
+                    const next = NEXT_PAGE ? `/verify?next=${encodeURIComponent(NEXT_PAGE)}` : '/verify';
+                    setTimeout(() => { window.location.href = next; }, 700);
+                    return;
+                }
                 showAlert('success', 'Signed in. Taking you to your workspace…');
                 setTimeout(() => { window.location.href = NEXT_PAGE || '/editor'; }, 700);
                 return;

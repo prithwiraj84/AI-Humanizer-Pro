@@ -1,5 +1,6 @@
 """
-Admin panel: look up users, see payments, issue refunds, grant plans and credits, manage coupons.
+Admin panel: look up users, see payments, issue refunds, grant plans, credits and bonus words, manage coupons,
+suspend, reinstate or delete accounts, read ratings of results, and check that email is being sent.
 
 Admins are the accounts whose email is listed in ADMIN_EMAILS (comma-separated) and has been
 verified (by the emailed link, Google/GitHub sign-in or a password reset), so nobody can claim
@@ -17,6 +18,8 @@ from flask import Blueprint, abort, g, jsonify, render_template, request, sessio
 
 import billing
 import db
+import engage
+import mailer
 
 logger = logging.getLogger(__name__)
 
@@ -118,11 +121,14 @@ def overview():
                                   WHERE status IN ('paid', 'refunded') AND paid_at >= ? GROUP BY currency''',
                                (now - timedelta(days=30),)).fetchall()
         requests_day = conn.execute('SELECT COUNT(*) AS n FROM api_usage WHERE timestamp >= ?', (now - timedelta(days=1),)).fetchone()['n']
+        suspended = conn.execute('SELECT COUNT(*) AS n FROM users WHERE banned_at IS NOT NULL').fetchone()['n']
+        editor = engage.admin_overview(conn, now)
     finally:
         conn.close()
     return jsonify({
         'users': users['total'] or 0, 'verified': users['verified'] or 0, 'signups_week': users['week'] or 0,
-        'paying': paying, 'autopay': autopay, 'requests_day': requests_day,
+        'paying': paying, 'autopay': autopay, 'requests_day': requests_day, 'suspended': suspended,
+        'editor': editor, 'mail': mail_status(),
         'revenue_30d': [{'currency': r['currency'], 'total': billing.format_price(r['total'] or 0, r['currency']), 'payments': r['n']}
                         for r in revenue],
     })
@@ -137,7 +143,8 @@ def search_users():
     q = (request.args.get('q') or '').strip().lower()[:100]
     conn = db.connect()
     try:
-        sql = '''SELECT u.id, u.username, u.email, u.created_at, u.email_verified, s.plan_id, s.period_end, s.credits
+        sql = '''SELECT u.id, u.username, u.email, u.created_at, u.email_verified, u.banned_at, s.plan_id, s.period_end,
+                        s.credits
                  FROM users u LEFT JOIN api_subscriptions s ON s.user_id = u.id'''
         if q:
             rows = conn.execute(sql + ' WHERE lower(u.email) LIKE ? OR lower(u.username) LIKE ? OR CAST(u.id AS TEXT) = ? '
@@ -148,7 +155,7 @@ def search_users():
         conn.close()
     return jsonify({'users': [{'id': r['id'], 'username': r['username'], 'email': r['email'], 'created_at': ts(r['created_at']),
                                'verified': bool(r['email_verified']), 'plan': billing.plan_label(r['plan_id']) if r['plan_id'] else None,
-                               'credits': r['credits'] or 0} for r in rows]})
+                               'credits': r['credits'] or 0, 'suspended': bool(r['banned_at'])} for r in rows]})
 
 
 @bp.route('/api/users/<int:user_id>')
@@ -172,6 +179,10 @@ def user_detail(user_id):
                                     WHERE r.referrer_id = ? ORDER BY r.created_at DESC LIMIT 20''', (user_id,)).fetchall()
         referrer = conn.execute('SELECT id, email FROM users WHERE id = ?', (user['referred_by'],)).fetchone() if user['referred_by'] else None
         profile = conn.execute('SELECT * FROM billing_profiles WHERE user_id = ?', (user_id,)).fetchone()
+        quota = engage.allowance(conn, user, now)
+        editor = conn.execute('''SELECT COUNT(*) AS runs, COALESCE(SUM(words), 0) AS words, MAX(created_at) AS last
+                                 FROM editor_activity WHERE user_id = ?''', (user_id,)).fetchone()
+        shares = conn.execute('SELECT COUNT(*) AS n FROM shares WHERE user_id = ? AND expires_at > ?', (user_id, now)).fetchone()['n']
     finally:
         conn.close()
 
@@ -179,7 +190,11 @@ def user_detail(user_id):
         'user': {'id': user['id'], 'username': user['username'], 'email': user['email'], 'created_at': ts(user['created_at']),
                  'verified': bool(user['email_verified']), 'providers': providers,
                  'password_login': user['password'] != '!oauth', 'referral_code': user['referral_code'],
-                 'referred_by': {'id': referrer['id'], 'email': referrer['email']} if referrer else None},
+                 'referred_by': {'id': referrer['id'], 'email': referrer['email']} if referrer else None,
+                 'suspended': bool(user['banned_at']), 'suspended_at': ts(user['banned_at']),
+                 'suspended_reason': user['banned_reason'], 'admin_account': user['email'].lower() in admin_emails()},
+        'editor': {'runs': editor['runs'] or 0, 'words': editor['words'] or 0, 'last_used': ts(editor['last']),
+                   'bonus_words': user['bonus_words'] or 0, 'quota': quota, 'live_shares': shares},
         'subscription': {'plan': billing.plan_label(sub['plan_id']), 'cycle': sub['cycle'], 'requests_limit': sub['requests_limit'],
                          'requests_used': sub['requests_used'], 'credits': sub['credits'], 'period_end': ts(sub['period_end']),
                          'active': db.to_datetime(sub['period_end']) > now and sub['requests_used'] < sub['requests_limit']} if sub else None,
@@ -250,6 +265,228 @@ def verify_user(user_id):
     if not updated:
         return jsonify({'error': 'User not found.'}), 404
     return jsonify({'success': True, 'message': 'Email marked as verified.'})
+
+
+@bp.route('/api/users/<int:user_id>/words', methods=['POST'])
+@admin_required
+def add_words(user_id):
+    data = body()
+    try:
+        words = int(data.get('words'))
+    except (TypeError, ValueError):
+        words = 0
+    note = str(data.get('note') or '')[:200]
+    if not 0 < words <= 10_000_000:
+        return jsonify({'error': 'Enter a number of words between 1 and 10,000,000.'}), 400
+    conn = db.connect()
+    try:
+        if not conn.execute('SELECT 1 FROM users WHERE id = ?', (user_id,)).fetchone():
+            return jsonify({'error': 'User not found.'}), 404
+        engage.grant_bonus_words(conn, user_id, words)
+        log_action(conn, 'bonus_words', user_id, words=words, note=note)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'message': f'Added {words:,} bonus words.'})
+
+# ==========================================
+#   SUSPEND, REINSTATE, DELETE
+# ==========================================
+
+def target_user(conn, user_id):
+    """(user, error response): admins can't suspend or delete themselves or another admin."""
+    user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
+    if user is None:
+        return None, (jsonify({'error': 'User not found.'}), 404)
+    if user['id'] == g.admin['id'] or user['email'].lower() in admin_emails():
+        return None, (jsonify({'error': "Admin accounts can't be suspended or deleted here."}), 400)
+    return user, None
+
+
+def stop_autopay(user_id):
+    """Cancel live auto-renewal at Razorpay. Returns None, or an error message if it couldn't be cancelled."""
+    conn = db.connect()
+    try:
+        live = billing.live_autopay(conn, user_id)
+    finally:
+        conn.close()
+    if live is None:
+        return None
+    try:
+        billing.cancel_autopay(user_id, db.utcnow())
+    except Exception as e:
+        logger.error('Admin could not cancel auto-renewal for user %s: %s', user_id, type(e).__name__)
+        return "Auto-renewal couldn't be cancelled at Razorpay. Cancel it in the Razorpay dashboard."
+    return None
+
+
+@bp.route('/api/users/<int:user_id>/suspend', methods=['POST'])
+@admin_required
+def suspend(user_id):
+    reason = str(body().get('reason') or '').strip()[:300]
+    conn = db.connect()
+    try:
+        user, error = target_user(conn, user_id)
+        if error:
+            return error
+        if user['banned_at']:
+            return jsonify({'error': 'This account is already suspended.'}), 400
+    finally:
+        conn.close()
+    # Suspended accounts aren't charged again
+    warning = stop_autopay(user_id)
+    conn = db.connect()
+    try:
+        conn.execute('UPDATE users SET banned_at = ?, banned_reason = ? WHERE id = ?', (db.utcnow(), reason or None, user_id))
+        log_action(conn, 'suspend', user_id, reason=reason)
+        conn.commit()
+    finally:
+        conn.close()
+    message = 'Account suspended: it is signed out everywhere and its API keys stop working.'
+    return jsonify({'success': True, 'message': message + (f' {warning}' if warning else ''), 'warning': warning})
+
+
+@bp.route('/api/users/<int:user_id>/reinstate', methods=['POST'])
+@admin_required
+def reinstate(user_id):
+    conn = db.connect()
+    try:
+        user = conn.execute('SELECT id, banned_at, banned_reason FROM users WHERE id = ?', (user_id,)).fetchone()
+        if user is None:
+            return jsonify({'error': 'User not found.'}), 404
+        if not user['banned_at']:
+            return jsonify({'error': "This account isn't suspended."}), 400
+        if user['banned_reason'] == DELETED:
+            return jsonify({'error': 'This account was deleted.'}), 400
+        conn.execute('UPDATE users SET banned_at = NULL, banned_reason = NULL WHERE id = ?', (user_id,))
+        log_action(conn, 'reinstate', user_id)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'message': 'Account reinstated. It can sign in again.'})
+
+
+DELETED = 'deleted'
+
+
+def delete_account(conn, user, now):
+    """Remove an account's personal data. With payments or invoices on record (kept for accounting and tax law),
+    the account row stays as an anonymous placeholder; otherwise it is removed entirely. The caller commits."""
+    user_id = user['id']
+    keys = [r['id'] for r in conn.execute('SELECT id FROM api_keys WHERE user_id = ?', (user_id,))]
+    for key_id in keys:
+        conn.execute('DELETE FROM api_usage WHERE api_key_id = ?', (key_id,))
+    conn.execute('DELETE FROM api_keys WHERE user_id = ?', (user_id,))
+    conn.execute('DELETE FROM oauth_accounts WHERE user_id = ?', (user_id,))
+    conn.execute('DELETE FROM email_codes WHERE user_id = ?', (user_id,))
+    conn.execute('DELETE FROM password_resets WHERE lower(email) = ?', (user['email'].lower(),))
+    conn.execute('DELETE FROM login_failures WHERE email = ?', (user['email'].lower(),))
+    conn.execute('UPDATE users SET referred_by = NULL WHERE referred_by = ?', (user_id,))
+    engage.delete_user_data(conn, user_id)
+    kept = conn.execute('''SELECT 1 FROM payments WHERE user_id = ? AND status != 'created'
+                           UNION SELECT 1 FROM invoices WHERE user_id = ?''', (user_id, user_id)).fetchone()
+    conn.execute("DELETE FROM payments WHERE user_id = ? AND status = 'created'", (user_id,))
+    if kept:
+        conn.execute('''UPDATE users SET username = ?, email = ?, password = '!deleted', avatar_url = NULL, referral_code = NULL,
+                               bonus_words = 0, banned_at = ?, banned_reason = ? WHERE id = ?''',
+                     (f'deleted-{user_id}', f'deleted-{user_id}@deleted.invalid', now, DELETED, user_id))
+        conn.execute('DELETE FROM billing_profiles WHERE user_id = ?', (user_id,))
+        return 'anonymized'
+    conn.execute('DELETE FROM referrals WHERE referrer_id = ? OR referred_id = ?', (user_id, user_id))
+    for table in ('api_subscriptions', 'billing_profiles', 'autopay_subscriptions'):
+        conn.execute(f'DELETE FROM {table} WHERE user_id = ?', (user_id,))
+    conn.execute('DELETE FROM users WHERE id = ?', (user_id,))
+    return 'deleted'
+
+
+@bp.route('/api/users/<int:user_id>/delete', methods=['POST'])
+@admin_required
+def delete_user(user_id):
+    confirm = str(body().get('confirm') or '').strip().lower()
+    conn = db.connect()
+    try:
+        user, error = target_user(conn, user_id)
+        if error:
+            return error
+        if confirm != user['email'].lower():
+            return jsonify({'error': "Type the account's email address to confirm."}), 400
+    finally:
+        conn.close()
+    warning = stop_autopay(user_id)
+    if warning:
+        return jsonify({'error': warning + ' Then delete the account.'}), 502
+    conn = db.connect()
+    try:
+        outcome = delete_account(conn, user, db.utcnow())
+        log_action(conn, 'delete_account', user_id, outcome=outcome)
+        conn.commit()
+    finally:
+        conn.close()
+    message = ('Account deleted.' if outcome == 'deleted' else
+               'Account deleted. Its payments and invoices are kept, without its name and email, for the accounts.')
+    return jsonify({'success': True, 'message': message, 'outcome': outcome})
+
+# ==========================================
+#   RATINGS OF RESULTS
+# ==========================================
+
+@bp.route('/api/feedback')
+@admin_required
+def list_feedback():
+    rating = request.args.get('rating')
+    conn = db.connect()
+    try:
+        sql = '''SELECT f.*, u.email FROM feedback f LEFT JOIN users u ON u.id = f.user_id'''
+        if rating in ('up', 'down'):
+            rows = conn.execute(sql + ' WHERE f.rating = ? ORDER BY f.id DESC LIMIT 100', (rating,)).fetchall()
+        else:
+            rows = conn.execute(sql + ' ORDER BY f.id DESC LIMIT 100').fetchall()
+        summary = engage.feedback_summary(conn, db.utcnow() - timedelta(days=30))
+    finally:
+        conn.close()
+    return jsonify({'summary': summary, 'feedback': [
+        {'id': r['id'], 'email': r['email'], 'created_at': ts(r['created_at']), 'rating': r['rating'],
+         'reasons': [engage.FEEDBACK_REASONS.get(x, x) for x in json.loads(r['reasons'] or '[]')], 'comment': r['comment'],
+         'tone': r['tone'], 'ultimate': bool(r['ultimate']), 'words': r['words'], 'changed': r['changed'],
+         'input': r['input_text'], 'output': r['output_text']} for r in rows]})
+
+# ==========================================
+#   EMAIL
+# ==========================================
+
+def mail_status():
+    status = mailer.status()
+    setting = os.environ.get('REQUIRE_EMAIL_VERIFICATION', '')
+    # (the same rule as app.verification_required)
+    status['verification_required'] = setting == '1' if setting in ('0', '1') else status['configured']
+    for key in ('last_sent_at', 'last_error_at'):
+        if status[key]:
+            status[key] = datetime.utcfromtimestamp(status[key]).strftime('%Y-%m-%d %H:%M:%S')
+    return status
+
+
+@bp.route('/api/mail')
+@admin_required
+def mail():
+    return jsonify(mail_status())
+
+
+@bp.route('/api/mail/test', methods=['POST'])
+@admin_required
+def mail_test():
+    sent = mailer.deliver(mailer.build(g.admin['email'], 'Test email from the admin panel', 'admin_test',
+                                       username=g.admin['username'], description=mailer.describe()))
+    conn = db.connect()
+    try:
+        log_action(conn, 'test_email', None, sent=sent)
+        conn.commit()
+    finally:
+        conn.close()
+    if not sent:
+        return jsonify({'error': f"Sending failed ({mailer.status()['last_error']}). Check the server log and the "
+                                 "email settings.", 'mail': mail_status()}), 502
+    return jsonify({'success': True, 'message': f"Sent to {g.admin['email']}. Check the inbox (and spam).",
+                    'mail': mail_status()})
 
 # ==========================================
 #   PAYMENTS

@@ -3,7 +3,8 @@
 Rewrite AI-generated drafts in a natural, human voice. Pick a tone, review every highlighted change,
 and use the same engine from your own apps through a paid REST API.
 
-The web editor is free with an account. The REST API is sold as prepaid plans and top-ups through
+The web editor is free with a confirmed account: 5,000 words a day, plus bonus words for inviting
+friends, and unlimited with any paid API plan. The REST API is sold as prepaid plans and top-ups through
 Razorpay, priced by region so it stays affordable everywhere.
 
 ## Features
@@ -58,6 +59,37 @@ Razorpay, priced by region so it stays affordable everywhere.
   longest unchanged run in blue (the most words of the input still in a row, ignoring case and
   punctuation), with counts of changed and moved words and restructured sentences.
 - The six most recent results are kept in the browser's local storage (never on the server).
+- Free words: 5,000 a day for each account (`FREE_DAILY_WORDS`), counted when a rewrite starts and given
+  back if it fails, with a meter under the editor. Bonus words from invites are used once the day's
+  words run out and never expire. Admins and accounts with an active paid plan have no limit. API
+  requests don't count against the editor's words.
+- Rate each result with a thumbs up or down, with optional reasons and a comment; the text itself is
+  sent only if you tick the box. Admins see the ratings, by tone and mode, in the admin panel.
+- Share links: a public before-and-after page (`/s/<id>`, not indexed by search engines) with a "Made
+  with AI Humanizer" link. Links expire after 30 days (`SHARE_DAYS`) and can be deleted earlier from the
+  dashboard; at most 50 live links per account.
+- A browser notification when a background rewrite finishes while the tab is in the background (only
+  after you allow it).
+- A five-step quick tour on the first visit, available again from the "Quick tour" button.
+
+**Engagement and free tools**
+- Dashboard overview: words this week against the week before, estimated time saved (against rewriting
+  by hand at 25 words a minute), total words and rewrites, most-used tone, a 14-day chart with the
+  current streak, words left today, share links and invites. API keys and billing have their own tabs.
+- Invite friends: a personal link; when a friend signs up with it and confirms their email, the inviter
+  gets 5,000 bonus words and the friend 2,000 (`REFERRER_BONUS_WORDS`, `REFERRED_BONUS_WORDS`), for up
+  to 50 friends (`REFERRAL_WORDS_LIMIT`). The API credits for a friend's first purchase still apply.
+- Install as an app (a progressive web app): an "Install app" button where the browser supports it, an
+  offline page with a small word counter, and cached styles and scripts.
+- AI phrase checker (`/ai-phrase-checker`, free, no account): highlights stock openers, filler,
+  AI-favourite words, empty intensifiers, "not just X, but Y" contrasts and heavy use of dashes, with
+  plainer options for each and a "Fix with humanizer" button that opens the text in the editor. It is
+  not an AI detector, and the text is checked in memory and not stored.
+- Word counter (`/word-counter`, free, runs in the browser): words, characters, sentences, paragraphs,
+  reading and speaking time, readability (Flesch), keyword density for words and 2- and 3-word phrases,
+  and length limits for titles, meta descriptions and social posts.
+- A "get started" email to new accounts that confirmed their email but haven't used the editor after a
+  day (sent once, by the daily task).
 
 **Rewriting engine** (rule-based, no external AI service)
 - A sentence planner decides what each sentence gets. It lists every edit that is safe there (word
@@ -270,12 +302,19 @@ Razorpay, priced by region so it stays affordable everywhere.
 - Emails for receipts, an 80% quota warning and a reminder before a plan ends.
 
 **Accounts and security**
-- Email and password sign-up with email verification and Cloudflare Turnstile bot protection,
-  or Google and GitHub sign-in.
+- Email and password sign-up with Cloudflare Turnstile bot protection, or Google and GitHub sign-in.
+  Emails are matched without regard to case.
+- Email confirmation by a 6-digit code (valid for 15 minutes, 5 tries, stored only as a hash) or the
+  link in the same email. Until it's confirmed, an account can't open the editor, the dashboard or the
+  API; sign-in and sign-up lead to the code page instead. This is on whenever email sending is
+  configured (see `REQUIRE_EMAIL_VERIFICATION`).
 - Passwords hashed with scrypt, account lockout after repeated failures, password reset by emailed code.
 - Content Security Policy and other security headers, cross-site request checks, rate limits.
-- Admin panel for looking up users and payments, issuing refunds, granting plans and managing coupons,
-  with an audit log.
+- Admin panel for looking up users and payments, issuing refunds, granting plans and bonus words and
+  managing coupons, with an audit log. Admins can suspend an account (signed out at once, API keys stop
+  working, auto-renewal cancelled) and reinstate it, or delete it: an account with payments is
+  anonymized so its invoices stay on record; one without is removed. The Ratings tab shows result
+  ratings, and the Email tab shows whether email is set up, the last send or error, and sends a test.
 
 **Site**
 - Landing, pricing, docs, terms, privacy, refund and contact pages.
@@ -300,7 +339,9 @@ paraphraser.py       Deep Rewrite model runner: T5 paraphraser, back-translation
 billing.py           Plans, prices, credits, coupons, referrals, Razorpay orders and subscriptions
 invoices.py          GST calculation, invoice numbering and PDF rendering
 admin.py             Admin panel (Flask blueprint)
-mailer.py            Transactional email over SMTP
+engage.py            Free daily words, invite words, dashboard stats, ratings, share links, free tools,
+                     the app's service worker and offline page (Flask blueprint)
+mailer.py            Transactional email over SMTP or Brevo's HTTPS API
 db.py                SQLite / PostgreSQL access layer
 templates/           Pages, partials and email templates
 static/              CSS, JavaScript and images
@@ -354,6 +395,8 @@ production. Leaving an optional value empty turns that feature off.
 | `DATABASE_URL` | PostgreSQL connection string (e.g. a free Neon database). Required in production. |
 | `SITE_URL` | Public address, e.g. `https://your-domain.com`, for links, the sitemap and emails. |
 | `SENDER_EMAIL`, `SENDER_PASSWORD` | SMTP account for emails (for Gmail, an app password). |
+| `SMTP_SERVER`, `SMTP_PORT` | SMTP host and port (default `smtp.gmail.com` and 587 with STARTTLS; port 465 uses SSL). |
+| `BREVO_API_KEY` | Sends email through Brevo's HTTPS API instead of SMTP (with `SENDER_EMAIL` as a verified sender). Use it when the host blocks outgoing SMTP ports. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay API keys. Payments stay off without them. |
@@ -361,7 +404,12 @@ production. Leaving an optional value empty turns that feature off.
 | `RAZORPAY_AUTOPAY` | `1` to offer auto-renewal (Subscriptions must be enabled on the Razorpay account). |
 | `API_TRIAL_REQUESTS` | Free API requests per new account (default 50, `0` to disable). |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile on the sign-up form. |
-| `REQUIRE_EMAIL_VERIFICATION` | `1` or `0`. Empty: on whenever email sending is configured. |
+| `REQUIRE_EMAIL_VERIFICATION` | `1` or `0`. Empty: on whenever email sending is configured. With `1` but no working email, new accounts can't get their code. The server log and the admin panel's Email tab show whether email works. |
+| `FREE_DAILY_WORDS` | Free editor words per account per day (default 5,000; `0` for no limit). |
+| `EDITOR_UNLIMITED_WITH_PLAN` | `1` (default): accounts with an active paid API plan have no editor limit. |
+| `REFERRER_BONUS_WORDS`, `REFERRED_BONUS_WORDS` | Bonus words when an invited friend confirms their email (defaults 5,000 and 2,000). |
+| `REFERRAL_WORDS_LIMIT` | Most friends an account earns invite words for (default 50). |
+| `SHARE_DAYS` | Days a share link works (default 30). |
 | `ADMIN_EMAILS` | Comma-separated emails of verified accounts that can open `/admin`. |
 | `CRON_SECRET` | Shared secret for `POST /internal/tasks`, called by the daily GitHub Action. |
 | `BUSINESS_NAME`, `BUSINESS_ADDRESS`, `CONTACT_EMAIL`, `CONTACT_PHONE` | Shown on legal pages, emails and invoices. |
@@ -384,11 +432,24 @@ Empty or malformed numbers in these settings fall back to the default, with a wa
 
 ## Deploy on Botkeep
 
-One Botkeep server with 1.5–2 GB of RAM fits the app with Deep Rewrite (measured: about 650 MB in
-use with both models loaded, about 830 MB at the peak of a 6,000-character Chaos + Deep Rewrite; the
-meaning check adds about 110 MB to the first and about 130 MB to the peak).
-Keep one gunicorn worker (`WEB_CONCURRENCY`, default 1): the editor's background Deep Rewrites and the
-rate limits are kept in that worker's memory.
+One Botkeep server with 2 GB of RAM and 1.5 vCPU fits the app with all three Deep Rewrite models.
+Measured in December 2026 (Windows working set, close to Linux RSS): about 880 MB in use with the
+models loaded and about 1.2 GB at the peak of an Ultimate Humanized Mode rewrite, so with the system
+and gunicorn around it about 0.4 GB stays free. Add about 1 GB of swap as a safety net. Without
+back-translation it is about 200 MB less, but it supplies about a quarter of the rewrites chosen, so
+keep it.
+Keep one gunicorn worker (`WEB_CONCURRENCY`, default 1): a second worker is a second full copy and
+doesn't fit in 2 GB, and the editor's background Deep Rewrites and the rate limits are kept in that
+worker's memory.
+On 1–1.5 CPU cores, an Ultimate rewrite of about 1,000 characters took 46–52 seconds and one of about
+5,800 characters 2.5–3 minutes (Deep Rewrite's time budget sets most of that wait; a slower CPU makes
+fewer extra rewrites rather than a much longer wait). `PARAPHRASER_THREADS=2` was about 10% faster but
+competes with web requests; `DEEP_REWRITE_SECONDS=25` cut the waits by about a third for slightly less
+change (measured on only 4 texts).
+Larger local models were tried as rewrite sources (Qwen2.5 0.5B and 1.5B, SmolLM2 360M and 1.7B,
+quantized to 8 or 4 bits): none fits beside the current models in 2 GB, each is about 7 to 30 times slower than the current model
+per sentence, and the one that came closest (Qwen2.5 0.5B, 630 MB) passed the meaning checks more often
+only because it changed less, so adding it lowered the amount of change. None is used.
 The packages and models take about 1.0 GB of disk, and about 1.2 GB while uploaded model zips are
 being unpacked.
 

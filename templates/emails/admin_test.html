@@ -1,0 +1,6 @@
+{% extends 'emails/_layout.html' %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:22px;color:#16171B;">Email is working</h1>
+<p>Hi {{ username }}, this test was sent from the admin panel of {{ business_name }} ({{ description }}). Sign-up codes, password resets and receipts go out the same way.</p>
+{% endblock %}
+{% block footer %}You asked for this test in the admin panel.{% endblock %}

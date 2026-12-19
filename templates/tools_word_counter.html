@@ -1,0 +1,247 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% set active_page = 'word-counter' %}
+
+{% block title %}Free Word Counter: words, characters, reading and speaking time · AI Humanizer{% endblock %}
+{% block description %}Count words, characters, sentences and paragraphs as you type. See reading and speaking time, readability, keyword density and length limits for posts and meta tags. Free and private.{% endblock %}
+{% block body_class %}app{% endblock %}
+
+{% block head %}
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "WebApplication", "name": "Word Counter", "applicationCategory": "UtilitiesApplication",
+ "operatingSystem": "Any", "url": "{{ site_url }}/word-counter", "isAccessibleForFree": true,
+ "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+ "description": "Counts words, characters, sentences and paragraphs, with reading time, speaking time, readability and keyword density."}
+</script>
+{% endblock %}
+
+{% block body %}
+{% include '_nav.html' %}
+
+<main class="container page">
+    <header class="page-head">
+        <div class="reveal">
+            <span class="eyebrow">Free tool</span>
+            <h1 class="display">Word <em>counter</em></h1>
+            <p class="lede">Words, characters, reading and speaking time, readability and keyword density, updated as you type. Everything is counted in your browser: your text never leaves this page.</p>
+        </div>
+    </header>
+
+    <section class="wc-layout">
+        <div class="card tool-card reveal" style="--d: 1">
+            <div class="pane-head">
+                <span class="pane-title"><span class="dot"></span>Your text</span>
+                <span class="pane-meta" id="liveCount">0 words · 0 characters</span>
+            </div>
+            <textarea id="wcText" class="tool-textarea tool-textarea-tall" placeholder="Start typing, or paste your text…" aria-label="Text to count" maxlength="{{ max_chars }}"></textarea>
+            <div class="pane-foot">
+                <div class="pane-actions">
+                    <button class="btn btn-ghost btn-sm" type="button" id="pasteBtn">{{ icon('clipboard') }}<span>Paste</span></button>
+                    <button class="btn btn-ghost btn-sm" type="button" id="copyBtn">{{ icon('copy') }}<span>Copy stats</span></button>
+                    <button class="btn btn-ghost btn-sm" type="button" id="clearBtn">{{ icon('trash') }}<span>Clear</span></button>
+                </div>
+                <button class="btn btn-primary btn-sm" type="button" id="humanizeBtn">{{ icon('sparkle') }}<span>Humanize this text</span></button>
+            </div>
+        </div>
+
+        <aside class="wc-side">
+            <div class="wc-stats reveal" style="--d: 2">
+                <div class="card wc-stat wc-stat-lead"><span class="wc-num" id="sWords">0</span><span class="wc-label">Words</span></div>
+                <div class="card wc-stat wc-stat-lead"><span class="wc-num" id="sChars">0</span><span class="wc-label">Characters</span></div>
+                <div class="card wc-stat"><span class="wc-num" id="sCharsNoSpace">0</span><span class="wc-label">Without spaces</span></div>
+                <div class="card wc-stat"><span class="wc-num" id="sSentences">0</span><span class="wc-label">Sentences</span></div>
+                <div class="card wc-stat"><span class="wc-num" id="sParagraphs">0</span><span class="wc-label">Paragraphs</span></div>
+                <div class="card wc-stat"><span class="wc-num" id="sUnique">0</span><span class="wc-label">Unique words</span></div>
+                <div class="card wc-stat"><span class="wc-num" id="sRead">0 sec</span><span class="wc-label">{{ icon('book') }}Reading time</span></div>
+                <div class="card wc-stat"><span class="wc-num" id="sSpeak">0 sec</span><span class="wc-label">{{ icon('mic') }}Speaking time</span></div>
+            </div>
+
+            <div class="card reveal" style="--d: 3">
+                <div class="card-head"><div class="card-title">{{ icon('gauge') }}Readability</div><span class="hint" id="readGrade"></span></div>
+                <div class="card-body">
+                    <div class="read-meter"><span id="readFill"></span></div>
+                    <div class="read-line"><strong id="readScore">—</strong><span class="muted" id="readLabel">Type a few sentences</span></div>
+                    <dl class="dl dl-compact">
+                        <dt>Avg sentence</dt><dd id="sAvgSentence">—</dd>
+                        <dt>Longest sentence</dt><dd id="sLongest">—</dd>
+                        <dt>Avg word length</dt><dd id="sAvgWord">—</dd>
+                    </dl>
+                </div>
+            </div>
+        </aside>
+    </section>
+
+    <section class="wc-lower">
+        <div class="card reveal" style="--d: 4">
+            <div class="card-head card-head-wrap">
+                <div class="card-title">{{ icon('search') }}Keyword density</div>
+                <div class="segmented segmented-sm" id="kwMode" role="radiogroup" aria-label="Keywords">
+                    <input type="radio" name="kw" id="kw-1" value="1" checked><label for="kw-1">Words</label>
+                    <input type="radio" name="kw" id="kw-2" value="2"><label for="kw-2">2-word phrases</label>
+                    <input type="radio" name="kw" id="kw-3" value="3"><label for="kw-3">3-word phrases</label>
+                    <span class="segmented-thumb" aria-hidden="true"></span>
+                </div>
+            </div>
+            <div id="kwList"></div>
+        </div>
+
+        <div class="card reveal" style="--d: 5">
+            <div class="card-head"><div class="card-title">{{ icon('tag') }}Length limits</div><span class="hint">Characters</span></div>
+            <div class="card-body limits" id="limits"></div>
+        </div>
+    </section>
+</main>
+
+{% include '_footer.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const SIGNED_IN = {{ (session.get('user_id') is not none) | tojson }};
+    const textEl = document.getElementById('wcText');
+    // Words: letters or digits, joined by an apostrophe or a hyphen ("don't", "well-known"); works for any script
+    const WORD = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
+    const READ_WPM = 238, SPEAK_WPM = 150;
+    const STOP = new Set(('a an and are as at be been but by can could did do does for from had has have he her his i if in into is it its ' +
+        "it's me my no not of on or our she so than that the their them then there these they this those to too us was we were what when " +
+        'which who will with would you your yours just also more most very about after all any because before being both each few how ' +
+        "only other out over own same should some such through under until up while why can't don't won't i'm you're we're they're").split(' '));
+    const LIMITS = [
+        ['Title tag (SEO)', 60], ['Meta description', 160], ['X (Twitter) post', 280],
+        ['Instagram caption', 2200], ['LinkedIn post', 3000], ['Google Business post', 1500],
+    ];
+    let kwMode = 1;
+
+    function syllables(word) {
+        word = word.toLowerCase().replace(/[^a-z]/g, '');
+        if (!word) return 0;
+        if (word.length <= 3) return 1;
+        word = word.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, '');
+        const groups = word.match(/[aeiouy]{1,2}/g);
+        return Math.max(1, groups ? groups.length : 1);
+    }
+
+    function duration(words, wpm) {
+        const seconds = Math.round(words / wpm * 60);
+        if (seconds < 60) return `${seconds} sec`;
+        const m = Math.floor(seconds / 60), s = seconds % 60;
+        return m < 60 ? `${m} min${s ? ` ${s} sec` : ''}` : `${Math.floor(m / 60)} h ${m % 60} min`;
+    }
+
+    function analyse(text) {
+        const words = text.match(WORD) || [];
+        const sentences = text.split(/(?<=[.!?…])["”’)\]]*\s+|\n+/).map(s => s.trim()).filter(s => (s.match(WORD) || []).length);
+        const paragraphs = text.split(/\n\s*\n/).filter(p => p.trim()).length;
+        const sentenceWords = sentences.map(s => (s.match(WORD) || []).length);
+        const syll = words.reduce((n, w) => n + syllables(w), 0);
+        const lower = words.map(w => w.toLowerCase().replace(/’/g, "'"));
+        return {
+            words, lower, sentences, sentenceWords, paragraphs, syll,
+            chars: [...text].length, noSpace: [...text.replace(/\s/g, '')].length,
+            unique: new Set(lower).size,
+        };
+    }
+
+    function readability(a) {
+        if (a.words.length < 10 || !a.sentences.length) return null;
+        const wps = a.words.length / a.sentences.length, spw = a.syll / a.words.length;
+        const ease = Math.max(0, Math.min(100, 206.835 - 1.015 * wps - 84.6 * spw));
+        const grade = Math.max(0, 0.39 * wps + 11.8 * spw - 15.59);
+        const label = ease >= 80 ? 'Very easy to read' : ease >= 65 ? 'Easy to read' : ease >= 50 ? 'Fairly difficult'
+            : ease >= 30 ? 'Difficult' : 'Very difficult';
+        return { ease, grade, label };
+    }
+
+    function keywords(a, n) {
+        const counts = new Map();
+        for (let i = 0; i + n <= a.lower.length; i++) {
+            const gram = a.lower.slice(i, i + n);
+            if (n === 1 ? STOP.has(gram[0]) || gram[0].length < 3 || /^\d+$/.test(gram[0])
+                        : STOP.has(gram[0]) || STOP.has(gram[n - 1])) continue;
+            const key = gram.join(' ');
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        return [...counts.entries()].filter(([, c]) => n === 1 || c > 1).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 12);
+    }
+
+    function set(id, value) { document.getElementById(id).textContent = value; }
+
+    function update() {
+        const text = textEl.value;
+        const a = analyse(text);
+        const words = a.words.length;
+        set('liveCount', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'} · ${a.chars.toLocaleString()} characters`);
+        set('sWords', words.toLocaleString());
+        set('sChars', a.chars.toLocaleString());
+        set('sCharsNoSpace', a.noSpace.toLocaleString());
+        set('sSentences', a.sentences.length.toLocaleString());
+        set('sParagraphs', a.paragraphs.toLocaleString());
+        set('sUnique', a.unique.toLocaleString());
+        set('sRead', duration(words, READ_WPM));
+        set('sSpeak', duration(words, SPEAK_WPM));
+
+        const r = readability(a);
+        document.getElementById('readFill').style.width = r ? `${r.ease}%` : '0%';
+        document.getElementById('readFill').dataset.level = r ? (r.ease >= 65 ? 'easy' : r.ease >= 50 ? 'mid' : 'hard') : '';
+        set('readScore', r ? `${Math.round(r.ease)} / 100` : '—');
+        set('readLabel', r ? `${r.label} (Flesch reading ease)` : 'Type a few sentences');
+        set('readGrade', r ? `About grade ${Math.round(r.grade)}` : '');
+        const avg = a.sentences.length ? words / a.sentences.length : 0;
+        set('sAvgSentence', a.sentences.length ? `${avg.toFixed(1)} words` : '—');
+        set('sLongest', a.sentences.length ? `${Math.max(...a.sentenceWords)} words` : '—');
+        set('sAvgWord', words ? `${(a.words.reduce((n, w) => n + w.length, 0) / words).toFixed(1)} letters` : '—');
+
+        const list = keywords(a, kwMode);
+        document.getElementById('kwList').innerHTML = list.length ? `
+            <div class="table-wrap"><table class="table kw-table">
+                <thead><tr><th>${kwMode === 1 ? 'Word' : 'Phrase'}</th><th class="num">Count</th><th class="num">Density</th><th class="kw-bar-col"></th></tr></thead>
+                <tbody>${list.map(([k, c]) => {
+                    const density = words ? c * kwMode / words * 100 : 0;
+                    return `<tr><td class="cell-strong">${escapeHtml(k)}</td><td class="num">${c}</td><td class="num">${density.toFixed(1)}%</td>
+                        <td class="kw-bar-col"><span class="kw-bar"><i style="width: ${Math.min(100, c / list[0][1] * 100)}%"></i></span></td></tr>`;
+                }).join('')}</tbody></table></div>`
+            : `<div class="empty"><div class="empty-desc">${words ? 'No repeated phrases yet.' : 'Keywords appear as you type.'}</div></div>`;
+
+        document.getElementById('limits').innerHTML = LIMITS.map(([name, max]) => {
+            const share = Math.min(100, a.chars / max * 100);
+            const over = a.chars > max;
+            return `<div class="limit${over ? ' is-over' : ''}">
+                <div class="limit-top"><span>${escapeHtml(name)}</span><span class="mono">${a.chars.toLocaleString()} / ${max.toLocaleString()}</span></div>
+                <div class="limit-bar"><i style="width: ${share}%"></i></div>
+            </div>`;
+        }).join('');
+        return { a, r };
+    }
+
+    let pending = null;
+    textEl.addEventListener('input', () => {
+        // Long texts: count at most every animation frame
+        if (pending) return;
+        pending = requestAnimationFrame(() => { pending = null; update(); });
+    });
+    initSegmented(document.getElementById('kwMode'), (value) => { kwMode = Number(value); update(); });
+
+    document.getElementById('pasteBtn').addEventListener('click', async () => {
+        try { textEl.value = await navigator.clipboard.readText(); update(); }
+        catch { toast('Clipboard access was blocked. Paste with Ctrl+V instead.', 'error'); }
+    });
+    document.getElementById('clearBtn').addEventListener('click', () => { textEl.value = ''; update(); textEl.focus(); });
+    document.getElementById('copyBtn').addEventListener('click', (e) => {
+        const { a, r } = update();
+        const lines = [
+            `Words: ${a.words.length}`, `Characters: ${a.chars}`, `Characters without spaces: ${a.noSpace}`,
+            `Sentences: ${a.sentences.length}`, `Paragraphs: ${a.paragraphs}`,
+            `Reading time: ${duration(a.words.length, READ_WPM)}`, `Speaking time: ${duration(a.words.length, SPEAK_WPM)}`,
+        ];
+        if (r) lines.push(`Readability: ${Math.round(r.ease)}/100 (${r.label})`);
+        copyText(lines.join('\n'), e.currentTarget);
+    });
+    document.getElementById('humanizeBtn').addEventListener('click', () => {
+        if (!textEl.value.trim()) { toast('Type or paste some text first.', 'error'); return; }
+        try { sessionStorage.setItem('humanizer:prefill', textEl.value.slice(0, 20000)); } catch {}
+        window.location.href = SIGNED_IN ? '/editor' : '/signup?next=/editor';
+    });
+    update();
+    textEl.focus();
+</script>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, logo %}
+
+{% block title %}You're offline · AI Humanizer{% endblock %}
+{% block robots %}noindex, nofollow{% endblock %}
+{% block body_class %}app{% endblock %}
+
+{% block body %}
+<main class="offline-page">
+    <div class="card offline-card">
+        <a href="/" class="brand offline-brand">{{ logo() }}<span>AI Humanizer</span></a>
+        <div class="offline-icon">{{ icon('wifi-off', 'icon-lg') }}</div>
+        <h1 class="offline-title">You're offline</h1>
+        <p class="muted">Rewriting needs a connection to our server. Your text hasn't gone anywhere: when you're back
+            online, reload the page and carry on.</p>
+        <button type="button" class="btn btn-primary" onclick="location.reload()">{{ icon('rotate') }}Try again</button>
+
+        <div class="offline-counter">
+            <label class="label" for="offlineText">Meanwhile, count your words</label>
+            <textarea class="input" id="offlineText" rows="5" placeholder="Paste or type here"></textarea>
+            <div class="muted offline-stats" id="offlineStats">0 words · 0 characters</div>
+        </div>
+    </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    window.addEventListener('online', () => location.reload());
+    const area = document.getElementById('offlineText');
+    area.addEventListener('input', () => {
+        const text = area.value;
+        const words = (text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+        const minutes = Math.max(1, Math.round(words / 238));
+        document.getElementById('offlineStats').textContent =
+            `${words.toLocaleString()} words · ${text.length.toLocaleString()} characters · about ${words ? minutes : 0} min to read`;
+    });
+</script>
+{% endblock %}

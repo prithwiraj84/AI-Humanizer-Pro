@@ -136,18 +136,13 @@
             const data = await response.json().catch(() => ({}));
 
             if (response.ok) {
-                const next = NEXT_PAGE ? `/login?next=${encodeURIComponent(NEXT_PAGE)}` : '/login';
-                if (data.verify_sent) {
-                    // Give them time to read where the confirmation link went
-                    showAlert('success', `${data.message} Open it to unlock API keys, then sign in.`);
-                    submitBtn.innerHTML = `Continue to sign in ${icon('arrow-right')}`;
-                    submitBtn.disabled = false;
-                    submitBtn.type = 'button';
-                    submitBtn.onclick = () => { window.location.href = next; };
-                    return;
-                }
-                showAlert('success', 'Account created. Redirecting you to sign in…');
-                setTimeout(() => { window.location.href = next; }, 1200);
+                // Signed in already: on to the code page (or straight to the editor where codes aren't used)
+                const target = data.next || '/editor';
+                const next = target === '/verify'
+                    ? (NEXT_PAGE ? `/verify?next=${encodeURIComponent(NEXT_PAGE)}` : '/verify')
+                    : (NEXT_PAGE || target);
+                showAlert('success', target === '/verify' ? data.message : 'Account created. Opening your editor…');
+                setTimeout(() => { window.location.href = next; }, 900);
                 return;
             }
             showAlert('error', data.message || 'Sign up failed. Please try again.');
